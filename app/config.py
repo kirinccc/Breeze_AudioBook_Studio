@@ -1,0 +1,208 @@
+"""Studio configuration loading with YAML + environment overrides."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, fields
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+CONFIG_ENV_VAR = "BREEZE_STUDIO_CONFIG"
+
+_PACKAGE_DIR = Path(__file__).resolve().parent
+BASE_DIR = _PACKAGE_DIR.parent
+
+
+def default_config_path() -> Path:
+    """Config path used when ``BREEZE_STUDIO_CONFIG`` is not set."""
+    return BASE_DIR / "config.yaml"
+
+
+@dataclass
+class StudioConfig:
+    """Runtime configuration for the studio bridge service."""
+
+    host: str = "0.0.0.0"
+    port: int = 8081
+    breeze_server_url: str = "http://127.0.0.1:8080"
+    studio_token: str = ""
+    voices_dir: str = ""
+    seed_wavs_dir: str = ""
+    ffmpeg_bin: str = ""
+    opus_bitrate: str = "40k"
+    mp3_bitrate: str = "96k"
+    default_dialogue_cfg: float = 2.5
+    default_design_cfg: float = 3.5
+
+    # -- Stage 2 offline pack pipeline ----------------------------------
+    data_dir: str = ""
+    llm_base_url: str = ""
+    llm_api_key: str = ""
+    llm_model: str = ""
+    max_segment_chars: int = 150
+    chapter_title_announce: bool = True
+    max_quality_retries: int = 3
+
+    # -- Stage 3 ASR quality check --------------------------------------
+    asr_check_enabled: bool = False
+    asr_check_model: str = "tiny"
+    asr_check_max_cer: float = 0.25
+
+    # -- Stage 4 multi-engine TTS ---------------------------------------
+    tts_provider: str = "breeze-cpp"
+    compat_tts_base_url: str = ""
+    compat_tts_api_key: str = ""
+    compat_tts_model: str = "tts-1"
+    compat_tts_format: str = "wav"
+
+    # -- path helpers ---------------------------------------------------
+    def resolved_voices_dir(self) -> Path:
+        """Voices directory, defaulting to ``<project>/voices``."""
+        return Path(self.voices_dir).expanduser() if self.voices_dir else BASE_DIR / "voices"
+
+    def resolved_seed_wavs_dir(self) -> Path:
+        """Preview/reference WAV directory, defaulting to ``<project>/seed_wavs``."""
+        return (
+            Path(self.seed_wavs_dir).expanduser()
+            if self.seed_wavs_dir
+            else BASE_DIR / "seed_wavs"
+        )
+
+    def resolved_data_dir(self, root: Path | None = None) -> Path:
+        """Pack/database directory, defaulting to ``<root>/data``."""
+        if self.data_dir:
+            return Path(self.data_dir).expanduser()
+        return (Path(root) if root is not None else BASE_DIR) / "data"
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    # -- loading --------------------------------------------------------
+    @classmethod
+    def from_mapping(cls, values: Mapping[str, Any] | None) -> "StudioConfig":
+        """Build a config from a mapping, ignoring unknown keys."""
+        cfg = cls()
+        if not values:
+            return cfg
+        known = {field.name for field in fields(cls)}
+        normalized: dict[str, Any] = {}
+        nested = values.get("asr_check")
+        if isinstance(nested, Mapping):
+            for source, target in (
+                ("enabled", "asr_check_enabled"),
+                ("model", "asr_check_model"),
+                ("max_cer", "asr_check_max_cer"),
+            ):
+                if nested.get(source) is not None:
+                    normalized[target] = nested[source]
+        for key, value in values.items():
+            if key == "asr_check" or key not in known or value is None:
+                continue
+            # Flat keys win over the nested block when both are present.
+            normalized[key] = value
+        for key, value in normalized.items():
+            setattr(cfg, key, _coerce(key, value))
+        return cfg
+
+
+_INT_DEFAULTS = {
+    "port": 8081,
+    "max_segment_chars": 150,
+    "max_quality_retries": 3,
+}
+_FLOAT_DEFAULTS = {
+    "default_dialogue_cfg": 2.5,
+    "default_design_cfg": 3.5,
+    "asr_check_max_cer": 0.25,
+}
+_TRUE_TEXT = {"1", "true", "yes", "on", "y"}
+
+
+def _coerce(key: str, value: Any) -> Any:
+    if key in _INT_DEFAULTS:
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return _INT_DEFAULTS[key]
+    if key in _FLOAT_DEFAULTS:
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return _FLOAT_DEFAULTS[key]
+    if key in {"chapter_title_announce", "asr_check_enabled"}:
+        if isinstance(value, bool):
+            return value
+        return str(value).strip().lower() in _TRUE_TEXT
+    return str(value)
+
+
+def _load_yaml(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {}
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def load_config(config_path: str | Path | None = None) -> StudioConfig:
+    """Load configuration from YAML plus environment overrides.
+
+    Resolution order: explicit ``config_path`` -> ``BREEZE_STUDIO_CONFIG`` ->
+    ``tools/breeze-studio/config.yaml`` -> built-in defaults.
+    """
+    if config_path is not None:
+        path = Path(config_path).expanduser()
+    elif os.environ.get(CONFIG_ENV_VAR):
+        path = Path(os.environ[CONFIG_ENV_VAR]).expanduser()
+    else:
+        path = default_config_path()
+
+    config = StudioConfig.from_mapping(_load_yaml(path))
+    _apply_env_overrides(config)
+    return config
+
+
+def _apply_env_overrides(config: StudioConfig) -> None:
+    mapping = {
+        "BREEZE_SERVER_URL": "breeze_server_url",
+        "BREEZE_STUDIO_TOKEN": "studio_token",
+        "BREEZE_VOICES_DIR": "voices_dir",
+        "BREEZE_SEED_WAVS_DIR": "seed_wavs_dir",
+        "BREEZE_FFMPEG_BIN": "ffmpeg_bin",
+        "BREEZE_STUDIO_HOST": "host",
+        "BREEZE_STUDIO_PORT": "port",
+        "BREEZE_DATA_DIR": "data_dir",
+        "BREEZE_LLM_BASE_URL": "llm_base_url",
+        "BREEZE_LLM_API_KEY": "llm_api_key",
+        "BREEZE_LLM_MODEL": "llm_model",
+        "BREEZE_MAX_SEGMENT_CHARS": "max_segment_chars",
+        "BREEZE_CHAPTER_TITLE_ANNOUNCE": "chapter_title_announce",
+        "BREEZE_MAX_QUALITY_RETRIES": "max_quality_retries",
+        "BREEZE_ASR_CHECK_ENABLED": "asr_check_enabled",
+        "BREEZE_ASR_CHECK_MODEL": "asr_check_model",
+        "BREEZE_ASR_CHECK_MAX_CER": "asr_check_max_cer",
+        "BREEZE_TTS_PROVIDER": "tts_provider",
+        "BREEZE_COMPAT_TTS_BASE_URL": "compat_tts_base_url",
+        "BREEZE_COMPAT_TTS_API_KEY": "compat_tts_api_key",
+        "BREEZE_COMPAT_TTS_MODEL": "compat_tts_model",
+        "BREEZE_COMPAT_TTS_FORMAT": "compat_tts_format",
+    }
+    for env_name, field_name in mapping.items():
+        value = os.environ.get(env_name)
+        if value is None:
+            continue
+        setattr(config, field_name, _coerce(field_name, value))
+
+
+__all__ = [
+    "BASE_DIR",
+    "CONFIG_ENV_VAR",
+    "StudioConfig",
+    "default_config_path",
+    "load_config",
+]

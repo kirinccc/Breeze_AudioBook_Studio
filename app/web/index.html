@@ -1,0 +1,1827 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Breeze Studio · 剧本工坊</title>
+  <style>
+    :root {
+      --bg: #f4f6fb;
+      --surface: #ffffff;
+      --surface-soft: #f8fafc;
+      --line: #e2e8f0;
+      --text: #1e293b;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --accent-strong: #1d4ed8;
+      --accent-soft: #eff6ff;
+      --ok: #15803d;
+      --ok-soft: #f0fdf4;
+      --warn: #b45309;
+      --warn-soft: #fffbeb;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+      --radius: 14px;
+      --shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body { min-height: 100%; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+        "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background:
+        radial-gradient(circle at top right, rgba(37, 99, 235, 0.08), transparent 32rem),
+        var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.55;
+    }
+
+    h1, h2, h3, h4, p { margin: 0; }
+
+    button, input, select, textarea { font: inherit; color: inherit; }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+      font-size: 12px;
+    }
+
+    .subtle { color: var(--muted); font-size: 12px; }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 18px 28px;
+      background: rgba(255, 255, 255, 0.92);
+      border-bottom: 1px solid var(--line);
+      backdrop-filter: blur(12px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .brand { display: flex; align-items: center; gap: 14px; }
+
+    .logo {
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      border-radius: 13px;
+      color: #fff;
+      font-weight: 800;
+      font-size: 20px;
+      background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+      box-shadow: 0 8px 18px rgba(37, 99, 235, 0.28);
+    }
+
+    .brand h1 { font-size: 18px; letter-spacing: 0.2px; }
+
+    .brand .subtitle { color: var(--muted); font-size: 12px; }
+
+    .status-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .status-strip strong { color: var(--text); font-weight: 600; }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      display: inline-block;
+      background: #94a3b8;
+      box-shadow: 0 0 0 4px rgba(148, 163, 184, 0.16);
+    }
+
+    .dot.online {
+      background: #22c55e;
+      box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.16);
+    }
+
+    .dot.offline {
+      background: #ef4444;
+      box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.16);
+    }
+
+    .divider { width: 1px; height: 16px; background: var(--line); }
+
+    #tokenInput {
+      min-width: 210px;
+      padding: 7px 11px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: var(--surface-soft);
+      outline: none;
+    }
+
+    #tokenInput:focus { border-color: var(--accent); background: #fff; }
+
+    .tabs {
+      display: flex;
+      gap: 6px;
+      padding: 14px 28px 0;
+      max-width: 1440px;
+      margin: 0 auto;
+      overflow-x: auto;
+    }
+
+    .tab {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      padding: 9px 16px;
+      border-radius: 10px 10px 0 0;
+      cursor: pointer;
+      white-space: nowrap;
+      font-weight: 600;
+    }
+
+    .tab:hover { color: var(--accent); background: var(--accent-soft); }
+
+    .tab.active {
+      color: var(--accent-strong);
+      background: var(--surface);
+      border-color: var(--line);
+      border-bottom-color: var(--surface);
+      box-shadow: 0 -3px 12px rgba(15, 23, 42, 0.03);
+    }
+
+    main { max-width: 1440px; margin: 0 auto; padding: 18px 28px 56px; }
+
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .card + .card { margin-top: 16px; }
+
+    .card-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--line);
+      background: linear-gradient(180deg, #fff, var(--surface-soft));
+    }
+
+    .card-header h2 { font-size: 15px; }
+
+    .card-body { padding: 18px; }
+
+    .section-intro {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .section-intro h2 { font-size: 17px; }
+    .section-intro p { color: var(--muted); font-size: 12px; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border: 1px solid transparent;
+      background: var(--accent);
+      color: #fff;
+      padding: 8px 14px;
+      border-radius: 9px;
+      cursor: pointer;
+      font-weight: 600;
+      transition: background 0.15s ease, transform 0.05s ease, opacity 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .btn:hover { background: var(--accent-strong); }
+    .btn:active { transform: translateY(1px); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn.ghost {
+      background: #fff;
+      color: var(--accent-strong);
+      border-color: #bfdbfe;
+    }
+
+    .btn.ghost:hover { background: var(--accent-soft); }
+
+    .btn.danger { background: #fff; color: var(--danger); border-color: #fecaca; }
+    .btn.danger:hover { background: var(--danger-soft); }
+
+    .btn.tiny { padding: 5px 10px; border-radius: 7px; font-size: 12px; }
+
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+
+    .pill, .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--surface-soft);
+      color: var(--muted);
+      border: 1px solid var(--line);
+      white-space: nowrap;
+    }
+
+    .pill.running, .badge.ok { background: var(--ok-soft); color: var(--ok); border-color: #bbf7d0; }
+    .pill.paused, .badge.warn { background: var(--warn-soft); color: var(--warn); border-color: #fde68a; }
+    .badge.failed { background: var(--danger-soft); color: var(--danger); border-color: #fecaca; }
+    .badge.quality-ok, .badge.status-ready { background: var(--ok-soft); color: var(--ok); border-color: #bbf7d0; }
+    .badge.quality-warn, .badge.status-synthesizing, .badge.status-directing { background: var(--warn-soft); color: var(--warn); border-color: #fde68a; }
+    .badge.quality-failed, .badge.status-failed { background: var(--danger-soft); color: var(--danger); border-color: #fecaca; }
+    .badge.status-pending { background: #f1f5f9; color: var(--muted); border-color: var(--line); }
+
+    .empty {
+      padding: 28px 18px;
+      text-align: center;
+      color: var(--muted);
+      border: 1px dashed var(--line);
+      border-radius: 10px;
+      background: var(--surface-soft);
+    }
+
+    .empty.error { color: var(--danger); border-color: #fecaca; background: var(--danger-soft); }
+
+    .book-stats { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .table-wrap { overflow-x: auto; }
+
+    table { width: 100%; border-collapse: collapse; }
+
+    th, td {
+      padding: 10px 12px;
+      text-align: left;
+      border-bottom: 1px solid var(--line);
+      vertical-align: middle;
+    }
+
+    th {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+      background: var(--surface-soft);
+      white-space: nowrap;
+    }
+
+    tbody tr:last-child td { border-bottom: 0; }
+    tbody tr:hover { background: #fbfdff; }
+
+    .chapter-title { font-weight: 600; }
+
+    .progress {
+      width: 140px;
+      height: 7px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      overflow: hidden;
+      display: inline-block;
+      margin-right: 8px;
+      vertical-align: middle;
+    }
+
+    .progress > span {
+      display: block;
+      height: 100%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, #60a5fa, #2563eb);
+    }
+
+    .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .field {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+      outline: none;
+    }
+
+    .field:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12); }
+
+    label.field-label, .field-label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px;
+    }
+
+    .form-grid .span-2 { grid-column: span 2; }
+
+    .form-grid .span-all { grid-column: 1 / -1; }
+
+    .studio-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: end;
+      gap: 12px;
+      padding: 16px 18px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      margin-bottom: 16px;
+    }
+
+    .studio-toolbar .control { min-width: 220px; flex: 1 1 240px; }
+
+    .check-line {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 11px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: #fff;
+      cursor: pointer;
+      white-space: nowrap;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    .check-line input { accent-color: var(--accent); }
+
+    .studio-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 13px 18px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--surface);
+      margin-bottom: 14px;
+    }
+
+    .segment-list { display: grid; gap: 12px; }
+
+    .segment {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--surface);
+      padding: 14px 16px;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.035);
+    }
+
+    .segment-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .segment-id { color: var(--accent-strong); font-weight: 700; }
+
+    .warn-note { color: var(--warn); word-break: break-word; }
+
+    .seed-line { margin-left: auto; }
+
+    .segment-text {
+      padding: 10px 12px;
+      border-radius: 9px;
+      background: var(--surface-soft);
+      border: 1px dashed var(--line);
+      color: #334155;
+      word-break: break-word;
+    }
+
+    .segment-audio { width: 100%; height: 34px; margin: 10px 0; }
+
+    .segment-fields {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .tts-label { display: block; font-size: 12px; color: var(--muted); font-weight: 600; }
+
+    .tts-label textarea { margin-top: 5px; resize: vertical; min-height: 58px; }
+
+    .segment-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .tag-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .split-2 {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+      gap: 16px;
+    }
+
+    @media (max-width: 1000px) {
+      .split-2 { grid-template-columns: 1fr; }
+    }
+
+    .cast-table td { padding: 8px 10px; }
+    .cast-table select { min-width: 170px; }
+
+    .switch { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+    .switch input { accent-color: var(--accent); }
+
+    .tag {
+      display: inline-block;
+      padding: 2px 7px;
+      margin: 1px 3px 1px 0;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent-strong);
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .toast {
+      position: fixed;
+      right: 24px;
+      bottom: 24px;
+      max-width: min(460px, calc(100vw - 48px));
+      padding: 12px 16px;
+      border-radius: 10px;
+      background: #0f172a;
+      color: #fff;
+      box-shadow: 0 16px 36px rgba(15, 23, 42, 0.24);
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      z-index: 100;
+      font-size: 13px;
+      word-break: break-word;
+    }
+
+    .toast.show { opacity: 1; transform: translateY(0); }
+    .toast.error { background: #991b1b; }
+
+    .bake-player { width: 100%; height: 34px; margin-top: 12px; }
+
+    .help {
+      font-size: 12px;
+      color: var(--muted);
+      background: var(--surface-soft);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-top: 8px;
+    }
+
+    footer {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 0 28px 28px;
+      color: var(--muted);
+      font-size: 12px;
+      text-align: center;
+    }
+
+    @media (max-width: 720px) {
+      .topbar, main, .tabs, footer { padding-left: 14px; padding-right: 14px; }
+      .brand h1 { font-size: 16px; }
+      .status-strip { width: 100%; }
+      #tokenInput { flex: 1 1 100%; }
+      .form-grid .span-2 { grid-column: span 1; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">B</div>
+      <div>
+        <h1>Breeze Studio 剧本工坊</h1>
+        <p class="subtitle">PC 端有声书队列 · 剧本精修 · 音色烘焙</p>
+      </div>
+    </div>
+    <div class="status-strip">
+      <span id="connectionDot" class="dot"></span>
+      <span id="connectionText">连接中…</span>
+      <span class="divider"></span>
+      <span>provider <strong id="providerName">-</strong></span>
+      <span class="divider"></span>
+      <span>队列 <strong id="queueState">运行中</strong></span>
+      <span id="queueCounts" class="subtle"></span>
+      <input id="tokenInput" type="password" placeholder="X-Studio-Token（可选）" autocomplete="off"
+             aria-label="Studio token">
+    </div>
+  </header>
+
+  <nav class="tabs" aria-label="主导航">
+    <button type="button" class="tab active" data-tab="queue">任务队列</button>
+    <button type="button" class="tab" data-tab="studio">剧本精修台</button>
+    <button type="button" class="tab" data-tab="cast">音色烘焙与卡司词典</button>
+  </nav>
+
+  <main>
+    <!-- ======================= 任务队列 ======================= -->
+    <section id="panel-queue" class="panel active">
+      <div class="section-intro">
+        <div>
+          <h2>任务队列</h2>
+          <p>查看每本书的章节合成状态、进度与质检告警，随时暂停或重试。</p>
+        </div>
+        <div class="btn-row">
+          <button type="button" id="pauseQueue" class="btn">暂停队列</button>
+          <button type="button" id="resumeQueue" class="btn ghost">继续队列</button>
+          <button type="button" id="refreshQueue" class="btn ghost">刷新</button>
+        </div>
+      </div>
+      <div id="bookList" class="segment-list">
+        <div class="empty">正在加载书籍…</div>
+      </div>
+    </section>
+
+    <!-- ======================= 剧本精修台 ======================= -->
+    <section id="panel-studio" class="panel">
+      <div class="section-intro">
+        <div>
+          <h2>剧本精修台</h2>
+          <p>逐句调整角色、音色、情绪与 TTS 文本，可单独重生成任意一句。</p>
+        </div>
+      </div>
+
+      <div class="studio-toolbar">
+        <div class="control">
+          <label class="field-label" for="studioBook">书籍</label>
+          <select id="studioBook" class="field"></select>
+        </div>
+        <div class="control">
+          <label class="field-label" for="studioChapter">已就绪章节</label>
+          <select id="studioChapter" class="field"></select>
+        </div>
+        <label class="check-line" for="onlyWarn">
+          <input type="checkbox" id="onlyWarn">
+          仅看告警句
+        </label>
+        <button type="button" id="refreshStudio" class="btn ghost">刷新</button>
+      </div>
+
+      <div id="studioMeta" class="studio-meta">
+        <span class="subtle">请选择书籍与已就绪章节。</span>
+      </div>
+
+      <div id="segmentList" class="segment-list">
+        <div class="empty">尚未载入章节剧本。</div>
+      </div>
+    </section>
+
+    <!-- ======================= 音色烘焙与卡司词典 ======================= -->
+    <section id="panel-cast" class="panel">
+      <div class="section-intro">
+        <div>
+          <h2>音色烘焙与卡司词典</h2>
+          <p>试听/固化新音色，维护本书卡司、别名与多音字读音。</p>
+        </div>
+      </div>
+
+      <div class="split-2">
+        <section class="card">
+          <header class="card-header">
+            <h2>音色烘焙</h2>
+            <span class="subtle">先试听，满意后再固化保存</span>
+          </header>
+          <div class="card-body">
+            <div class="form-grid">
+              <div>
+                <label class="field-label" for="bakeName">音色名称</label>
+                <input id="bakeName" class="field" placeholder="例如：清冷御姐">
+              </div>
+              <div>
+                <label class="field-label" for="bakeVoiceId">voice_id（可选）</label>
+                <input id="bakeVoiceId" class="field" placeholder="保存时使用的 ID">
+              </div>
+              <div>
+                <label class="field-label" for="bakeGender">性别</label>
+                <select id="bakeGender" class="field">
+                  <option value="M">M · 男</option>
+                  <option value="F">F · 女</option>
+                  <option value="U" selected>U · 中性</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="bakeAge">年龄</label>
+                <select id="bakeAge" class="field">
+                  <option value="youth">youth · 少年</option>
+                  <option value="adult" selected>adult · 成年</option>
+                  <option value="elder">elder · 老年</option>
+                </select>
+              </div>
+              <div class="span-all">
+                <label class="field-label" for="bakeDescription">音色描述</label>
+                <input id="bakeDescription" class="field" placeholder="例如：低沉沙哑的成熟男声，语速偏慢">
+              </div>
+              <div class="span-all">
+                <label class="field-label" for="bakeSample">样音文本</label>
+                <textarea id="bakeSample" class="field" rows="3" placeholder="输入用于烘焙的样音台词">这是一段用于试听的样音，请用自然的口吻朗读。</textarea>
+              </div>
+              <div>
+                <label class="field-label" for="bakeSeed">seed</label>
+                <input id="bakeSeed" class="field" type="number" value="42">
+              </div>
+            </div>
+            <div class="btn-row" style="margin-top: 14px;">
+              <button type="button" id="bakePreview" class="btn">试听烘焙</button>
+              <button type="button" id="bakeSave" class="btn ghost">固化保存</button>
+              <button type="button" id="refreshVoices" class="btn ghost">刷新音色库</button>
+            </div>
+            <audio id="bakeAudio" class="bake-player" controls preload="none"></audio>
+          </div>
+        </section>
+
+        <section class="card">
+          <header class="card-header">
+            <h2>本书卡司与多音字</h2>
+            <div class="btn-row">
+              <button type="button" id="saveCast" class="btn">保存卡司与词典</button>
+            </div>
+          </header>
+          <div class="card-body">
+            <div class="form-grid" style="margin-bottom: 14px;">
+              <div class="span-2">
+                <label class="field-label" for="castBook">书籍</label>
+                <select id="castBook" class="field"></select>
+              </div>
+              <div class="span-all">
+                <label class="field-label" for="mergePrimary">合并别名</label>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                  <select id="mergePrimary" class="field" style="flex: 1 1 160px;"></select>
+                  <input id="mergeAlias" class="field" style="flex: 1 1 160px;" placeholder="要并入的别名 / 角色名">
+                  <button type="button" id="mergeAliasBtn" class="btn ghost">合并</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="cast-table">
+                <thead>
+                  <tr>
+                    <th>角色</th>
+                    <th>别名</th>
+                    <th>绑定音色</th>
+                    <th>锁定</th>
+                    <th>最近章节</th>
+                    <th>台词数</th>
+                    <th>性别 / 年龄</th>
+                  </tr>
+                </thead>
+                <tbody id="castBody">
+                  <tr><td colspan="7"><div class="empty">请选择书籍加载卡司。</div></td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div style="margin-top: 16px;">
+              <label class="field-label" for="pronunciationInput">多音字词典（逐行 <code>原词=读音</code>，或一个 JSON 对象）</label>
+              <textarea id="pronunciationInput" class="field" rows="5"
+                        placeholder="行= háng&#10;重= chóng&#10;或者：{&quot;行&quot;: &quot;háng&quot;}"></textarea>
+              <div class="help">保存时会同时提交上方卡司与多音字词典；支持逐行 <code>原词=读音</code> 或 JSON 对象两种格式。</div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <footer>Breeze Studio · 单页零构建控制台 · 所有请求均可携带 X-Studio-Token</footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    "use strict";
+
+    const OFFICIAL_TAGS = ["[笑]", "[叹气]", "[咳嗽]", "[清嗓子]"];
+    const TOKEN_STORAGE_KEY = "breezeStudioToken";
+    const STATUS_LABELS = {
+      pending: "等待中",
+      directing: "导演中",
+      synthesizing: "合成中",
+      ready: "就绪",
+      failed: "失败",
+    };
+    const QUALITY_LABELS = {
+      ok: "正常",
+      warn_asr: "ASR 告警",
+      warn_speed: "语速告警",
+      failed: "失败",
+    };
+
+    const state = {
+      token: localStorage.getItem(TOKEN_STORAGE_KEY) || "",
+      provider: "",
+      paused: false,
+      connected: false,
+      books: [],
+      booksLoaded: false,
+      voices: [],
+      voicesLoaded: false,
+      currentTab: "queue",
+      pack: {
+        bookHash: "",
+        contentDigest: "",
+        manifest: null,
+        segments: [],
+        packVersion: 0,
+      },
+      cast: [],
+      castBookHash: "",
+      castBookUrl: "",
+      pronunciation: {},
+    };
+
+    const $ = (selector, root = document) => root.querySelector(selector);
+    const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+
+    function escapeHtml(value) {
+      return String(value === null || value === undefined ? "" : value).replace(
+        /[&<>"']/g,
+        (char) => ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        }[char])
+      );
+    }
+
+    let toastTimer = null;
+
+    function toast(message, isError = false) {
+      const element = $("#toast");
+      if (!element) return;
+      element.textContent = message;
+      element.classList.toggle("error", Boolean(isError));
+      element.classList.add("show");
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => element.classList.remove("show"), 3600);
+    }
+
+    function statusLabel(status) {
+      return STATUS_LABELS[status] || status || "未知";
+    }
+
+    function qualityLabel(flag) {
+      return QUALITY_LABELS[flag] || flag || "正常";
+    }
+
+    function qualityClass(flag) {
+      if (!flag || flag === "ok") return "ok";
+      if (flag === "failed") return "failed";
+      return "warn";
+    }
+
+    function percent(value) {
+      const number = Number(value);
+      if (!Number.isFinite(number)) return 0;
+      return Math.max(0, Math.min(100, Math.round(number * 100)));
+    }
+
+    async function api(path, options = {}) {
+      const headers = Object.assign({}, options.headers || {});
+      if (state.token) headers["X-Studio-Token"] = state.token;
+      if (options.body && !headers["Content-Type"]) {
+        headers["Content-Type"] = "application/json";
+      }
+      const response = await fetch(path, Object.assign({}, options, { headers }));
+      if (!response.ok) {
+        let detail = "";
+        try {
+          const text = await response.text();
+          try {
+            const parsed = JSON.parse(text);
+            detail = parsed.detail || text;
+          } catch (error) {
+            detail = text;
+          }
+        } catch (error) {
+          detail = response.statusText;
+        }
+        throw new Error(`${response.status} ${detail || response.statusText}`);
+      }
+      const contentType = response.headers.get("content-type") || "";
+      if (contentType.includes("application/json")) return response.json();
+      return response.text();
+    }
+
+    // ------------------------------------------------------------------
+    // Top bar: connection, provider, queue state and token
+    // ------------------------------------------------------------------
+    function updateQueueState() {
+      const badge = $("#queueState");
+      badge.textContent = state.paused ? "已暂停" : "运行中";
+      badge.className = state.paused ? "pill paused" : "pill running";
+    }
+
+    function updateConnection(health) {
+      state.connected = Boolean(health);
+      const dot = $("#connectionDot");
+      dot.className = state.connected ? "dot online" : "dot offline";
+      $("#connectionText").textContent = state.connected ? "Studio 已连接" : "Studio 未连接";
+      $("#providerName").textContent = state.provider || "-";
+      const studio = health && health.studio && !health.studio.error ? health.studio : null;
+      $("#queueCounts").textContent = studio
+        ? `待处理 ${studio.pending || 0} · 就绪 ${studio.ready || 0} · 失败 ${studio.failed || 0}`
+        : "";
+      updateQueueState();
+    }
+
+    async function refreshHealth() {
+      try {
+        const health = await api("/health");
+        state.provider = health.provider || "-";
+        updateConnection(health);
+      } catch (error) {
+        state.provider = "";
+        updateConnection(null);
+      }
+    }
+
+    function initTokenField() {
+      const input = $("#tokenInput");
+      input.value = state.token;
+      input.addEventListener("input", () => {
+        state.token = input.value.trim();
+        localStorage.setItem(TOKEN_STORAGE_KEY, state.token);
+      });
+      input.addEventListener("change", () => {
+        void refreshHealth();
+        if (state.currentTab === "queue") void loadBooks();
+        if (state.currentTab === "studio") void enterStudioTab();
+        if (state.currentTab === "cast") void enterCastTab();
+      });
+    }
+
+    // ------------------------------------------------------------------
+    // Queue controls + dashboard
+    // ------------------------------------------------------------------
+    async function setQueuePaused(paused) {
+      const action = paused ? "pause" : "resume";
+      try {
+        const result = await api(`/api/studio/queue/${action}`, { method: "POST" });
+        state.paused = Boolean(result.paused);
+        updateQueueState();
+        toast(state.paused ? "队列已暂停" : "队列已继续");
+        await refreshHealth();
+      } catch (error) {
+        toast(error.message, true);
+      }
+    }
+
+    async function retryChapter(bookHash, contentDigest) {
+      try {
+        await api(
+          `/api/studio/books/${encodeURIComponent(bookHash)}/chapters/${encodeURIComponent(contentDigest)}/retry`,
+          { method: "POST" }
+        );
+        toast("章节已重新排队");
+        await loadBooks();
+      } catch (error) {
+        toast(error.message, true);
+      }
+    }
+
+    async function loadBooks() {
+      const container = $("#bookList");
+      container.innerHTML = '<div class="empty">正在加载书籍…</div>';
+      try {
+        const data = await api("/api/studio/books");
+        state.books = Array.isArray(data.books) ? data.books : [];
+        state.booksLoaded = true;
+        await Promise.all(
+          state.books.map(async (book) => {
+            try {
+              const chapters = await api(
+                `/api/studio/books/${encodeURIComponent(book.bookHash)}/chapters`
+              );
+              book.chapters = Array.isArray(chapters.chapters) ? chapters.chapters : [];
+              book.ready = chapters.ready;
+              book.bookUrl = chapters.bookUrl || book.bookUrl || "";
+            } catch (error) {
+              book.chapters = [];
+              book.chapterError = error.message;
+            }
+          })
+        );
+        renderBooks();
+        syncBookSelects();
+      } catch (error) {
+        state.books = [];
+        container.innerHTML = `<div class="empty error">加载失败：${escapeHtml(error.message)}</div>`;
+      }
+    }
+
+    function renderBooks() {
+      const container = $("#bookList");
+      if (!state.books.length) {
+        container.innerHTML = '<div class="empty">队列中还没有书。通过 Android 客户端或 /api/studio/jobs 提交章节后会显示在这里。</div>';
+        return;
+      }
+      container.innerHTML = state.books
+        .map((book) => {
+          const rows = (book.chapters || [])
+            .map((chapter) => {
+              const status = chapter.status || "pending";
+              const progress = percent(chapter.progress);
+              const warnCount = Number(chapter.warnCount || 0);
+              const canOpen = status === "ready";
+              return `<tr>
+                <td class="mono">${escapeHtml(chapter.chapterIndex)}</td>
+                <td>
+                  <div class="chapter-title">${escapeHtml(
+                    chapter.chapterTitle || chapter.chapterUrl || chapter.contentDigest
+                  )}</div>
+                  <div class="mono subtle">${escapeHtml(chapter.contentDigest)}</div>
+                  ${
+                    chapter.errorMessage
+                      ? `<div class="subtle" style="color: var(--danger);">${escapeHtml(chapter.errorMessage)}</div>`
+                      : ""
+                  }
+                </td>
+                <td><span class="badge status-${escapeHtml(status)}">${escapeHtml(statusLabel(status))}</span></td>
+                <td>
+                  <span class="progress"><span style="width: ${progress}%"></span></span>
+                  <span class="subtle">${progress}% · ${escapeHtml(chapter.completedSegments)}/${escapeHtml(chapter.totalSegments)}</span>
+                </td>
+                <td>${
+                  warnCount
+                    ? `<span class="badge warn">${warnCount} 条告警</span>`
+                    : '<span class="subtle">0</span>'
+                }</td>
+                <td class="actions">
+                  <button type="button" class="btn tiny ghost" data-retry
+                          data-book-hash="${escapeHtml(book.bookHash)}"
+                          data-digest="${escapeHtml(chapter.contentDigest)}">重试</button>
+                  <button type="button" class="btn tiny" data-open-studio
+                          data-book-hash="${escapeHtml(book.bookHash)}"
+                          data-digest="${escapeHtml(chapter.contentDigest)}"
+                          ${canOpen ? "" : "disabled"}>进入剧本精修</button>
+                </td>
+              </tr>`;
+            })
+            .join("");
+          return `<section class="card book-card">
+            <header class="card-header">
+              <div>
+                <h2>${escapeHtml(book.bookTitle || "未命名书籍")}</h2>
+                <div class="mono subtle">${escapeHtml(book.bookHash)}</div>
+              </div>
+              <div class="book-stats">
+                <span class="pill">共 ${escapeHtml(book.total || 0)} 章</span>
+                <span class="pill ok">就绪 ${escapeHtml(book.ready || 0)}</span>
+                <span class="pill">处理中 ${escapeHtml(book.pending || 0)}</span>
+                <span class="pill bad">失败 ${escapeHtml(book.failed || 0)}</span>
+                <span class="pill warn">告警 ${escapeHtml(book.warnCount || 0)}</span>
+              </div>
+            </header>
+            ${
+              rows
+                ? `<div class="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>#</th><th>章节</th><th>状态</th><th>进度</th><th>告警</th><th>操作</th>
+                        </tr>
+                      </thead>
+                      <tbody>${rows}</tbody>
+                    </table>
+                  </div>`
+                : `<div class="card-body"><div class="empty">${
+                    book.chapterError
+                      ? `章节加载失败：${escapeHtml(book.chapterError)}`
+                      : "暂无章节"
+                  }</div></div>`
+            }
+          </section>`;
+        })
+        .join("");
+
+      $$("[data-retry]", container).forEach((button) => {
+        button.addEventListener("click", () =>
+          retryChapter(button.dataset.bookHash, button.dataset.digest)
+        );
+      });
+      $$("[data-open-studio]", container).forEach((button) => {
+        if (button.disabled) return;
+        button.addEventListener("click", () =>
+          openStudio(button.dataset.bookHash, button.dataset.digest)
+        );
+      });
+    }
+
+    // ------------------------------------------------------------------
+    // Book / chapter selectors shared by studio + cast tabs
+    // ------------------------------------------------------------------
+    function syncSelect(select, preferred) {
+      if (!select) return;
+      const previous = preferred || select.value;
+      select.innerHTML =
+        '<option value="">选择书籍…</option>' +
+        state.books
+          .map(
+            (book) =>
+              `<option value="${escapeHtml(book.bookHash)}">${escapeHtml(
+                book.bookTitle || book.bookHash
+              )}</option>`
+          )
+          .join("");
+      if (previous && state.books.some((book) => book.bookHash === previous)) {
+        select.value = previous;
+      } else if (state.books.length) {
+        select.value = state.books[0].bookHash;
+      }
+    }
+
+    function syncBookSelects() {
+      syncSelect($("#studioBook"), state.pack.bookHash);
+      syncSelect($("#castBook"), state.castBookHash);
+    }
+
+    // ------------------------------------------------------------------
+    // Studio tab
+    // ------------------------------------------------------------------
+    function buildVoiceOptions(currentId, currentName) {
+      const options = ['<option value="">（自动选择）</option>'];
+      const voices = state.voices.slice();
+      const current = String(currentId || "");
+      if (current && !voices.some((voice) => voice.voice_id === current)) {
+        voices.unshift({ voice_id: current, name: currentName || current });
+      }
+      voices.forEach((voice) => {
+        const id = voice.voice_id || "";
+        const label = `${voice.name || id} · ${id}`;
+        options.push(
+          `<option value="${escapeHtml(id)}" ${id === current ? "selected" : ""}>${escapeHtml(
+            label
+          )}</option>`
+        );
+      });
+      return options.join("");
+    }
+
+    async function loadVoices() {
+      try {
+        const data = await api("/v1/voices");
+        state.voices = Array.isArray(data.voices) ? data.voices : [];
+        state.voicesLoaded = true;
+        return state.voices;
+      } catch (error) {
+        state.voices = [];
+        state.voicesLoaded = false;
+        toast(`音色列表加载失败：${error.message}`, true);
+        return [];
+      }
+    }
+
+    function segmentUrl(segmentId, version) {
+      const pack = state.pack;
+      return (
+        `/api/studio/packs/${pack.bookHash}/${pack.contentDigest}` +
+        `/segments/${segmentId}.opus?v=${encodeURIComponent(version)}`
+      );
+    }
+
+    async function setupAudio(audioElement, segmentId, version) {
+      if (!audioElement) return;
+      const url = segmentUrl(segmentId, version);
+      audioElement.dataset.requestedUrl = url;
+      if (!state.token) {
+        audioElement.src = url;
+        return;
+      }
+      try {
+        const response = await fetch(url, {
+          headers: { "X-Studio-Token": state.token },
+        });
+        if (!response.ok) throw new Error(`试听加载失败：${response.status}`);
+        const blob = await response.blob();
+        if (audioElement.dataset.requestedUrl !== url) return;
+        const objectUrl = URL.createObjectURL(blob);
+        if (audioElement.dataset.objectUrl) {
+          URL.revokeObjectURL(audioElement.dataset.objectUrl);
+        }
+        audioElement.dataset.objectUrl = objectUrl;
+        audioElement.src = objectUrl;
+      } catch (error) {
+        toast(error.message, true);
+      }
+    }
+
+    function insertTag(textarea, tag) {
+      if (!textarea) return;
+      const start = textarea.selectionStart === null
+        ? textarea.value.length
+        : textarea.selectionStart;
+      const end = textarea.selectionEnd === null ? start : textarea.selectionEnd;
+      const value = textarea.value;
+      textarea.value = value.slice(0, start) + tag + value.slice(end);
+      const cursor = start + tag.length;
+      textarea.focus();
+      textarea.setSelectionRange(cursor, cursor);
+    }
+
+    async function enterStudioTab() {
+      if (!state.booksLoaded) await loadBooks();
+      syncBookSelects();
+      if (!state.voicesLoaded) await loadVoices();
+      if (!state.pack.manifest && $("#studioBook").value) {
+        await onStudioBookChange();
+      }
+    }
+
+    function findReadyChapters(chapters) {
+      return (chapters || []).filter((chapter) => chapter.status === "ready");
+    }
+
+    async function onStudioBookChange(preferredDigest) {
+      const bookHash = $("#studioBook").value;
+      const chapterSelect = $("#studioChapter");
+      chapterSelect.innerHTML = '<option value="">选择已就绪章节…</option>';
+      if (!bookHash) {
+        $("#segmentList").innerHTML = '<div class="empty">请选择书籍。</div>';
+        $("#studioMeta").innerHTML = '<span class="subtle">请选择书籍与已就绪章节。</span>';
+        return;
+      }
+      try {
+        const data = await api(
+          `/api/studio/books/${encodeURIComponent(bookHash)}/chapters`
+        );
+        const ready = findReadyChapters(data.chapters);
+        if (!ready.length) {
+          $("#segmentList").innerHTML =
+            '<div class="empty">这本书还没有已就绪章节，请先在任务队列完成合成或重试失败章节。</div>';
+          $("#studioMeta").innerHTML =
+            '<span class="subtle">没有可精修的已就绪章节。</span>';
+          return;
+        }
+        chapterSelect.innerHTML =
+          '<option value="">选择已就绪章节…</option>' +
+          ready
+            .map(
+              (chapter) =>
+                `<option value="${escapeHtml(chapter.contentDigest)}">${escapeHtml(
+                  chapter.chapterTitle || `第 ${Number(chapter.chapterIndex) + 1} 章`
+                )} · v${escapeHtml(chapter.packVersion)}${
+                  chapter.warnCount ? ` · ${escapeHtml(chapter.warnCount)} 告警` : ""
+                }</option>`
+            )
+            .join("");
+        const target =
+          preferredDigest && ready.some((chapter) => chapter.contentDigest === preferredDigest)
+            ? preferredDigest
+            : ready[0].contentDigest;
+        chapterSelect.value = target;
+        await loadManifest(bookHash, target);
+      } catch (error) {
+        $("#segmentList").innerHTML = `<div class="empty error">章节加载失败：${escapeHtml(
+          error.message
+        )}</div>`;
+      }
+    }
+
+    async function loadManifest(bookHash, contentDigest) {
+      try {
+        const manifest = await api(
+          `/api/studio/packs/${encodeURIComponent(bookHash)}/${encodeURIComponent(
+            contentDigest
+          )}/manifest`
+        );
+        state.pack = {
+          bookHash,
+          contentDigest,
+          manifest,
+          segments: Array.isArray(manifest.segments) ? manifest.segments : [],
+          packVersion: Number(manifest.packVersion || 0),
+        };
+        renderStudioHeader();
+        renderSegments();
+      } catch (error) {
+        state.pack = {
+          bookHash: "",
+          contentDigest: "",
+          manifest: null,
+          segments: [],
+          packVersion: 0,
+        };
+        $("#studioMeta").innerHTML = '<span class="subtle">尚未载入章节剧本。</span>';
+        $("#segmentList").innerHTML = `<div class="empty error">剧本加载失败：${escapeHtml(
+          error.message
+        )}</div>`;
+      }
+    }
+
+    function renderStudioHeader() {
+      const manifest = state.pack.manifest;
+      const meta = $("#studioMeta");
+      if (!manifest) {
+        meta.innerHTML = '<span class="subtle">尚未载入章节剧本。</span>';
+        return;
+      }
+      const warnCount = Number(manifest.warnCount || 0);
+      meta.innerHTML = `
+        <strong>${escapeHtml(manifest.chapterTitle || "未命名章节")}</strong>
+        <span class="mono subtle">${escapeHtml(manifest.contentDigest || "")}</span>
+        <span class="pill">packVersion v${escapeHtml(manifest.packVersion || 0)}</span>
+        <span class="pill ${warnCount ? "warn" : "ok"}">${warnCount} 条告警</span>`;
+    }
+
+    function renderSegments() {
+      const container = $("#segmentList");
+      const manifest = state.pack.manifest;
+      if (!manifest) {
+        container.innerHTML = '<div class="empty">尚未载入章节剧本。</div>';
+        return;
+      }
+      const onlyWarn = $("#onlyWarn").checked;
+      const segments = state.pack.segments.filter(
+        (segment) => !onlyWarn || String(segment.qualityFlag || "ok") !== "ok"
+      );
+      if (!segments.length) {
+        container.innerHTML = `<div class="empty">${
+          onlyWarn ? "没有告警句，本章质量良好。" : "本章暂无句子。"
+        }</div>`;
+        return;
+      }
+      container.innerHTML = segments
+        .map((segment) => {
+          const flag = String(segment.qualityFlag || "ok");
+          const note = String(segment.qualityNote || "");
+          return `<article class="segment" data-seg-row="${escapeHtml(segment.segmentId)}">
+            <div class="segment-head">
+              <span class="segment-id mono">${escapeHtml(segment.segmentId)}</span>
+              <span class="badge quality-badge quality-${qualityClass(flag)}">${escapeHtml(
+                qualityLabel(flag)
+              )}</span>
+              <span class="subtle warn-note quality-note">${escapeHtml(note)}</span>
+              <span class="subtle seed-line"><span class="seed-value">seed ${escapeHtml(
+                segment.seed === undefined ? 42 : segment.seed
+              )}</span></span>
+            </div>
+            <p class="segment-text">${escapeHtml(segment.text || "")}</p>
+            <audio class="segment-audio" controls preload="none"></audio>
+            <div class="segment-fields">
+              <div>
+                <label class="field-label">角色</label>
+                <input class="field seg-speaker" value="${escapeHtml(segment.speaker || "")}">
+              </div>
+              <div>
+                <label class="field-label">音色</label>
+                <select class="field seg-voice">${buildVoiceOptions(
+                  segment.voiceId,
+                  segment.voiceName
+                )}</select>
+              </div>
+              <div>
+                <label class="field-label">情绪</label>
+                <input class="field seg-emotion" value="${escapeHtml(segment.emotion || "")}">
+              </div>
+            </div>
+            <label class="tts-label">TTS 文本
+              <textarea class="field seg-tts" rows="2">${escapeHtml(
+                segment.ttsText || segment.text || ""
+              )}</textarea>
+            </label>
+            <div class="segment-actions">
+              <div class="tag-buttons">
+                ${OFFICIAL_TAGS.map(
+                  (tag) =>
+                    `<button type="button" class="btn tiny ghost tag-insert" data-tag="${escapeHtml(
+                      tag
+                    )}">${escapeHtml(tag)}</button>`
+                ).join("")}
+              </div>
+              <button type="button" class="btn tiny seg-regen">重生成该句</button>
+            </div>
+          </article>`;
+        })
+        .join("");
+
+      $$(".segment", container).forEach((row) => {
+        const segmentId = row.dataset.segRow;
+        const ttsText = $(".seg-tts", row);
+        $$(".tag-insert", row).forEach((button) => {
+          button.addEventListener("click", () => insertTag(ttsText, button.dataset.tag));
+        });
+        $(".seg-regen", row).addEventListener("click", () =>
+          regenerateSegment(segmentId, row)
+        );
+        void setupAudio(
+          $(".segment-audio", row),
+          segmentId,
+          state.pack.packVersion
+        );
+      });
+    }
+
+    async function regenerateSegment(segmentId, row) {
+      const speaker = $(".seg-speaker", row).value.trim();
+      const voiceId = $(".seg-voice", row).value;
+      const emotion = $(".seg-emotion", row).value.trim();
+      const ttsText = $(".seg-tts", row).value;
+      const button = $(".seg-regen", row);
+      const originalLabel = button.textContent;
+      button.disabled = true;
+      button.textContent = "生成中…";
+      try {
+        const result = await api(
+          `/api/studio/packs/${state.pack.bookHash}/${state.pack.contentDigest}/segments/${segmentId}/regen`,
+          {
+            method: "POST",
+            body: JSON.stringify({ speaker, voiceId, emotion, ttsText }),
+          }
+        );
+
+        state.pack.packVersion = Number(result.packVersion || 0);
+        if (state.pack.manifest) {
+          state.pack.manifest.packVersion = result.packVersion;
+          state.pack.manifest.warnCount = result.warnCount;
+        }
+        const index = state.pack.segments.findIndex(
+          (segment) => segment.segmentId === segmentId
+        );
+        if (index >= 0) {
+          state.pack.segments[index] = Object.assign(
+            {},
+            state.pack.segments[index],
+            result.segment
+          );
+        }
+
+        const flag = String(result.segment.qualityFlag || "ok");
+        const badge = $(".quality-badge", row);
+        badge.className = `badge quality-badge quality-${qualityClass(flag)}`;
+        badge.textContent = qualityLabel(flag);
+        const note = $(".quality-note", row);
+        if (note) note.textContent = result.segment.qualityNote || "";
+        const seed = $(".seed-value", row);
+        if (seed) seed.textContent = `seed ${result.segment.seed}`;
+        $(".seg-speaker", row).value = result.segment.speaker || speaker;
+        $(".seg-emotion", row).value = result.segment.emotion || emotion;
+        $(".seg-tts", row).value = result.segment.ttsText || ttsText;
+
+        renderStudioHeader();
+        await setupAudio(
+          $(".segment-audio", row),
+          segmentId,
+          result.packVersion
+        );
+        toast(`已重生成 ${segmentId}，packVersion → ${result.packVersion}`);
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        button.disabled = false;
+        button.textContent = originalLabel;
+      }
+    }
+
+    function initStudioControls() {
+      $("#studioBook").addEventListener("change", () => {
+        void onStudioBookChange();
+      });
+      $("#studioChapter").addEventListener("change", (event) => {
+        const digest = event.target.value;
+        if (digest) {
+          void loadManifest($("#studioBook").value, digest);
+        } else {
+          state.pack.manifest = null;
+          state.pack.segments = [];
+          renderStudioHeader();
+          renderSegments();
+        }
+      });
+      $("#onlyWarn").addEventListener("change", renderSegments);
+      $("#refreshStudio").addEventListener("click", () => {
+        void enterStudioTab();
+        if (state.pack.bookHash && state.pack.contentDigest) {
+          void loadManifest(state.pack.bookHash, state.pack.contentDigest);
+        }
+      });
+    }
+
+    // ------------------------------------------------------------------
+    // Cast + pronunciation tab
+    // ------------------------------------------------------------------
+    function formatPronunciation(mapping) {
+      return Object.entries(mapping || {})
+        .map(([key, value]) => `${key}=${value === null || value === undefined ? "" : value}`)
+        .join("\n");
+    }
+
+    function parsePronunciation(text) {
+      const trimmed = String(text || "").trim();
+      if (!trimmed) return {};
+      if (trimmed.startsWith("{")) {
+        const parsed = JSON.parse(trimmed);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          throw new Error("多音字 JSON 必须是一个对象");
+        }
+        const mapping = {};
+        Object.entries(parsed).forEach(([key, value]) => {
+          const clean = String(key).trim();
+          if (clean) mapping[clean] = value === null || value === undefined ? "" : String(value);
+        });
+        return mapping;
+      }
+      const mapping = {};
+      trimmed.split(/\r?\n/).forEach((rawLine) => {
+        const line = rawLine.trim();
+        if (!line || line.startsWith("#")) return;
+        const separator = line.indexOf("=");
+        if (separator <= 0) throw new Error(`无法解析多音字行：${line}`);
+        const key = line.slice(0, separator).trim();
+        const value = line.slice(separator + 1).trim();
+        if (!key) throw new Error(`多音字原词不能为空：${line}`);
+        mapping[key] = value;
+      });
+      return mapping;
+    }
+
+    function populateMergePrimary() {
+      const select = $("#mergePrimary");
+      const previous = select.value;
+      select.innerHTML =
+        '<option value="">选择主角色…</option>' +
+        state.cast
+          .map(
+            (entry) =>
+              `<option value="${escapeHtml(entry.name)}">${escapeHtml(entry.name)}</option>`
+          )
+          .join("");
+      if (previous && state.cast.some((entry) => entry.name === previous)) {
+        select.value = previous;
+      }
+    }
+
+    function renderCast() {
+      const body = $("#castBody");
+      if (!state.cast.length) {
+        body.innerHTML =
+          '<tr><td colspan="7"><div class="empty">暂无角色。请先在任务队列生成章节，或通过 PUT 接口导入卡司。</div></td></tr>';
+        return;
+      }
+      body.innerHTML = state.cast
+        .map((entry, index) => {
+          const aliases = (entry.aliases || [])
+            .map((alias) => `<span class="tag">${escapeHtml(alias)}</span>`)
+            .join("");
+          return `<tr data-cast-index="${index}">
+            <td><strong>${escapeHtml(entry.name)}</strong></td>
+            <td>${aliases || '<span class="subtle">—</span>'}</td>
+            <td>
+              <select class="field cast-voice">${buildVoiceOptions(
+                entry.voice_id,
+                entry.voiceName
+              )}</select>
+            </td>
+            <td>
+              <label class="switch">
+                <input type="checkbox" class="cast-locked" ${
+                  entry.lockedByUser ? "checked" : ""
+                }>
+                <span>锁定</span>
+              </label>
+            </td>
+            <td class="mono">${escapeHtml(
+              entry.lastSeenChapterIndex === undefined ? -1 : entry.lastSeenChapterIndex
+            )}</td>
+            <td class="mono">${escapeHtml(entry.lineCount || 0)}</td>
+            <td class="subtle">${escapeHtml(entry.gender || "U")} / ${escapeHtml(
+              entry.ageGroup || "adult"
+            )}</td>
+          </tr>`;
+        })
+        .join("");
+    }
+
+    function collectCast() {
+      return state.cast.map((entry, index) => {
+        const row = document.querySelector(`[data-cast-index="${index}"]`);
+        const voiceId = row ? $(".cast-voice", row).value : entry.voice_id || "";
+        const lockedByUser = row
+          ? $(".cast-locked", row).checked
+          : Boolean(entry.lockedByUser);
+        const voice = state.voices.find((item) => item.voice_id === voiceId);
+        let voiceName = "";
+        if (voice) {
+          voiceName = voice.name || voiceId;
+        } else if (voiceId === entry.voice_id) {
+          voiceName = entry.voiceName || voiceId;
+        } else {
+          voiceName = voiceId;
+        }
+        return {
+          name: entry.name,
+          gender: entry.gender || "U",
+          ageGroup: entry.ageGroup || "adult",
+          persona: entry.persona || "",
+          voiceId,
+          voiceName,
+          lockedByUser,
+          lineCount: entry.lineCount || 0,
+          lastSeenChapterIndex:
+            entry.lastSeenChapterIndex === undefined ? -1 : entry.lastSeenChapterIndex,
+          aliases: Array.isArray(entry.aliases) ? entry.aliases : [],
+        };
+      });
+    }
+
+    async function loadCast(bookHash) {
+      if (!bookHash) return;
+      try {
+        const data = await api(
+          `/api/studio/books/${encodeURIComponent(bookHash)}/cast`
+        );
+        state.castBookHash = bookHash;
+        state.castBookUrl = data.bookUrl || "";
+        state.cast = Array.isArray(data.cast) ? data.cast : [];
+        state.pronunciation = data.pronunciationMap || {};
+        renderCast();
+        populateMergePrimary();
+        $("#pronunciationInput").value = formatPronunciation(state.pronunciation);
+      } catch (error) {
+        state.cast = [];
+        state.pronunciation = {};
+        renderCast();
+        toast(`卡司加载失败：${error.message}`, true);
+      }
+    }
+
+    async function enterCastTab() {
+      if (!state.booksLoaded) await loadBooks();
+      syncBookSelects();
+      if (!state.voicesLoaded) await loadVoices();
+      const bookHash = $("#castBook").value;
+      if (bookHash && bookHash !== state.castBookHash) {
+        await loadCast(bookHash);
+      }
+    }
+
+    async function onCastBookChange() {
+      const bookHash = $("#castBook").value;
+      if (!bookHash) {
+        state.castBookHash = "";
+        state.cast = [];
+        state.pronunciation = {};
+        renderCast();
+        $("#pronunciationInput").value = "";
+        populateMergePrimary();
+        return;
+      }
+      await loadCast(bookHash);
+    }
+
+    async function saveCast() {
+      if (!state.castBookHash) {
+        toast("请先选择书籍", true);
+        return;
+      }
+      let pronunciationMap;
+      try {
+        pronunciationMap = parsePronunciation($("#pronunciationInput").value);
+      } catch (error) {
+        toast(error.message, true);
+        return;
+      }
+      const cast = collectCast();
+      try {
+        const data = await api(
+          `/api/studio/books/${encodeURIComponent(state.castBookHash)}/cast`,
+          {
+            method: "PUT",
+            body: JSON.stringify({
+              bookHash: state.castBookHash,
+              bookUrl: state.castBookUrl,
+              cast,
+              pronunciationMap,
+            }),
+          }
+        );
+        state.cast = Array.isArray(data.cast) ? data.cast : [];
+        state.pronunciation = data.pronunciationMap || {};
+        renderCast();
+        populateMergePrimary();
+        $("#pronunciationInput").value = formatPronunciation(state.pronunciation);
+        toast("卡司与多音字词典已保存");
+      } catch (error) {
+        toast(error.message, true);
+      }
+    }
+
+    async function mergeAlias() {
+      if (!state.castBookHash) {
+        toast("请先选择书籍", true);
+        return;
+      }
+      const primaryName = $("#mergePrimary").value.trim();
+      const aliasName = $("#mergeAlias").value.trim();
+      if (!primaryName || !aliasName) {
+        toast("请选择主角色并输入别名", true);
+        return;
+      }
+      try {
+        const data = await api(
+          `/api/studio/books/${encodeURIComponent(state.castBookHash)}/cast/merge-alias`,
+          {
+            method: "POST",
+            body: JSON.stringify({ primaryName, aliasName }),
+          }
+        );
+        state.cast = Array.isArray(data.cast) ? data.cast : [];
+        state.pronunciation = data.pronunciationMap || state.pronunciation;
+        renderCast();
+        populateMergePrimary();
+        $("#mergeAlias").value = "";
+        toast(`已将「${aliasName}」合并到「${primaryName}」`);
+      } catch (error) {
+        toast(error.message, true);
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Voice baking
+    // ------------------------------------------------------------------
+    async function bakeVoice(save) {
+      const payload = {
+        name: $("#bakeName").value.trim(),
+        voice_id: $("#bakeVoiceId").value.trim(),
+        gender: $("#bakeGender").value,
+        age: $("#bakeAge").value,
+        description: $("#bakeDescription").value.trim(),
+        sample_text: $("#bakeSample").value.trim(),
+        seed: Number($("#bakeSeed").value) || 42,
+        save: Boolean(save),
+      };
+      if (!payload.name) {
+        toast("请填写音色名称", true);
+        return;
+      }
+      if (!payload.description) {
+        toast("请填写音色描述", true);
+        return;
+      }
+      if (!payload.sample_text) {
+        toast("请填写样音文本", true);
+        return;
+      }
+      try {
+        const result = await api("/api/studio/voices/bake", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        if (result.audio_base64) {
+          const binary = atob(result.audio_base64);
+          const bytes = new Uint8Array(binary.length);
+          for (let index = 0; index < binary.length; index += 1) {
+            bytes[index] = binary.charCodeAt(index);
+          }
+          const blob = new Blob([bytes], { type: "audio/wav" });
+          const player = $("#bakeAudio");
+          if (player.dataset.objectUrl) {
+            URL.revokeObjectURL(player.dataset.objectUrl);
+          }
+          player.dataset.objectUrl = URL.createObjectURL(blob);
+          player.src = player.dataset.objectUrl;
+          void player.play().catch(() => {});
+        }
+        if (result.saved) {
+          await loadVoices();
+          toast(`已固化音色「${result.name || payload.name}」：${result.voice_id}`);
+        } else {
+          toast(`试听已生成（preview ${result.preview_id || ""}）`);
+        }
+      } catch (error) {
+        toast(error.message, true);
+      }
+    }
+
+    function initCastControls() {
+      $("#castBook").addEventListener("change", () => {
+        void onCastBookChange();
+      });
+      $("#saveCast").addEventListener("click", () => {
+        void saveCast();
+      });
+      $("#mergeAliasBtn").addEventListener("click", () => {
+        void mergeAlias();
+      });
+      $("#bakePreview").addEventListener("click", () => {
+        void bakeVoice(false);
+      });
+      $("#bakeSave").addEventListener("click", () => {
+        void bakeVoice(true);
+      });
+      $("#refreshVoices").addEventListener("click", async () => {
+        await loadVoices();
+        if (state.pack.manifest) renderSegments();
+        toast("音色库已刷新");
+      });
+    }
+
+    // ------------------------------------------------------------------
+    // Tab wiring / bootstrap
+    // ------------------------------------------------------------------
+    function switchTab(name) {
+      state.currentTab = name;
+      $$(".tab").forEach((button) => {
+        button.classList.toggle("active", button.dataset.tab === name);
+      });
+      $$(".panel").forEach((panel) => {
+        panel.classList.toggle("active", panel.id === `panel-${name}`);
+      });
+    }
+
+    function loadTab(name) {
+      if (name === "queue") void loadBooks();
+      else if (name === "studio") void enterStudioTab();
+      else if (name === "cast") void enterCastTab();
+    }
+
+    async function openStudio(bookHash, contentDigest) {
+      switchTab("studio");
+      await enterStudioTab();
+      $("#studioBook").value = bookHash;
+      await onStudioBookChange(contentDigest);
+    }
+
+    function initTabs() {
+      $$(".tab").forEach((button) => {
+        button.addEventListener("click", () => {
+          switchTab(button.dataset.tab);
+          loadTab(button.dataset.tab);
+        });
+      });
+    }
+
+    function initQueueControls() {
+      $("#pauseQueue").addEventListener("click", () => {
+        void setQueuePaused(true);
+      });
+      $("#resumeQueue").addEventListener("click", () => {
+        void setQueuePaused(false);
+      });
+      $("#refreshQueue").addEventListener("click", () => {
+        void loadBooks();
+        void refreshHealth();
+      });
+    }
+
+    function init() {
+      initTokenField();
+      initTabs();
+      initQueueControls();
+      initStudioControls();
+      initCastControls();
+      updateQueueState();
+      void refreshHealth();
+      void loadBooks();
+      void loadVoices();
+      setInterval(() => {
+        void refreshHealth();
+      }, 10000);
+    }
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", init);
+    } else {
+      init();
+    }
+  </script>
+</body>
+</html>

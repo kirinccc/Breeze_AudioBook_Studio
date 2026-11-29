@@ -1,0 +1,61 @@
+# Breeze Studio PC backend configuration example.
+# Copy to config.yaml and adjust to your machine. All values have safe defaults.
+host: "0.0.0.0"
+port: 8081
+
+# Local HoppouAI/Breeze-TTS-2.cpp (breeze-server v0.1.7) instance.
+breeze_server_url: "http://127.0.0.1:8080"
+
+# Optional shared secret. Empty disables authentication.
+# When set, clients must send it as "X-Studio-Token" (or "xi-api-key").
+studio_token: ""
+
+# Directory containing *.breeze voices and catalog_meta.json.
+# Point this at an existing breeze-server voices directory to reuse it.
+voices_dir: ""
+
+# Directory for temporary voice-design preview WAVs and transcripts.
+seed_wavs_dir: ""
+
+# Optional explicit ffmpeg path. Empty auto-detects PATH then imageio-ffmpeg.
+ffmpeg_bin: ""
+
+opus_bitrate: "40k"
+mp3_bitrate: "96k"
+
+default_dialogue_cfg: 2.5
+default_design_cfg: 3.5
+
+# --- Stage 2 offline pack pipeline -----------------------------------------
+# Directory holding studio.db (WAL) and packs/{bookHash}/{contentDigest}/.
+# Empty defaults to <tools/breeze-studio>/data.
+data_dir: ""
+
+# Optional OpenAI-compatible LLM used by the chapter director for casting.
+# Leave empty to stay fully rule-based (no network calls).
+llm_base_url: ""
+llm_api_key: ""
+llm_model: ""
+
+# Split long paragraphs into TTS chunks of at most this many UTF-16 units.
+max_segment_chars: 150
+
+# Prepend a narration segment announcing the chapter title.
+chapter_title_announce: true
+
+# Extra synthesis attempts when the quality gate reports warn_speed.
+max_quality_retries: 3
+
+# --- Stage 3 optional local ASR quality check ------------------------------
+asr_check:
+  enabled: false
+  model: "tiny"
+  max_cer: 0.25
+
+# --- Stage 4 pluggable TTS provider ---------------------------------------
+# Supported: "breeze-cpp" (default) | "openai-compat" (or "cosyvoice" / "indextts2")
+tts_provider: "breeze-cpp"
+compat_tts_base_url: ""
+compat_tts_api_key: ""
+compat_tts_model: "tts-1"
+compat_tts_format: "wav"
