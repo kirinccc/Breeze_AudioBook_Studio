@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import io
 import math
+import operator
 import shutil
+import struct
 import subprocess
 import sys
 import wave
@@ -93,6 +95,55 @@ def pcm_to_wav_bytes(pcm: bytes, sample_rate: int = SAMPLE_RATE) -> bytes:
     return buffer.getvalue()
 
 
+def ogg_opus_duration_ms(audio_bytes: bytes) -> int | None:
+    """Return the exact duration of Ogg/Opus bytes in ms, or ``None``.
+
+    Only Ogg page headers and the ``OpusHead`` pre-skip are inspected, so no
+    FFmpeg decode subprocess is needed.  Invalid or truncated page structures
+    (including non-Ogg payloads) yield ``None`` so callers can fall back.
+    """
+    data = bytes(audio_bytes or b"")
+    pos = 0
+    pre_skip: int | None = None
+    last_granule: int | None = None
+    while len(data) >= pos + 27:
+        if data[pos : pos + 4] != b"OggS":
+            return None
+        granule_position = struct.unpack_from("<q", data, pos + 6)[0]
+        page_segments = data[pos + 26]
+        table_start = pos + 27
+        table_end = table_start + page_segments
+        if table_end > len(data):
+            return None
+        segment_table = data[table_start:table_end]
+        body_end = table_end + sum(segment_table)
+        if body_end > len(data):
+            return None
+        if pre_skip is None:
+            packet = data[table_end:body_end]
+            if not packet.startswith(b"OpusHead") or len(packet) < 12:
+                return None
+            pre_skip = struct.unpack_from("<H", packet, 10)[0]
+        if granule_position >= 0:
+            last_granule = granule_position
+        pos = body_end
+    if pre_skip is None or last_granule is None:
+        return None
+    samples = max(0, last_granule - pre_skip)
+    return int(samples * 1000 / OPUS_SAMPLE_RATE)
+
+
+def opus_duration_ms(
+    audio_bytes: bytes, sample_rate: int = SAMPLE_RATE, ffmpeg_bin: str = ""
+) -> int:
+    """Return Opus duration in ms, parsing Ogg headers before decoding via FFmpeg."""
+    parsed = ogg_opus_duration_ms(audio_bytes)
+    if isinstance(parsed, int):
+        return parsed
+    decoded = decode_audio_to_pcm(audio_bytes, sample_rate, ffmpeg_bin)
+    return int(len(decoded) / (sample_rate * 2) * 1000)
+
+
 def _pcm_samples(pcm: bytes) -> array:
     usable = len(pcm) - (len(pcm) % 2)
     samples = array("h")
@@ -108,10 +159,7 @@ def measure_rms_dbfs(pcm: bytes) -> float:
     samples = _pcm_samples(pcm)
     if not samples:
         return -120.0
-    total = 0.0
-    for sample in samples:
-        value = float(sample)
-        total += value * value
+    total = float(sum(map(operator.mul, samples, samples)))
     rms = math.sqrt(total / len(samples))
     if rms <= 1e-9:
         return -120.0
@@ -415,6 +463,8 @@ __all__ = [
     "encode_pcm_to_mp3",
     "generate_silence_opus",
     "measure_rms_dbfs",
+    "ogg_opus_duration_ms",
+    "opus_duration_ms",
     "pcm_to_wav_bytes",
     "postprocess_pcm_to_opus",
     "resolve_ffmpeg_bin",

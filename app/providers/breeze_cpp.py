@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import re
+import secrets
 import time
 from typing import Any, AsyncIterator
 
@@ -14,6 +16,7 @@ from ..pipeline.audio_post import SAMPLE_RATE, strip_wav_header_if_needed
 from .base import TtsProvider
 
 OFFICIAL_VOCAL_TAGS = ("[笑]", "[叹气]", "[咳嗽]", "[清嗓子]")
+_SAFE_UPSTREAM_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 _BUSY_RETRY_DELAYS = (0.3, 0.6, 1.2, 2.0)
 
@@ -233,14 +236,24 @@ class BreezeCppProvider(TtsProvider):
         description: str = "",
         metadata: dict[str, str] | None = None,
     ) -> dict[str, Any]:
+        meta = dict(metadata or {})
+        upstream_name = name.strip()
+        if not _SAFE_UPSTREAM_NAME_RE.fullmatch(upstream_name):
+            candidate = str(meta.get("voice_id") or "").strip()
+            upstream_name = (
+                candidate
+                if _SAFE_UPSTREAM_NAME_RE.fullmatch(candidate)
+                else f"voice_{secrets.token_hex(4)}"
+            )
+            meta.setdefault("display_name", name)
         files: dict[str, Any] = {
             "ref_audio": ("reference.wav", ref_audio_wav, "audio/wav"),
             "ref_text": (None, ref_text),
-            "name": (None, name),
+            "name": (None, upstream_name),
             "description": (None, description),
         }
-        if metadata:
-            files["metadata"] = (None, json.dumps(metadata, ensure_ascii=False))
+        if meta:
+            files["metadata"] = (None, json.dumps(meta, ensure_ascii=False))
         response = await self._client.post("/v1/voices", files=files)
         response.raise_for_status()
         if not response.content:

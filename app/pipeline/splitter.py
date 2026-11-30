@@ -220,13 +220,10 @@ class IntactSpan:
 
     @property
     def inner_text(self) -> str:
-        if (
-            self.is_dialogue
-            and len(self.text) >= 2
-            and self.text[:1] in _OPENING_QUOTES
-            and self.text[-1:] in _CLOSING_QUOTES
-        ):
-            return self.text[1:-1]
+        if self.is_dialogue and self.text[:1] in _OPENING_QUOTES:
+            if self.text[-1:] in _CLOSING_QUOTES:
+                return self.text[1:-1]
+            return self.text[1:]
         return self.text
 
     @property
@@ -286,13 +283,10 @@ class DirectedSpan:
 
     @property
     def inner_text(self) -> str:
-        if (
-            self.is_dialogue
-            and len(self.text) >= 2
-            and self.text[:1] in _OPENING_QUOTES
-            and self.text[-1:] in _CLOSING_QUOTES
-        ):
-            return self.text[1:-1]
+        if self.is_dialogue and self.text[:1] in _OPENING_QUOTES:
+            if self.text[-1:] in _CLOSING_QUOTES:
+                return self.text[1:-1]
+            return self.text[1:]
         return self.text
 
     @property
@@ -394,9 +388,20 @@ class PlannedSegment:
 # ---------------------------------------------------------------------------
 # Intact span extraction
 # ---------------------------------------------------------------------------
-def _find_quote_spans(text: str) -> list[tuple[int, int]]:
-    """Find paired quote spans as ``(open_index, close_index)`` pairs."""
-    spans: list[tuple[int, int]] = []
+_SPEECH_PREFIX_RE = re.compile(
+    r"(?:说道|问道|答道|回道|回答|笑道|怒道|叹道|喝道|喊道|叫道|低声道|沉声道|"
+    r"冷笑道|嗤笑道|淡淡道|开口道|问|说|答|道|喊|喝)$"
+)
+
+
+def _find_quote_spans(text: str) -> list[tuple[int, int, int]]:
+    """Find quote spans as ``(open_index, inner_end, close_end_exclusive)``.
+
+    When a closing quote is missing at the tail of the paragraph, the span is
+    tolerated as dialogue up to the end of the paragraph provided the quote is
+    introduced by a speech verb/colon and actually contains spoken content.
+    """
+    spans: list[tuple[int, int, int]] = []
     index = 0
     length = len(text)
     while index < length:
@@ -404,9 +409,24 @@ def _find_quote_spans(text: str) -> list[tuple[int, int]]:
         if closing is not None:
             close_index = text.find(closing, index + 1)
             if close_index > index + 1:
-                spans.append((index, close_index))
+                spans.append((index, close_index, close_index + 1))
                 index = close_index + 1
                 continue
+            if close_index < 0:
+                tail = text[index + 1 :]
+                prefix = text[:index].rstrip()
+                if (
+                    not any(char in _OPENING_QUOTES for char in tail)
+                    and prefix
+                    and (
+                        prefix.endswith(("：", ":"))
+                        or _SPEECH_PREFIX_RE.search(prefix)
+                    )
+                    and _has_speech(tail)
+                ):
+                    spans.append((index, length, length))
+                    index = length
+                    continue
         index += 1
     return spans
 
@@ -446,7 +466,7 @@ def extract_intact_spans(paragraphs: list[str]) -> list[IntactSpan]:
             continue
 
         cursor = 0
-        for open_index, close_index in quote_spans:
+        for open_index, inner_end, close_end in quote_spans:
             if open_index > cursor:
                 span = _narration_span(
                     paragraph_index, paragraph, cursor, open_index
@@ -454,20 +474,20 @@ def extract_intact_spans(paragraphs: list[str]) -> list[IntactSpan]:
                 if span is not None:
                     spans.append(span)
 
-            inner_text = paragraph[open_index + 1 : close_index]
+            inner_text = paragraph[open_index + 1 : inner_end]
             if _has_speech(inner_text):
                 spans.append(
                     IntactSpan(
                         paragraph_index=paragraph_index,
-                        text=paragraph[open_index : close_index + 1],
+                        text=paragraph[open_index:close_end],
                         is_dialogue=True,
                         open_offset_utf16=_utf16_index(paragraph, open_index),
                         inner_start_utf16=_utf16_index(paragraph, open_index + 1),
-                        inner_end_utf16=_utf16_index(paragraph, close_index),
-                        close_end_utf16=_utf16_index(paragraph, close_index + 1),
+                        inner_end_utf16=_utf16_index(paragraph, inner_end),
+                        close_end_utf16=_utf16_index(paragraph, close_end),
                     )
                 )
-            cursor = close_index + 1
+            cursor = close_end
 
         if cursor < len(paragraph):
             span = _narration_span(paragraph_index, paragraph, cursor, len(paragraph))

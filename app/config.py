@@ -42,9 +42,12 @@ class StudioConfig:
     llm_base_url: str = ""
     llm_api_key: str = ""
     llm_model: str = ""
+    llm_timeout_sec: float = 75.0
+    llm_max_retries: int = 1
     max_segment_chars: int = 150
     chapter_title_announce: bool = True
     max_quality_retries: int = 3
+    tts_parallel_slots: int = 1
 
     # -- Stage 3 ASR quality check --------------------------------------
     asr_check_enabled: bool = False
@@ -112,11 +115,14 @@ _INT_DEFAULTS = {
     "port": 8081,
     "max_segment_chars": 150,
     "max_quality_retries": 3,
+    "tts_parallel_slots": 1,
+    "llm_max_retries": 1,
 }
 _FLOAT_DEFAULTS = {
     "default_dialogue_cfg": 2.5,
     "default_design_cfg": 3.5,
     "asr_check_max_cer": 0.25,
+    "llm_timeout_sec": 75.0,
 }
 _TRUE_TEXT = {"1", "true", "yes", "on", "y"}
 
@@ -124,14 +130,22 @@ _TRUE_TEXT = {"1", "true", "yes", "on", "y"}
 def _coerce(key: str, value: Any) -> Any:
     if key in _INT_DEFAULTS:
         try:
-            return int(value)
+            parsed = int(value)
         except (TypeError, ValueError):
-            return _INT_DEFAULTS[key]
+            parsed = _INT_DEFAULTS[key]
+        if key == "tts_parallel_slots":
+            return max(1, parsed)
+        if key == "llm_max_retries":
+            return max(0, parsed)
+        return parsed
     if key in _FLOAT_DEFAULTS:
         try:
-            return float(value)
+            parsed = float(value)
         except (TypeError, ValueError):
             return _FLOAT_DEFAULTS[key]
+        if key == "llm_timeout_sec":
+            return parsed if parsed > 0 else _FLOAT_DEFAULTS[key]
+        return parsed
     if key in {"chapter_title_announce", "asr_check_enabled"}:
         if isinstance(value, bool):
             return value
@@ -180,9 +194,12 @@ def _apply_env_overrides(config: StudioConfig) -> None:
         "BREEZE_LLM_BASE_URL": "llm_base_url",
         "BREEZE_LLM_API_KEY": "llm_api_key",
         "BREEZE_LLM_MODEL": "llm_model",
+        "BREEZE_LLM_TIMEOUT_SEC": "llm_timeout_sec",
+        "BREEZE_LLM_MAX_RETRIES": "llm_max_retries",
         "BREEZE_MAX_SEGMENT_CHARS": "max_segment_chars",
         "BREEZE_CHAPTER_TITLE_ANNOUNCE": "chapter_title_announce",
         "BREEZE_MAX_QUALITY_RETRIES": "max_quality_retries",
+        "BREEZE_TTS_PARALLEL_SLOTS": "tts_parallel_slots",
         "BREEZE_ASR_CHECK_ENABLED": "asr_check_enabled",
         "BREEZE_ASR_CHECK_MODEL": "asr_check_model",
         "BREEZE_ASR_CHECK_MAX_CER": "asr_check_max_cer",

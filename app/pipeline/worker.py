@@ -15,9 +15,15 @@ from collections.abc import Callable
 from typing import Any
 
 from ..config import StudioConfig
+from ..providers.breeze_cpp import select_cfg_scale
 from ..schemas import ManifestSegment
 from ..store.cast_store import CastStore
-from .audio_post import SAMPLE_RATE, decode_audio_to_pcm, postprocess_pcm_to_opus
+from .audio_post import (
+    SAMPLE_RATE,
+    decode_audio_to_pcm,
+    ogg_opus_duration_ms,
+    postprocess_pcm_to_opus,
+)
 from .director import ChapterDirector
 from .quality_gate import evaluate_asr_quality, evaluate_speech_speed
 from .splitter import (
@@ -58,6 +64,38 @@ class _ImmediateGate:
         return True
 
 
+class _SlotBudget:
+    """Weighted async semaphore bounding concurrent GPU (TTS) work.
+
+    A plain semaphore cannot model Breeze's 2-slot rule for expressive
+    synthesis: dialogue requests need two slots while narration needs one.
+    Waiters are serialised by ``_wait_lock`` so a request is only admitted when
+    its full weight fits, which keeps ``capacity == 1`` from deadlocking even
+    when a caller asks for two slots (``need`` is clamped to ``capacity``).
+    """
+
+    def __init__(self, capacity: int) -> None:
+        self.capacity = max(1, int(capacity))
+        self._used = 0
+        self._wait_lock = asyncio.Lock()
+        self._cond = asyncio.Condition()
+
+    @contextlib.asynccontextmanager
+    async def acquire(self, cost: int = 1):
+        need = max(1, min(int(cost), self.capacity))
+        async with self._wait_lock:
+            async with self._cond:
+                while self._used + need > self.capacity:
+                    await self._cond.wait()
+                self._used += need
+        try:
+            yield
+        finally:
+            async with self._cond:
+                self._used = max(0, self._used - need)
+                self._cond.notify_all()
+
+
 def planned_segment_to_dict(segment: PlannedSegment) -> dict[str, Any]:
     """Serialise a planned segment using the Stage 2 camelCase contract."""
     return {
@@ -95,6 +133,16 @@ def _coerce_segment(item: Any, index: int) -> ManifestSegment:
     data.setdefault("segmentId", f"seg_{index:03d}")
     return ManifestSegment(**data)
 
+
+
+def _is_locked_cast_entry(entry: Any) -> bool:
+    """Whether a raw source cast entry carries a user lock."""
+    if isinstance(entry, dict):
+        return bool(entry.get("lockedByUser") or entry.get("locked_by_user"))
+    return bool(
+        getattr(entry, "lockedByUser", False)
+        or getattr(entry, "locked_by_user", False)
+    )
 
 
 class StudioWorker:
@@ -223,6 +271,7 @@ class StudioWorker:
 
         results = self.pack_store.load_segment_results(book_hash, content_digest)
         completed = 0
+        pending: list[ManifestSegment] = []
         for segment in segments:
             path = self.pack_store.segment_path(
                 book_hash, content_digest, segment.segmentId
@@ -231,23 +280,66 @@ class StudioWorker:
             if cached and path.is_file() and path.stat().st_size > 0:
                 completed += 1
                 continue
-            result = await self._synthesize_segment(segment)
-            opus = result.pop("opus")
-            self.pack_store.write_segment(
-                book_hash, content_digest, segment.segmentId, opus
+            pending.append(segment)
+
+        if pending:
+            capacity = max(
+                1, int(getattr(self.config, "tts_parallel_slots", 1) or 1)
             )
-            results[segment.segmentId] = result
-            self.pack_store.save_segment_results(
-                book_hash, content_digest, results
-            )
-            completed += 1
-            self.pack_store.update_chapter_progress(
-                book_hash,
-                content_digest,
-                completed_segments=completed,
-                total_segments=total,
-                progress=self._progress(completed, total),
-            )
+            slot_budget = _SlotBudget(capacity)
+            # One extra in-flight segment lets FFmpeg postprocessing and the
+            # disk write overlap the next GPU synthesis even at capacity == 1.
+            in_flight_sem = asyncio.Semaphore(capacity + 1)
+            io_lock = asyncio.Lock()
+
+            async def _run_one(segment: ManifestSegment) -> None:
+                nonlocal completed
+                async with in_flight_sem:
+                    result = await self._synthesize_segment(
+                        segment, slot_budget=slot_budget
+                    )
+                    opus = result.pop("opus")
+                    await asyncio.to_thread(
+                        self.pack_store.write_segment,
+                        book_hash,
+                        content_digest,
+                        segment.segmentId,
+                        opus,
+                    )
+                    async with io_lock:
+                        results[segment.segmentId] = result
+                        completed += 1
+                        snapshot = dict(results)
+                        done_count = completed
+                        await asyncio.to_thread(
+                            self.pack_store.save_segment_results,
+                            book_hash,
+                            content_digest,
+                            snapshot,
+                        )
+                        await asyncio.to_thread(
+                            self.pack_store.update_chapter_progress,
+                            book_hash,
+                            content_digest,
+                            completed_segments=done_count,
+                            total_segments=total,
+                            progress=self._progress(done_count, total),
+                        )
+
+            tasks = [
+                asyncio.create_task(
+                    _run_one(segment), name=f"segment-{segment.segmentId}"
+                )
+                for segment in pending
+            ]
+            try:
+                await asyncio.gather(*tasks)
+            except BaseException:
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                raise
 
         self.pack_store.update_chapter_progress(
             book_hash,
@@ -256,7 +348,18 @@ class StudioWorker:
             total_segments=total,
             progress=self._progress(completed, total),
         )
-        await asyncio.to_thread(self._publish_manifest, book_hash, content_digest, source, segments, results)
+        director_mode = (
+            str(plan.get("directorMode") or "") if isinstance(plan, dict) else ""
+        )
+        await asyncio.to_thread(
+            self._publish_manifest,
+            book_hash,
+            content_digest,
+            source,
+            segments,
+            results,
+            director_mode=director_mode,
+        )
 
     @staticmethod
     def _progress(completed: int, total: int) -> float:
@@ -276,12 +379,33 @@ class StudioWorker:
         except ValueError:
             book_hash = ""
 
-        voices: list[dict[str, Any]] = []
+        server_voices: list[Any] = []
+        if self.provider is not None:
+            try:
+                server_voices = list(await self.provider.list_voices() or [])
+            except Exception as exc:
+                logger.warning("Failed to list upstream voices: %s", exc)
+                server_voices = []
+
         if self.voice_store is not None:
             try:
-                voices = list(self.voice_store.load_catalog())
-            except Exception:  # pragma: no cover - catalog is best effort
-                voices = []
+                voices = [
+                    profile.model_dump()
+                    for profile in self.voice_store.merge_with_server_voices(
+                        server_voices
+                    )
+                ]
+            except Exception as exc:
+                logger.warning("Failed to merge server voices: %s", exc)
+                voices = [
+                    dict(voice)
+                    for voice in server_voices
+                    if isinstance(voice, dict)
+                ]
+        else:
+            voices = [
+                dict(voice) for voice in server_voices if isinstance(voice, dict)
+            ]
 
         valid_voice_ids: set[str] | None = None
         if voices:
@@ -295,12 +419,29 @@ class StudioWorker:
         book_cast: list[Any] = list(source.get("cast") or [])
         pronunciation_map: dict[str, str] = {}
         if book_hash:
-            book_cast = self.cast_store.load_cast(book_hash)
-            book_cast = self.cast_store.merge_cast(
-                book_hash,
-                list(source.get("cast") or []),
-                valid_voice_ids=valid_voice_ids,
-            )
+            existing_cast = self.cast_store.load_cast(book_hash)
+            if existing_cast:
+                # A stale source snapshot may only contribute brand-new user
+                # locks; everything else is already persisted in the cast store.
+                locked_incoming = [
+                    entry
+                    for entry in list(source.get("cast") or [])
+                    if _is_locked_cast_entry(entry)
+                ]
+                if locked_incoming:
+                    book_cast = self.cast_store.merge_cast(
+                        book_hash,
+                        locked_incoming,
+                        valid_voice_ids=valid_voice_ids,
+                    )
+                else:
+                    book_cast = existing_cast
+            else:
+                book_cast = self.cast_store.merge_cast(
+                    book_hash,
+                    list(source.get("cast") or []),
+                    valid_voice_ids=valid_voice_ids,
+                )
             pronunciation_map.update(self.cast_store.load_pronunciation(book_hash))
         pronunciation_map.update(source.get("pronunciationMap") or {})
 
@@ -346,6 +487,9 @@ class StudioWorker:
             includes_title=includes_title,
             prev_tail_paragraphs=prev_tail_paragraphs,
         )
+        director_mode = str(
+            getattr(director, "last_director_mode", "") or "rule_only"
+        )
         if book_hash:
             # Refresh per-speaker counters first, then merge the director's
             # richer cast (gender/persona/voice) without double counting lines.
@@ -372,14 +516,43 @@ class StudioWorker:
             "schemaVersion": 2,
             "chapterTitle": title,
             "contentDigest": str(source.get("contentDigest") or ""),
+            "directorMode": director_mode,
             "segments": [planned_segment_to_dict(item) for item in planned],
         }
+
+    def _segment_slot_cost(self, segment: ManifestSegment) -> int:
+        """Return how many GPU slots a segment needs under Breeze's 2-slot rule."""
+        provider_name = str(
+            getattr(self.provider, "provider_name", "") or ""
+        ).strip().lower()
+        if provider_name in {"breeze-cpp", "fake", ""}:
+            cfg = select_cfg_scale(
+                segment.emotion,
+                None,
+                text=segment.ttsText,
+                default_dialogue_cfg=float(
+                    getattr(self.config, "default_dialogue_cfg", 2.5) or 2.5
+                ),
+            )
+            return 2 if cfg != 1.0 else 1
+        return 1
+
+    async def _measure_opus_duration_ms(self, opus: bytes) -> int:
+        """Measure duration from the Ogg/Opus headers, decoding only as a fallback."""
+        duration_ms = ogg_opus_duration_ms(opus)
+        if duration_ms is not None:
+            return duration_ms
+        decoded = await asyncio.to_thread(
+            decode_audio_to_pcm, opus, SAMPLE_RATE, self.config.ffmpeg_bin
+        )
+        return int(len(decoded) / (SAMPLE_RATE * 2) * 1000)
 
     async def _synthesize_segment(
         self,
         segment: ManifestSegment,
         *,
         forced_seed: int | None = None,
+        slot_budget: _SlotBudget | None = None,
     ) -> dict[str, Any]:
         retries = max(int(self.config.max_quality_retries or 0), 0)
         base_seed = (
@@ -387,19 +560,33 @@ class StudioWorker:
             if forced_seed is not None
             else int(segment.seed or 42)
         )
+        cost = self._segment_slot_cost(segment)
         best: dict[str, Any] | None = None
         best_rank = len(_QUALITY_RANK) + 1
         for attempt in range(retries + 1):
             seed = base_seed + attempt
             await self.priority_gate.wait_for_idle()
-            pcm = await self.provider.synthesize_pcm(
-                text=segment.ttsText,
-                voice_id=segment.voiceId,
-                instruction=segment.emotion,
-                cfg_scale=None,
-                seed=seed,
-                split_chars=int(self.config.max_segment_chars or 150),
-            )
+            if slot_budget is not None:
+                async with slot_budget.acquire(cost):
+                    await self.priority_gate.wait_for_idle()
+                    pcm = await self.provider.synthesize_pcm(
+                        text=segment.ttsText,
+                        voice_id=segment.voiceId,
+                        instruction=segment.emotion,
+                        cfg_scale=None,
+                        seed=seed,
+                        split_chars=int(self.config.max_segment_chars or 150),
+                    )
+            else:
+                pcm = await self.provider.synthesize_pcm(
+                    text=segment.ttsText,
+                    voice_id=segment.voiceId,
+                    instruction=segment.emotion,
+                    cfg_scale=None,
+                    seed=seed,
+                    split_chars=int(self.config.max_segment_chars or 150),
+                )
+            # The GPU slot is released above before the CPU/disk heavy encode.
             opus = await asyncio.to_thread(
                 postprocess_pcm_to_opus,
                 pcm,
@@ -407,13 +594,11 @@ class StudioWorker:
                 self.config.opus_bitrate,
                 self.config.ffmpeg_bin,
             )
-            decoded = await asyncio.to_thread(
-                decode_audio_to_pcm, opus, SAMPLE_RATE, self.config.ffmpeg_bin
-            )
-            duration_ms = int(len(decoded) / (SAMPLE_RATE * 2) * 1000)
+            duration_ms = await self._measure_opus_duration_ms(opus)
             flag, note = evaluate_speech_speed(segment.ttsText, duration_ms)
             if flag == "ok" and self.config.asr_check_enabled:
-                asr_flag, asr_note = evaluate_asr_quality(
+                asr_flag, asr_note = await asyncio.to_thread(
+                    evaluate_asr_quality,
                     opus,
                     segment.ttsText,
                     enabled=True,
@@ -631,8 +816,10 @@ class StudioWorker:
         source: dict[str, Any],
         segments: list[ManifestSegment],
         results: dict[str, Any],
+        director_mode: str = "",
     ) -> None:
         previous = self.pack_store.load_manifest(book_hash, content_digest) or {}
+        plan = self.pack_store.load_plan(book_hash, content_digest) or {}
         row = self.pack_store.get_chapter_status(book_hash, content_digest) or {}
         old_version = max(
             int(previous.get("packVersion") or 0),
@@ -672,6 +859,11 @@ class StudioWorker:
             "audioCodec": "opus",
             "sampleRate": 48000,
             "ttsProvider": str(getattr(self.provider, "provider_name", "") or ""),
+            "directorMode": str(
+                director_mode
+                or (plan.get("directorMode") if isinstance(plan, dict) else "")
+                or ""
+            ),
             "warnCount": warn_count,
             "segments": manifest_segments,
         }

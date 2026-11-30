@@ -37,6 +37,13 @@ llm_base_url: ""
 llm_api_key: ""
 llm_model: ""
 
+# Per-request LLM timeout in seconds. Keep generous for slow local models.
+llm_timeout_sec: 75.0
+
+# Extra attempts for transient LLM failures (timeouts, 5xx, unparseable JSON).
+# 0 disables retries; each retry waits 1.5s.
+llm_max_retries: 1
+
 # Split long paragraphs into TTS chunks of at most this many UTF-16 units.
 max_segment_chars: 150
 
@@ -45,6 +52,10 @@ chapter_title_announce: true
 
 # Extra synthesis attempts when the quality gate reports warn_speed.
 max_quality_retries: 3
+
+# Concurrent synthesis slots available on upstream breeze-server (--parallel N).
+# Keep 1 unless breeze-server is started with --parallel N.
+tts_parallel_slots: 1
 
 # --- Stage 3 optional local ASR quality check ------------------------------
 asr_check:

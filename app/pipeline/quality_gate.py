@@ -10,10 +10,12 @@ from typing import Any, Callable
 
 from .splitter import OFFICIAL_VOCAL_TAGS
 
-_MIN_SHORT_DURATION_SEC = 0.25
+_MIN_SHORT_DURATION_SEC = 0.15
 _MAX_SHORT_DURATION_SEC = 3.5
 _MIN_CPS = 2.0
 _MAX_CPS = 7.5
+_SHORT_MEDIUM_CHARS = 12
+_MAX_SHORT_MEDIUM_CPS = 9.2
 _TAG_BONUS_SEC = 0.6
 
 # ``faster_whisper`` models are expensive to load, so keep one per model name.
@@ -79,7 +81,12 @@ def evaluate_speech_speed(
 
     speech_sec = max(0.15, duration_sec - tag_bonus_sec)
     cps = effective_chars / speech_sec
-    if _MIN_CPS <= cps <= _MAX_CPS:
+    max_cps = (
+        _MAX_SHORT_MEDIUM_CPS
+        if effective_chars <= _SHORT_MEDIUM_CHARS
+        else _MAX_CPS
+    )
+    if _MIN_CPS <= cps <= max_cps:
         return "ok", ""
     direction = "slow" if cps < _MIN_CPS else "fast"
     return (

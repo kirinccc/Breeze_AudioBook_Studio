@@ -291,6 +291,7 @@ class FakeProvider(TtsProvider):
         self.pcm_requests: list[dict] = []
         self.design_requests: list[dict] = []
         self.registered: list[dict] = []
+        self.register_voice_result: dict = {"voice_id": "upstream_1"}
         self.closed = False
 
     async def health(self) -> dict:
@@ -354,7 +355,7 @@ class FakeProvider(TtsProvider):
                 "metadata": dict(metadata or {}),
             }
         )
-        return {"voice_id": f"upstream_{len(self.registered)}", "name": name}
+        return {**self.register_voice_result, "name": name}
 
     async def close(self) -> None:
         self.closed = True
@@ -378,6 +379,7 @@ def studio_config(tmp_path) -> StudioConfig:
     return StudioConfig(
         voices_dir=str(voices_dir),
         seed_wavs_dir=str(seed_wavs_dir),
+        data_dir=str(tmp_path / "data"),
     )
 
 
@@ -506,7 +508,7 @@ def test_design_preview_stream_and_save(client, fake_provider, studio_config):
 
     assert save.status_code == 200
     body = save.json()
-    assert body["voice_id"].startswith("char_")
+    assert body["voice_id"] == "upstream_1"
     assert fake_provider.registered[-1]["name"] == "温柔女声"
     assert fake_provider.registered[-1]["ref_text"] == "你好，这是声音设计预览。"
     assert fake_provider.registered[-1]["ref_audio_wav"][:4] == b"RIFF"
@@ -561,16 +563,43 @@ def test_bake_and_save_registers_and_persists_voice(client, fake_provider, studi
     assert response.status_code == 200
     body = response.json()
     assert body["saved"] is True
-    assert body["voice_id"] == "char_baked01"
+    assert body["voice_id"] == "upstream_1"
     assert fake_provider.registered[-1]["name"] == "烘焙音色"
     assert fake_provider.registered[-1]["metadata"]["voice_type"] == "personal"
 
     catalog_path = studio_config.resolved_voices_dir() / "catalog_meta.json"
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
     saved = {entry["voice_id"]: entry for entry in catalog["voices"]}
-    assert "char_baked01" in saved
-    assert saved["char_baked01"]["preview_id"] == body["preview_id"]
-    assert saved["char_baked01"]["voice_type"] == "personal"
+    assert "upstream_1" in saved
+    assert saved["upstream_1"]["preview_id"] == body["preview_id"]
+    assert saved["upstream_1"]["voice_type"] == "personal"
+
+
+def test_bake_falls_back_to_requested_id_when_upstream_empty(
+    client, fake_provider, studio_config
+):
+    fake_provider.register_voice_result = {"voice_id": ""}
+
+    response = client.post(
+        "/api/studio/voices/bake",
+        json={
+            "voice_id": "char_requested01",
+            "name": "回退音色",
+            "description": "上游未返回音色 id",
+            "sample_text": "这是样音。",
+            "save": True,
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["saved"] is True
+    assert body["voice_id"] == "char_requested01"
+
+    catalog_path = studio_config.resolved_voices_dir() / "catalog_meta.json"
+    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    saved = {entry["voice_id"]: entry for entry in catalog["voices"]}
+    assert "char_requested01" in saved
 
 
 # ---------------------------------------------------------------------------

@@ -591,6 +591,10 @@
           <input type="checkbox" id="onlyWarn">
           仅看告警句
         </label>
+        <label class="check-line" for="onlyDialogue">
+          <input type="checkbox" id="onlyDialogue">
+          仅看对话句
+        </label>
         <button type="button" id="refreshStudio" class="btn ghost">刷新</button>
       </div>
 
@@ -1255,10 +1259,25 @@
         return;
       }
       const warnCount = Number(manifest.warnCount || 0);
+      const dialogueCount = state.pack.segments.filter((segment) => Boolean(segment.isDialogue)).length;
+      const modeLabelMap = {
+        llm: "LLM 导演",
+        llm_partial: "LLM 部分降级",
+        rule_fallback: "规则兜底(LLM失败)",
+        rule_only: "纯规则",
+      };
+      const rawMode = String(manifest.directorMode || "");
+      const modePill = rawMode
+        ? `<span class="pill ${rawMode === "llm" ? "ok" : rawMode === "rule_fallback" ? "warn" : ""}">${escapeHtml(
+            modeLabelMap[rawMode] || rawMode
+          )}</span>`
+        : "";
       meta.innerHTML = `
         <strong>${escapeHtml(manifest.chapterTitle || "未命名章节")}</strong>
         <span class="mono subtle">${escapeHtml(manifest.contentDigest || "")}</span>
         <span class="pill">packVersion v${escapeHtml(manifest.packVersion || 0)}</span>
+        <span class="pill">对话 ${dialogueCount}/${state.pack.segments.length} 句</span>
+        ${modePill}
         <span class="pill ${warnCount ? "warn" : "ok"}">${warnCount} 条告警</span>`;
     }
 
@@ -1270,22 +1289,35 @@
         return;
       }
       const onlyWarn = $("#onlyWarn").checked;
-      const segments = state.pack.segments.filter(
-        (segment) => !onlyWarn || String(segment.qualityFlag || "ok") !== "ok"
-      );
+      const onlyDialogue = $("#onlyDialogue").checked;
+      const segments = state.pack.segments.filter((segment) => {
+        if (onlyWarn && String(segment.qualityFlag || "ok") === "ok") return false;
+        if (onlyDialogue && !segment.isDialogue) return false;
+        return true;
+      });
       if (!segments.length) {
-        container.innerHTML = `<div class="empty">${
-          onlyWarn ? "没有告警句，本章质量良好。" : "本章暂无句子。"
-        }</div>`;
+        const emptyMsg =
+          onlyWarn && onlyDialogue
+            ? "没有同时满足告警与对话筛选的句子。"
+            : onlyDialogue
+              ? "本章暂无对话句。"
+              : onlyWarn
+                ? "没有告警句，本章质量良好。"
+                : "本章暂无句子。";
+        container.innerHTML = `<div class="empty">${emptyMsg}</div>`;
         return;
       }
       container.innerHTML = segments
         .map((segment) => {
           const flag = String(segment.qualityFlag || "ok");
           const note = String(segment.qualityNote || "");
+          const roleBadge = segment.isDialogue
+            ? '<span class="badge ok">对话</span>'
+            : '<span class="badge">旁白</span>';
           return `<article class="segment" data-seg-row="${escapeHtml(segment.segmentId)}">
             <div class="segment-head">
               <span class="segment-id mono">${escapeHtml(segment.segmentId)}</span>
+              ${roleBadge}
               <span class="badge quality-badge quality-${qualityClass(flag)}">${escapeHtml(
                 qualityLabel(flag)
               )}</span>
@@ -1427,6 +1459,7 @@
         }
       });
       $("#onlyWarn").addEventListener("change", renderSegments);
+      $("#onlyDialogue").addEventListener("change", renderSegments);
       $("#refreshStudio").addEventListener("click", () => {
         void enterStudioTab();
         if (state.pack.bookHash && state.pack.contentDigest) {

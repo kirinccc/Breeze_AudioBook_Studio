@@ -35,6 +35,8 @@ tools/breeze-studio/
 │   ├── pipeline/                # director / splitter / quality_gate / audio_post / worker
 │   ├── store/                   # voice_store / cast_store / pack_store
 │   └── web/index.html           # 单页剧本精修与音色烘焙 WebUI
+├── scripts/
+│   └── bake_default_voices.py   # 18 个标准中文音色一键批量烘焙（Voice Design）
 └── tests/                       # Stage 1–4 单元测试（test_stage1.py ~ test_stage4.py）
 ```
 
@@ -90,6 +92,72 @@ python -m uvicorn app.main:app --host 0.0.0.0 --port 8081
 启动后：
 - 浏览器访问 `http://127.0.0.1:8081/` 打开 PC 端剧本精修台与任务队列 WebUI；
 - 调用 `GET /health` 可查看 `lan_ips` 局域网地址列表，在 InkPaper 手机端「Breeze TTS 2 有声剧工作室 → 本地 Studio」填入 `http://<PC_LAN_IP>:8081` 即可探活、推送章节预制与增量同步。
+
+---
+
+## 标准 18 音色与个人干声克隆
+
+### 标准 18 音色一键烘焙
+
+`scripts/bake_default_voices.py` 内置 18 个标准中文音色预设（旁白、少年/青年/成年/老者男声、少女/成年/老妪女声及中性系统音），每个预设固定 `voice_id`、`name`、`gender`、`age`、`description`、`seed` 与 25–35 字、无标点、情绪中性的标准普通话 `sample_text`，用于 Voice Design 烘焙与后续声纹对齐。
+
+先离线预览将要处理的音色清单（**无需启动 Studio，连接失败也会正常退出 0**）：
+
+```bash
+cd tools/breeze-studio
+python scripts/bake_default_voices.py --dry-run
+```
+
+确认无误后正式执行（默认逐行串行调用 `POST /api/studio/voices/bake` 并 `save=True`，全部结束后再次拉取 `GET /v1/voices` 核验落盘及 `gender`/`age` 完整性）：
+
+```bash
+python scripts/bake_default_voices.py
+# 指定 Studio 地址与 Token（Token 也可通过 BREEZE_STUDIO_TOKEN 环境变量提供）
+python scripts/bake_default_voices.py --studio-url http://127.0.0.1:8081 --token "<YOUR_TOKEN>"
+# 只烘焙指定音色：voice_id、名称或 1-based 序号，逗号分隔
+python scripts/bake_default_voices.py --only narr_male_steady,旁白·温润女声,3
+```
+
+| 参数 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `--studio-url` | `http://127.0.0.1:8081` | Breeze Studio 服务地址 |
+| `--token` | `$BREEZE_STUDIO_TOKEN` | Studio Token，非空时以 `X-Studio-Token` 请求头发送 |
+| `--cfg-scale` | `3.5` | Voice Design 引导强度 |
+| `--only` | 全部 18 个 | 逗号分隔的 `voice_id` / `name` / 1-based 序号筛选 |
+| `--force` | 关闭 | 已存在音色默认跳过，开启后强制重新烘焙 |
+| `--dry-run` | 关闭 | 仅打印清单，不发送烘焙请求，离线可用 |
+
+默认判重会同时按 `voice_id` 与 `name` 匹配 `GET /v1/voices` 返回列表，兼容上游自生成 ID；全部结束后打印成功数、跳过数、失败数及实际注册 `voice_id`，存在失败项时退出码非零。
+
+> 烘焙依赖上游 Voice Design 推理，单个音色可能耗时较久；脚本按顺序逐个执行，请勿并发运行多个实例。
+
+### 个人干声克隆导入规范
+
+导入个人干声前请严格按以下要求准备参考音频，避免声纹跑偏或合成不稳定：
+
+1. **音频格式**：单声道 WAV，采样率 **24 kHz 或 48 kHz**，建议 16-bit PCM。
+2. **时长**：**6–12 秒**连续人声，过短会导致声纹不稳定，过长会增加编码耗时。
+3. **音质**：无背景音乐、无环境噪声、无键盘/呼吸/爆音，避免明显混响与回声，尽量在安静小房间近距离录制。
+4. **情绪**：平稳自然、语速正常，避免夸张演绎、刻意压低或拔高音调，保持与目标角色一致的日常发声状态。
+5. **转写一致**：`ref_text` 必须与音频**逐字一致**（包含数字、英文的实际读法），否则声纹与文本对齐会漂移，直接影响克隆质量。
+6. **元数据补全**：注册成功后，在 `voices_dir/catalog_meta.json` 中为对应音色补全：
+   - `gender`：`M`（男）/ `F`（女）/ `U`（中性或未知）；
+   - `age`：`youth`（青年）/ `adult`（成年）/ `elder`（老年）。
+
+   缺失这两个字段会导致 WebUI 卡司筛选与手机端角色匹配不完整。示例：
+
+   ```json
+   {
+     "voice_id": "char_1a2b3c4d",
+     "name": "我的旁白男声",
+     "description": "个人克隆的沉稳旁白男声",
+     "voice_type": "personal",
+     "gender": "M",
+     "age": "adult"
+   }
+   ```
+
+> **许可提醒**：Breeze-TTS-2 采用开源非商业许可，克隆音色请仅用于个人学习、研究等非商业用途；商业使用需自行确认上游授权，且不得未经声音权利人许可克隆他人声音。
 
 ---
 

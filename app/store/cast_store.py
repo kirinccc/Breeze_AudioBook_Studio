@@ -135,6 +135,16 @@ def _merge_pair(
     valid_voice_ids: AbstractSet[str] | None,
 ) -> CastEntry:
     """Merge ``incoming`` into ``current`` while protecting user locks."""
+    gender_corrected = (
+        incoming.gender in {"M", "F"} and incoming.gender != current.gender
+    )
+    progressed = incoming.lineCount > current.lineCount
+    established_unlocked = (
+        not incoming.lockedByUser
+        and not current.lockedByUser
+        and bool(current.voice_id)
+    )
+
     if incoming.lockedByUser:
         locked_by_user = True
         voice_id = incoming.voice_id
@@ -145,15 +155,37 @@ def _merge_pair(
         voice_name = current.voiceName
     else:
         locked_by_user = False
-        voice_id = incoming.voice_id or current.voice_id
-        voice_name = incoming.voiceName or current.voiceName
+        if current.voice_id:
+            # Keep an already-established unlocked voice unless this snapshot
+            # carries a correction or newer progress.
+            if (gender_corrected or progressed) and incoming.voice_id:
+                voice_id = incoming.voice_id
+                voice_name = incoming.voiceName
+            else:
+                voice_id = current.voice_id
+                voice_name = current.voiceName
+        else:
+            voice_id = incoming.voice_id or current.voice_id
+            voice_name = incoming.voiceName or current.voiceName
 
     if locked_by_user and _voice_needs_reset(voice_id, valid_voice_ids):
         locked_by_user = False
         voice_id = ""
         voice_name = ""
 
-    gender = incoming.gender if incoming.gender not in {"", "U"} else current.gender
+    if established_unlocked:
+        if current.gender in {"", "U"} and incoming.gender in {"M", "F"}:
+            gender = incoming.gender
+        elif gender_corrected and (
+            progressed or incoming.lineCount >= current.lineCount
+        ):
+            gender = incoming.gender
+        else:
+            gender = current.gender
+    else:
+        gender = (
+            incoming.gender if incoming.gender not in {"", "U"} else current.gender
+        )
     age_group = (
         incoming.ageGroup
         if incoming.ageGroup not in {"", "U", "adult"}
@@ -425,6 +457,24 @@ class CastStore:
             primary.aliases = aliases
             self.save_cast(book_hash, entries)
             return entries
+
+    def reset_unlocked_voices(self, book_hash: str) -> list[CastEntry]:
+        """Drop placeholder roles and clear voices of every unlocked entry."""
+        book_hash = self.validate_book_hash(book_hash)
+        with self._lock:
+            entries = self.load_cast(book_hash)
+            updated = [
+                entry
+                for entry in entries
+                if entry.lockedByUser
+                or entry.name not in {"人物对白", "旁白", "未知", "对白"}
+            ]
+            for entry in updated:
+                if not entry.lockedByUser:
+                    entry.voice_id = ""
+                    entry.voiceName = ""
+            self.save_cast(book_hash, updated)
+            return updated
 
     # -- pronunciation --------------------------------------------------
     def load_pronunciation(self, book_hash: str) -> dict[str, str]:

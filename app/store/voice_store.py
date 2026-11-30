@@ -205,6 +205,12 @@ class VoiceStore:
                     description=_as_text(entry.get("description")),
                     voice_type=_as_text(entry.get("voice_type"), "personal"),
                     preview_url=preview_url if isinstance(preview_url, str) and preview_url else None,
+                    gender=_as_text(entry.get("gender"), "U"),
+                    age=_as_text(
+                        entry.get("age")
+                        or entry.get("ageGroup")
+                        or entry.get("age_group")
+                    ),
                 )
             )
 

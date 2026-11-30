@@ -16,6 +16,10 @@ class VoiceProfile(BaseModel):
     description: str = ""
     voice_type: str = "personal"
     preview_url: str | None = None
+    gender: str = "U"
+    age: str = Field(
+        default="", validation_alias=AliasChoices("age", "ageGroup", "age_group")
+    )
 
 
 class VoicesResponse(BaseModel):
@@ -161,6 +165,7 @@ class ChapterManifest(BaseModel):
     audioCodec: str = "opus"
     sampleRate: int = 48000
     ttsProvider: str = ""
+    directorMode: str = ""
     warnCount: int = 0
     segments: list[ManifestSegment] = Field(default_factory=list)
 

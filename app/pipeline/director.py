@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -21,12 +23,17 @@ from .splitter import (
     sanitize_vocal_tag,
 )
 
+logger = logging.getLogger("breeze_studio.director")
+
 NARRATOR = "旁白"
 GENERIC_SPEAKER = "人物对白"
 
 _OPENING_QUOTES = frozenset("“「『")
 _CLOSING_QUOTES = frozenset("”」』")
 _NARRATOR_MODES = {"single_narrator", "single", "narrator", "story"}
+
+_FEMALE_EN_RE = re.compile(r"\b(?:female|woman|girl|lady)\b", re.I)
+_MALE_EN_RE = re.compile(r"\b(?:male|man|boy|gentleman)\b", re.I)
 
 _STYLE_INSTRUCTIONS = {
     "default": "",
@@ -89,6 +96,12 @@ _ELDER_CUES = (
 
 _YOUTH_CUES = ("少年", "少女", "青年", "孩童", "孩子", "小童", "丫头", "少年郎")
 
+# Verbs/prepositions that turn a following pronoun into an object ("看着她"),
+# i.e. the pronoun describes somebody else instead of the speaker.
+_OBJECT_PRONOUN_RE = re.compile(
+    r"(?:看|望|向|对|朝|给|把|被|同|和|跟|替|冲|问|答)(?:了|过|着)?\s*(?:她|他)"
+)
+
 # (keywords, instruction, official vocal tag)
 _EMOTION_CUES: tuple[tuple[tuple[str, ...], str, str], ...] = (
     (
@@ -115,8 +128,9 @@ _EMOTION_CUES: tuple[tuple[tuple[str, ...], str, str], ...] = (
 _SPEECH_VERB_RE = re.compile(
     r"([\u4e00-\u9fa5]{1,8}?)"
     r"(?:缓缓|轻轻|淡淡|冷冷|沉声|低声|大声|怒声|笑着|冷笑|嗤笑|咬牙|忍不住|突然|连忙|忙)?"
-    r"(?:说道|笑道|怒道|叹道|喝道|问道|答道|低声道|沉声道|冷笑道|嗤笑道|淡淡道|"
-    r"轻声道|朗声道|高声道|开口道|喊道|叫道|叹了口气|冷笑一声|嗤笑一声|微微一笑|"
+    r"(?:说道|笑道|怒道|叹道|喝道|问道|答道|回道|回答|反问|追问|低声道|沉声道|"
+    r"冷笑道|嗤笑道|淡淡道|轻声道|朗声道|高声道|开口道|喃喃道|冷哼道|沉吟道|"
+    r"轻语|低语|喊道|叫道|叹了口气|冷笑一声|嗤笑一声|微微一笑|"
     r"叹息道|叹息|道|说|问|喊|喝)"
 )
 
@@ -171,6 +185,13 @@ _SPEECH_VERB_SUFFIXES = (
     "喝道",
     "问道",
     "答道",
+    "回道",
+    "回答",
+    "反问",
+    "追问",
+    "轻语",
+    "冷哼",
+    "沉吟",
     "冷笑",
     "开口",
     "低语",
@@ -318,15 +339,15 @@ def _classify_voice_text(name: str, description: str) -> tuple[str, str, bool]:
             "女侠",
             "姑娘",
             "妇人",
-            "娘",
+            "老娘",
+            "娘子",
+            "猫娘",
+            "师姐",
+            "姐姐",
+            "大姐",
             "姐儿",
-            "姐",
-            "female",
-            "woman",
-            "girl",
-            "lady",
         )
-    )
+    ) or bool(_FEMALE_EN_RE.search(text))
     is_male = any(
         cue in text
         for cue in (
@@ -340,12 +361,8 @@ def _classify_voice_text(name: str, description: str) -> tuple[str, str, bool]:
             "书生",
             "老者",
             "男主",
-            "male",
-            "man",
-            "boy",
-            "gentleman",
         )
-    )
+    ) or bool(_MALE_EN_RE.search(text))
     is_elder = any(
         cue in text
         for cue in (
@@ -469,22 +486,73 @@ def _leading_vocal_tag(text: str) -> str:
     return ""
 
 
-def _infer_gender_from_text(text: str) -> str:
+def _find_gender_cue(
+    text: str,
+    cue: str,
+    *,
+    from_right: bool,
+    blocked: frozenset[int],
+) -> int:
+    """Return the nearest usable cue position in the requested direction."""
+    if from_right:
+        end = len(text)
+        while True:
+            position = text.rfind(cue, 0, end)
+            if position < 0:
+                return -1
+            if position not in blocked:
+                return position
+            end = position
+    start = 0
+    while True:
+        position = text.find(cue, start)
+        if position < 0:
+            return -1
+        if position not in blocked:
+            return position
+        start = position + 1
+
+
+def _infer_gender_from_edge(
+    text: str,
+    *,
+    from_right: bool,
+    ignore_object_pronouns: bool = False,
+) -> str:
+    """Infer gender from the nearest cue on one side of a quote.
+
+    ``before`` context must be scanned right-to-left (closest to the quote
+    wins) while ``after`` context is scanned left-to-right.  Object pronouns
+    such as ``看着她`` point at somebody else and can be ignored on the
+    speaker side when an explicit speaker was already recognised.
+    """
     if not text:
         return "U"
+    blocked: frozenset[int] = frozenset()
+    if ignore_object_pronouns:
+        blocked = frozenset(
+            match.end() - 1 for match in _OBJECT_PRONOUN_RE.finditer(text)
+        )
     best_position = -1
     best_gender = "U"
-    for cue in _FEMALE_CUES:
-        position = text.rfind(cue)
-        if position > best_position:
-            best_position = position
-            best_gender = "F"
-    for cue in _MALE_CUES:
-        position = text.rfind(cue)
-        if position > best_position:
-            best_position = position
-            best_gender = "M"
+    for gender, cues in (("F", _FEMALE_CUES), ("M", _MALE_CUES)):
+        for cue in cues:
+            position = _find_gender_cue(
+                text, cue, from_right=from_right, blocked=blocked
+            )
+            if position < 0:
+                continue
+            if best_position < 0 or (
+                position > best_position if from_right else position < best_position
+            ):
+                best_position = position
+                best_gender = gender
     return best_gender
+
+
+def _infer_gender_from_text(text: str) -> str:
+    """Backward-compatible helper: nearest cue scanning from the right."""
+    return _infer_gender_from_edge(text, from_right=True)
 
 
 def _infer_age_from_text(text: str) -> str:
@@ -508,6 +576,36 @@ def _infer_emotion_from_text(text: str) -> tuple[str, str]:
 # still handed to ``_resolve_all`` so inactive characters are never dropped.
 _MAX_LLM_CAST = 24
 _RECENT_CHAPTER_WINDOW = 5
+
+_GENDER_LABELS = {"M": "男", "F": "女", "U": "中性"}
+_AGE_LABELS = {"youth": "青年", "adult": "成年", "elder": "老年"}
+
+
+def _format_known_character(entry: CastEntry) -> str:
+    """Render one cast entry as compact prompt context."""
+    details: list[str] = []
+    gender = _GENDER_LABELS.get(_normalize_gender(entry.gender))
+    if gender:
+        details.append(gender)
+    age_group = (entry.ageGroup or "").strip()
+    age = _AGE_LABELS.get(age_group.lower(), age_group)
+    if age:
+        details.append(age)
+    persona = _as_str(entry.persona)
+    if persona:
+        details.append(persona)
+    binding: list[str] = []
+    voice_id = _as_str(entry.voice_id)
+    if voice_id:
+        binding.append(f"已绑:{voice_id}")
+    aliases = [str(alias).strip() for alias in entry.aliases if str(alias).strip()]
+    if aliases:
+        binding.append("别名:" + "、".join(aliases))
+    if binding:
+        details.append("，".join(binding))
+    if not details:
+        return entry.name
+    return f"{entry.name}({'/'.join(details)})"
 
 
 def _select_active_cast(
@@ -684,12 +782,89 @@ def _voice_by_id(voices: Sequence[_VoiceInfo], voice_id: str) -> _VoiceInfo | No
     return None
 
 
-def _gender_compatible(voice_gender: str, desired: str) -> bool:
+def _gender_compatible(
+    voice_gender: str, desired: str, *, allow_unknown: bool = False
+) -> bool:
     if desired not in {"M", "F"}:
         return True
-    if voice_gender in {desired, "U"}:
+    if voice_gender == desired:
         return True
-    return False
+    return bool(allow_unknown and voice_gender == "U")
+
+
+# ---------------------------------------------------------------------------
+# Chapter-level voting (Pass 1)
+# ---------------------------------------------------------------------------
+_VOTE_WEIGHT_LLM = 2
+_VOTE_WEIGHT_RULE = 1
+
+
+def _vote_weight(index: int, llm_indices: set[int]) -> int:
+    return _VOTE_WEIGHT_LLM if index in llm_indices else _VOTE_WEIGHT_RULE
+
+
+def _vote_chapter_gender(
+    members: Sequence[tuple[int, DirectedSpan]],
+    llm_indices: set[int],
+) -> tuple[str, dict[str, int]]:
+    """Return the strictly dominant chapter gender and its vote counts."""
+    votes = {"M": 0, "F": 0}
+    for index, span in members:
+        gender = _normalize_gender(span.gender)
+        if gender in votes:
+            votes[gender] += _vote_weight(index, llm_indices)
+    if votes["M"] > votes["F"]:
+        return "M", votes
+    if votes["F"] > votes["M"]:
+        return "F", votes
+    return "U", votes
+
+
+def _vote_chapter_age(
+    members: Sequence[tuple[int, DirectedSpan]],
+    llm_indices: set[int],
+) -> str:
+    votes = {"elder": 0, "youth": 0}
+    for index, span in members:
+        age_group = _normalize_age(span.age_group)
+        if age_group in votes:
+            votes[age_group] += _vote_weight(index, llm_indices)
+    if votes["elder"] > votes["youth"]:
+        return "elder"
+    if votes["youth"] > votes["elder"]:
+        return "youth"
+    return ""
+
+
+def _vote_chapter_persona(members: Sequence[tuple[int, DirectedSpan]]) -> str:
+    counts: dict[str, int] = {}
+    for _index, span in members:
+        persona = _as_str(span.persona)
+        if persona:
+            counts[persona] = counts.get(persona, 0) + 1
+    if not counts:
+        return ""
+    return max(counts, key=counts.get)
+
+
+def _vote_suggested_voice(
+    members: Sequence[tuple[int, DirectedSpan]],
+    voices: Sequence[_VoiceInfo],
+    narrator_id: str,
+) -> str:
+    valid = {
+        voice.voice_id
+        for voice in voices
+        if voice.voice_id and voice.voice_id != narrator_id
+    }
+    counts: dict[str, int] = {}
+    for _index, span in members:
+        suggested = _as_str(span.voice_id)
+        if suggested and suggested in valid:
+            counts[suggested] = counts.get(suggested, 0) + 1
+    if not counts:
+        return ""
+    return max(counts, key=counts.get)
 
 
 # ---------------------------------------------------------------------------
@@ -706,6 +881,11 @@ class ChapterDirector:
     ) -> None:
         self.config = config or StudioConfig()
         self._http_client = http_client
+        self._batch_http_client: httpx.AsyncClient | None = None
+        self.last_director_mode = "rule_only"
+        self._llm_success_windows = 0
+        self._llm_total_windows = 0
+        self._llm_dialogue_indices: set[int] = set()
 
     # -- public API -----------------------------------------------------
     async def direct_chapter(
@@ -758,6 +938,11 @@ class ChapterDirector:
         normalized = normalize_paragraphs(paragraphs or [])
         intact = list(spans) if spans is not None else extract_intact_spans(normalized)
 
+        self.last_director_mode = "rule_only"
+        self._llm_success_windows = 0
+        self._llm_total_windows = 0
+        self._llm_dialogue_indices = set()
+
         cast: list[CastEntry] = []
         for raw in book_cast or []:
             entry = _coerce_cast(raw)
@@ -784,9 +969,29 @@ class ChapterDirector:
                     prev_tail_paragraphs=prev_tail_paragraphs,
                     chapter_index=chapter_index,
                     body_text="\n".join(normalized),
+                    narrator_voice_id=narrator_voice_id,
+                    narrator_voice_name=narrator_voice_name,
+                    defaults=defaults,
                 )
-            except Exception:  # pragma: no cover - never let the LLM break a job
-                pass
+            except Exception as exc:  # pragma: no cover - never break a job
+                logger.warning(
+                    "LLM director failed for chapter %s: %s",
+                    chapter_index,
+                    exc,
+                    exc_info=True,
+                )
+                self.last_director_mode = "rule_fallback"
+            else:
+                total_windows = self._llm_total_windows
+                success_windows = self._llm_success_windows
+                if total_windows <= 0:
+                    self.last_director_mode = "rule_only"
+                elif success_windows >= total_windows:
+                    self.last_director_mode = "llm"
+                elif success_windows > 0:
+                    self.last_director_mode = "llm_partial"
+                else:
+                    self.last_director_mode = "rule_fallback"
 
         self._resolve_all(
             annotated,
@@ -854,11 +1059,13 @@ class ChapterDirector:
         if entry is not None and entry.gender in {"M", "F"}:
             gender = entry.gender
         else:
-            gender = _infer_gender_from_text(before)
+            gender = _infer_gender_from_edge(
+                before,
+                from_right=True,
+                ignore_object_pronouns=speaker != GENERIC_SPEAKER,
+            )
             if gender == "U":
-                gender = _infer_gender_from_text(after)
-            if gender == "U":
-                gender = _infer_gender_from_text(combined)
+                gender = _infer_gender_from_edge(after, from_right=False)
 
         if entry is not None and entry.ageGroup in {"elder", "youth"}:
             age_group = entry.ageGroup
@@ -1015,7 +1222,14 @@ class ChapterDirector:
         defaults: Mapping[str, Any],
         used_counts: Mapping[str, int],
         narrator_id: str,
+        *,
+        suggested_voice_id: str = "",
     ) -> _VoiceInfo:
+        """Resolve one character's voice for the chapter.
+
+        Priority: user lock -> existing binding -> LLM suggestion ->
+        heuristic pick -> ``defaultVoices`` as the *final* fallback only.
+        """
         gender = (
             entry.gender
             if entry.gender in {"M", "F"}
@@ -1038,29 +1252,25 @@ class ChapterDirector:
 
         if entry.voice_id:
             existing = _voice_by_id(voices, entry.voice_id)
-            if existing is not None and _gender_compatible(existing.gender, gender):
+            if (
+                existing is not None
+                and existing.voice_id != narrator_id
+                and _gender_compatible(existing.gender, gender, allow_unknown=False)
+            ):
                 return existing
-            if not voices:
-                return _VoiceInfo(
-                    voice_id=entry.voice_id,
-                    name=entry.voiceName or entry.voice_id,
-                    gender=gender,
-                    age_group=age_group,
-                )
 
-        suggested = _as_str(span.voice_id)
-        if suggested:
-            voice = _voice_by_id(voices, suggested)
-            if voice is not None and _gender_compatible(voice.gender, gender):
+        for suggestion in (_as_str(suggested_voice_id), _as_str(span.voice_id)):
+            if not suggestion:
+                continue
+            voice = _voice_by_id(voices, suggestion)
+            if (
+                voice is not None
+                and voice.voice_id != narrator_id
+                and _gender_compatible(voice.gender, gender, allow_unknown=False)
+            ):
                 return voice
 
-        default_id = self._default_character_voice(defaults, gender, age_group)
-        if default_id:
-            voice = _voice_by_id(voices, default_id)
-            if voice is not None and _gender_compatible(voice.gender, gender):
-                return voice
-
-        return self._pick_voice(
+        picked = self._pick_voice(
             voices,
             gender=gender,
             age_group=age_group,
@@ -1068,6 +1278,24 @@ class ChapterDirector:
             used_counts=used_counts,
             narrator_id=narrator_id,
         )
+        if picked.voice_id:
+            return picked
+
+        default_id = self._default_character_voice(defaults, gender, age_group)
+        if default_id:
+            voice = _voice_by_id(voices, default_id)
+            if voice is not None and _gender_compatible(
+                voice.gender, gender, allow_unknown=False
+            ):
+                return voice
+            if not voices:
+                return _VoiceInfo(
+                    voice_id=default_id,
+                    name=default_id,
+                    gender=gender,
+                    age_group=age_group,
+                )
+        return picked
 
     def _pick_voice(
         self,
@@ -1107,10 +1335,6 @@ class ChapterDirector:
             elder = [voice for voice in pool if voice.age_group == "elder"]
             if elder:
                 pool = elder
-        elif age_group == "youth":
-            youth = [voice for voice in pool if voice.age_group == "youth"]
-            if youth:
-                pool = youth
 
         allow_dialect = "方言" in persona or "口音" in persona
 
@@ -1141,7 +1365,7 @@ class ChapterDirector:
                         trait in voice_text for trait in group
                     ):
                         value += 18
-            value -= used_counts.get(voice.voice_id, 0) * 12
+            value -= used_counts.get(voice.voice_id, 0) * 25
             return value
 
         return max(pool, key=score)
@@ -1158,7 +1382,9 @@ class ChapterDirector:
         default_id = self._default_character_voice(defaults, gender, age_group)
         if default_id:
             voice = _voice_by_id(voices, default_id)
-            if voice is not None and _gender_compatible(voice.gender, gender):
+            if voice is not None and _gender_compatible(
+                voice.gender, gender, allow_unknown=False
+            ):
                 return voice
         return self._pick_voice(
             voices,
@@ -1229,6 +1455,111 @@ class ChapterDirector:
                     used_counts.get(fallback.voice_id, 0) + 1
                 )
 
+        # ---- Pass 1: aggregate each character's lines and vote the chapter
+        # consensus (gender / age / persona / suggested voice).
+        grouped: dict[str, list[tuple[int, DirectedSpan]]] = {}
+        for index, span in enumerate(spans):
+            if not span.is_dialogue:
+                continue
+            speaker = (span.speaker or "").strip()
+            if not speaker or speaker in {GENERIC_SPEAKER, "未知"}:
+                continue
+            known_index = _find_cast_index(cast, speaker)
+            key = cast[known_index].name if known_index >= 0 else speaker
+            grouped.setdefault(key, []).append((index, span))
+
+        # ---- Pass 2: resolve exactly one voice per character for the whole
+        # chapter, then backfill every span with that single binding.
+        resolved: dict[int, tuple[CastEntry, _VoiceInfo]] = {}
+        for key, members in grouped.items():
+            chapter_gender, gender_votes = _vote_chapter_gender(
+                members, self._llm_dialogue_indices
+            )
+            chapter_age = _vote_chapter_age(members, self._llm_dialogue_indices)
+            chapter_persona = _vote_chapter_persona(members)
+            suggested_voice_id = _vote_suggested_voice(
+                members, voices, narrator.voice_id
+            )
+
+            entry_index = _find_cast_index(cast, key)
+            if entry_index < 0:
+                cast.append(
+                    CastEntry(
+                        name=key,
+                        gender=chapter_gender
+                        if chapter_gender in {"M", "F"}
+                        else "U",
+                        ageGroup=chapter_age or "adult",
+                        persona=chapter_persona,
+                        lineCount=0,
+                        lastSeenChapterIndex=chapter_index,
+                    )
+                )
+                entry_index = len(cast) - 1
+            entry = cast[entry_index]
+            original_line_count = entry.lineCount
+
+            if entry.gender not in {"M", "F"} and chapter_gender in {"M", "F"}:
+                entry.gender = chapter_gender
+            if (
+                not entry.lockedByUser
+                and original_line_count <= 2
+                and chapter_gender in {"M", "F"}
+                and entry.gender in {"M", "F"}
+                and entry.gender != chapter_gender
+                and gender_votes.get(chapter_gender, 0) >= 2
+            ):
+                # Low-confidence entry contradicted by the whole chapter:
+                # flip the gender and drop the mismatched voice so the
+                # character can be recast below.
+                entry.gender = chapter_gender
+                previous_voice_id = entry.voice_id
+                entry.voice_id = ""
+                entry.voiceName = ""
+                if previous_voice_id:
+                    remaining = used_counts.get(previous_voice_id, 0) - 1
+                    if remaining > 0:
+                        used_counts[previous_voice_id] = remaining
+                    else:
+                        used_counts.pop(previous_voice_id, None)
+
+            if chapter_age:
+                entry.ageGroup = chapter_age
+            if chapter_persona:
+                entry.persona = chapter_persona
+            entry.lineCount += len(members)
+            entry.lastSeenChapterIndex = max(
+                entry.lastSeenChapterIndex, chapter_index
+            )
+
+            voice = self._resolve_character_voice(
+                entry,
+                members[0][1],
+                voices,
+                defaults,
+                used_counts,
+                narrator.voice_id,
+                suggested_voice_id=suggested_voice_id,
+            )
+            if not entry.lockedByUser:
+                previous_voice_id = entry.voice_id
+                if previous_voice_id != voice.voice_id:
+                    if previous_voice_id:
+                        remaining = used_counts.get(previous_voice_id, 0) - 1
+                        if remaining > 0:
+                            used_counts[previous_voice_id] = remaining
+                        else:
+                            used_counts.pop(previous_voice_id, None)
+                    entry.voice_id = voice.voice_id
+                    entry.voiceName = voice.name if voice.voice_id else ""
+                    if voice.voice_id:
+                        used_counts[voice.voice_id] = (
+                            used_counts.get(voice.voice_id, 0) + 1
+                        )
+                elif not entry.voiceName:
+                    entry.voiceName = voice.name
+            resolved[entry_index] = (entry, voice)
+
         for span in spans:
             if not span.is_dialogue:
                 span.speaker = NARRATOR
@@ -1252,56 +1583,28 @@ class ChapterDirector:
                 used_counts[voice.voice_id] = used_counts.get(voice.voice_id, 0) + 1
                 continue
 
-            entry_index = _find_cast_index(cast, speaker)
-            if entry_index < 0:
-                cast.append(
-                    CastEntry(
-                        name=speaker,
-                        gender=span.gender or "U",
-                        ageGroup=span.age_group or "adult",
-                        persona=span.persona,
-                        lineCount=0,
-                        lastSeenChapterIndex=chapter_index,
-                    )
+            item = resolved.get(_find_cast_index(cast, speaker))
+            if item is None:  # pragma: no cover - defensive
+                voice = self._route_generic_voice(
+                    voices,
+                    defaults,
+                    span.gender or "U",
+                    span.age_group or "adult",
+                    used_counts,
+                    narrator.voice_id,
                 )
-                entry_index = len(cast) - 1
+                span.speaker = GENERIC_SPEAKER
+                span.voice_id = voice.voice_id
+                span.voice_name = voice.name
+                continue
 
-            entry = cast[entry_index]
-            if entry.gender not in {"M", "F"} and span.gender in {"M", "F"}:
-                entry.gender = span.gender
-            if entry.ageGroup in {"", "U", "adult"} and span.age_group in {
-                "elder",
-                "youth",
-            }:
-                entry.ageGroup = span.age_group
-            if not entry.persona and span.persona:
-                entry.persona = span.persona
-            entry.lineCount += 1
-            entry.lastSeenChapterIndex = max(
-                entry.lastSeenChapterIndex, chapter_index
-            )
-
-            voice = self._resolve_character_voice(
-                entry,
-                span,
-                voices,
-                defaults,
-                used_counts,
-                narrator.voice_id,
-            )
-            if not entry.lockedByUser:
-                if entry.voice_id != voice.voice_id:
-                    entry.voice_id = voice.voice_id
-                    entry.voiceName = voice.name
-                elif not entry.voiceName:
-                    entry.voiceName = voice.name
+            entry, voice = item
             span.speaker = entry.name
             span.gender = entry.gender if entry.gender in {"M", "F"} else span.gender
             span.age_group = entry.ageGroup or span.age_group
             span.persona = entry.persona or span.persona
             span.voice_id = voice.voice_id
             span.voice_name = voice.name
-            used_counts[voice.voice_id] = used_counts.get(voice.voice_id, 0) + 1
 
     # -- optional LLM pass ---------------------------------------------
     def _llm_configured(self) -> bool:
@@ -1321,22 +1624,71 @@ class ChapterDirector:
         prev_tail_paragraphs: Sequence[str] | None = None,
         chapter_index: int = 0,
         body_text: str = "",
+        narrator_voice_id: str = "",
+        narrator_voice_name: str = "",
+        defaults: Mapping[str, Any] | None = None,
     ) -> None:
+        self._llm_success_windows = 0
+        self._llm_total_windows = 0
         windows = self._build_llm_windows(spans)
         if not windows:
             return
+        narrator = self._resolve_narrator(
+            voices,
+            defaults or {},
+            narrator_voice_id,
+            narrator_voice_name,
+        )
         known_characters = [
-            f"{entry.name}({entry.gender}/{entry.ageGroup})"
+            _format_known_character(entry)
             for entry in _select_active_cast(cast, chapter_index, body_text)
         ]
-        roster = self._build_casting_roster(voices)
+        roster = self._build_casting_roster(
+            voices, narrator_id=narrator.voice_id, cast=cast
+        )
         context_block = self._build_prev_context_block(prev_tail_paragraphs)
-        attributions: dict[int, dict[str, Any]] = {}
+        window_texts: list[str] = []
         for window_index, (lines, _indices) in enumerate(windows):
             text = "\n".join(lines)
             if context_block and window_index == 0:
                 text = f"{context_block}\n{text}"
-            result = await self._call_llm(text, known_characters, roster)
+            window_texts.append(text)
+        self._llm_total_windows = len(window_texts)
+        timeout_sec = float(getattr(self.config, "llm_timeout_sec", 75.0) or 75.0)
+        if self._http_client is None:
+            async with httpx.AsyncClient(
+                trust_env=False, timeout=timeout_sec
+            ) as batch_client:
+                self._batch_http_client = batch_client
+                try:
+                    results = await asyncio.gather(
+                        *(
+                            self._call_llm(w_text, known_characters, roster)
+                            for w_text in window_texts
+                        ),
+                        return_exceptions=True,
+                    )
+                finally:
+                    self._batch_http_client = None
+        else:
+            results = await asyncio.gather(
+                *(
+                    self._call_llm(w_text, known_characters, roster)
+                    for w_text in window_texts
+                ),
+                return_exceptions=True,
+            )
+        attributions: dict[int, dict[str, Any]] = {}
+        for (_lines, window_indices), result in zip(windows, results):
+            if isinstance(result, BaseException):
+                logger.warning(
+                    "LLM director window failed for chapter %s: %s",
+                    chapter_index,
+                    result,
+                )
+                continue
+            self._llm_success_windows += 1
+            allowed_indices = set(window_indices)
             for item in result:
                 if not isinstance(item, Mapping):
                     continue
@@ -1345,9 +1697,18 @@ class ChapterDirector:
                     if item.get("q") is not None
                     else item.get("n", item.get("index", item.get("quote")))
                 )
-                if quote_index is None or not (0 <= quote_index < len(spans)):
+                if (
+                    quote_index is None
+                    or quote_index not in allowed_indices
+                    or not (0 <= quote_index < len(spans))
+                ):
                     continue
                 attributions[quote_index] = dict(item)
+        self._llm_dialogue_indices = {
+            index
+            for index in attributions
+            if 0 <= index < len(spans) and spans[index].is_dialogue
+        }
         self._apply_llm_attributions(spans, attributions)
 
     @staticmethod
@@ -1373,9 +1734,27 @@ class ChapterDirector:
         self, spans: Sequence[DirectedSpan], max_chars: int = 3500, overlap: int = 500
     ) -> list[tuple[list[str], list[int]]]:
         windows: list[tuple[list[str], list[int]]] = []
-        lines: list[str] = []
-        indices: list[int] = []
+        body_lines: list[str] = []
+        body_indices: list[int] = []
+        prefix_lines: list[str] = []
         total = 0
+
+        def overlap_prefix(lines: Sequence[str]) -> list[str]:
+            """Turn the previous window tail into read-only context."""
+            kept: list[str] = []
+            kept_total = 0
+            for previous_line in reversed(lines):
+                if kept_total + len(previous_line) + 1 > overlap:
+                    break
+                kept.insert(0, re.sub(r"^\[[QN]\d+\]\s*", "", previous_line))
+                kept_total += len(previous_line) + 1
+            if not kept:
+                return []
+            return [
+                "【上文衔接（只读，请勿为以下行输出编号）】",
+                *kept,
+            ]
+
         for index, span in enumerate(spans):
             text = (span.text or "").strip()
             if not text:
@@ -1384,40 +1763,74 @@ class ChapterDirector:
                 line = f"[Q{index}] {text}"
             else:
                 line = f"[N{index}] {text}"
-            if lines and total + len(line) + 1 > max_chars:
-                windows.append((list(lines), list(indices)))
-                keep_lines: list[str] = []
-                keep_indices: list[int] = []
-                keep_total = 0
-                for previous_line, previous_index in zip(
-                    reversed(lines), reversed(indices)
-                ):
-                    if keep_total + len(previous_line) + 1 > overlap:
-                        break
-                    keep_lines.insert(0, previous_line)
-                    keep_indices.insert(0, previous_index)
-                    keep_total += len(previous_line) + 1
-                lines = keep_lines
-                indices = keep_indices
-                total = keep_total
-            lines.append(line)
-            indices.append(index)
+            if body_lines and total + len(line) + 1 > max_chars:
+                windows.append((prefix_lines + body_lines, body_indices))
+                prefix_lines = overlap_prefix(body_lines)
+                body_lines = []
+                body_indices = []
+                total = 0
+            body_lines.append(line)
+            body_indices.append(index)
             total += len(line) + 1
-        if lines:
-            windows.append((lines, indices))
+        if body_lines:
+            windows.append((prefix_lines + body_lines, body_indices))
         return windows
 
-    def _build_casting_roster(self, voices: Sequence[_VoiceInfo]) -> str:
+    def _build_casting_roster(
+        self,
+        voices: Sequence[_VoiceInfo],
+        *,
+        narrator_id: str = "",
+        cast: Sequence[CastEntry] = (),
+    ) -> str:
         if not voices:
             return ""
+        pool = [voice for voice in voices if voice.voice_id != narrator_id]
+        if not pool:
+            pool = list(voices)
+
+        used_by_voice: dict[str, list[str]] = {}
+        for entry in cast:
+            voice_id = _as_str(_attr(entry, "voice_id", "voiceId"))
+            name = _as_str(_attr(entry, "name"))
+            if not voice_id or not name:
+                continue
+            names = used_by_voice.setdefault(voice_id, [])
+            if name not in names:
+                names.append(name)
+
+        candidates = [
+            voice
+            for voice in pool
+            if _as_str(voice.voice_type, "personal").strip().lower() != "default"
+            and not _is_regional_dialect(voice.name, voice.description)
+        ]
+
+        def pick(gender: str) -> list[_VoiceInfo]:
+            group = [voice for voice in candidates if voice.gender == gender]
+            elders = [voice for voice in group if voice.age_group == "elder"][:2]
+            others = [voice for voice in group if voice.age_group != "elder"]
+            return (elders + others)[:10]
+
+        selected = pick("M") + pick("F") + [
+            voice for voice in candidates if voice.gender == "U"
+        ][:2]
+        seen: set[str] = set()
         lines: list[str] = []
-        for voice in voices[:24]:
+        for voice in selected:
+            if voice.voice_id in seen:
+                continue
+            seen.add(voice.voice_id)
             gender = {"M": "男", "F": "女"}.get(voice.gender, "中性")
             description = (voice.description or "").replace("\n", " ")[:48]
-            lines.append(
+            line = (
                 f"- {voice.voice_id} | {gender} | {voice.age_group} | "
                 f"{voice.name}：{description}"
             )
+            used_names = used_by_voice.get(voice.voice_id)
+            if used_names:
+                line += f" [已用: {'、'.join(used_names)}]"
+            lines.append(line)
         return "\n".join(lines)
 
     async def _call_llm(
@@ -1425,24 +1838,35 @@ class ChapterDirector:
         text: str,
         known_characters: Sequence[str],
         roster: str,
+        *,
+        client: httpx.AsyncClient | None = None,
     ) -> list[Any]:
         config = self.config
         base_url = _as_str(config.llm_base_url).rstrip("/")
         url = f"{base_url}/chat/completions"
 
         system_prompt = (
-            "你是有声书剧本导演与选角总监。文本中带 [Q编号] 的是角色对白，"
-            "带 [N编号] 的是旁白。请为每行判断："
-            "speaker(角色名)、gender(严格 M/F/U)、age(youth/adult/elder)、"
+            "你是有声书剧本导演与选角总监。\n"
+            "[Q编号] 是角色对白：必须为正文窗内每条 [Q编号] 输出归属对象，"
+            "q 严格对应 [Q编号] 原整数，禁止从 0 重编。\n"
+            "[N编号] 是旁白，默认无需输出；仅在极少数需要明显语气转折或停顿时，"
+            "才可选输出 "
+            '{"n":编号,"emotion":"...","vocal":"...","pauseAfterMs":400}，'
+            "且严禁修改旁白的 speaker 与 voice_id。\n"
+            "若用户文本开头存在【上文衔接（只读，请勿为以下行输出编号）】或"
+            "【前章末尾上下文（只读，请勿为以下行输出编号）】，这些内容仅作指代参考，"
+            "禁止为只读区内容输出任何条目。\n"
+            "为对白判断：speaker(角色名)、gender(严格 M/F/U)、"
+            "age(youth/adult/elder)、"
             "persona(6字内人设声线)、voice_id(从候选音色库中严格按性别选最贴合人设的"
-            "voice_id，严禁男选女或女选男)、emotion(10字内语气指令)、"
+            "voice_id)、emotion(10字内语气指令)、"
             "vocal(仅限 \"\" / \"笑\" / \"叹气\" / \"咳嗽\" / \"清嗓子\")、"
             "pauseAfterMs(可选，80-1200 整数毫秒)。\n"
-            "旁白行 [N编号] 只允许输出 emotion、vocal、pauseAfterMs，"
-            "严禁修改旁白的 speaker 与 voice_id。\n"
+            "新角色优先从候选音色库中未标注 [已用: ...] 的同性别音色中选择，"
+            "严禁男选女或女选男；已知角色优先复用原名和已绑定的 voice_id。\n"
         )
         if known_characters:
-            system_prompt += "本书已知角色（优先复用原名）：" + "、".join(
+            system_prompt += "本书已知角色（优先复用原名和已绑定的 voice_id）：" + "、".join(
                 known_characters
             ) + "\n"
         if roster:
@@ -1467,27 +1891,57 @@ class ChapterDirector:
             "Content-Type": "application/json",
         }
 
-        if self._http_client is not None:
-            response = await self._http_client.post(url, json=payload, headers=headers)
-            return self._parse_llm_response(response)
+        max_retries = max(int(getattr(config, "llm_max_retries", 1) or 0), 0)
+        timeout_sec = float(getattr(config, "llm_timeout_sec", 75.0) or 75.0)
+        client = client or self._http_client or getattr(
+            self, "_batch_http_client", None
+        )
+        attempt = 0
+        while True:
+            try:
+                if client is not None:
+                    response = await client.post(url, json=payload, headers=headers)
+                else:
+                    async with httpx.AsyncClient(
+                        trust_env=False, timeout=timeout_sec
+                    ) as temp_client:
+                        response = await temp_client.post(
+                            url, json=payload, headers=headers
+                        )
+            except (httpx.TimeoutException, httpx.TransportError) as exc:
+                if attempt >= max_retries:
+                    raise
+                attempt += 1
+                logger.warning(
+                    "LLM request failed (%s); retrying %s/%s",
+                    exc,
+                    attempt,
+                    max_retries,
+                )
+                await asyncio.sleep(1.5)
+                continue
+            parsed = self._parse_llm_response(response)
+            if not self._llm_response_retryable(response, parsed):
+                return parsed
+            if attempt >= max_retries:
+                return parsed
+            attempt += 1
+            logger.warning(
+                "LLM response unusable (status=%s); retrying %s/%s",
+                getattr(response, "status_code", "?"),
+                attempt,
+                max_retries,
+            )
+            await asyncio.sleep(1.5)
 
-        async with httpx.AsyncClient(trust_env=False, timeout=15.0) as client:
-            response = await client.post(url, json=payload, headers=headers)
-            return self._parse_llm_response(response)
-
-    def _parse_llm_response(self, response: Any) -> list[Any]:
-        try:
-            status = int(getattr(response, "status_code", 200) or 200)
-        except (TypeError, ValueError):
-            status = 200
-        if status >= 400:
-            return []
+    @staticmethod
+    def _extract_llm_content(response: Any) -> str | None:
         try:
             data = response.json()
         except Exception:
-            return []
+            return None
         if not isinstance(data, Mapping):
-            return []
+            return None
         content: Any = ""
         choices = data.get("choices")
         if isinstance(choices, Sequence) and choices:
@@ -1508,7 +1962,40 @@ class ChapterDirector:
                 elif isinstance(part, str):
                     parts.append(part)
             content = "".join(parts)
-        return _parse_attributions_json(str(content))
+        return str(content)
+
+    def _parse_llm_response(self, response: Any) -> list[Any]:
+        try:
+            status = int(getattr(response, "status_code", 200) or 200)
+        except (TypeError, ValueError):
+            status = 200
+        if status >= 400:
+            return []
+        content = self._extract_llm_content(response)
+        if content is None:
+            return []
+        return _parse_attributions_json(content)
+
+    def _llm_response_retryable(self, response: Any, parsed: Sequence[Any]) -> bool:
+        """Whether an empty LLM result is worth retrying."""
+        try:
+            status = int(getattr(response, "status_code", 200) or 200)
+        except (TypeError, ValueError):
+            status = 200
+        if status >= 500:
+            return True
+        if status >= 400 or parsed:
+            return False
+        content = self._extract_llm_content(response)
+        if content is None:
+            try:
+                body = str(response.text)
+            except Exception:
+                body = ""
+            return bool(body.strip())
+        if not content.strip():
+            return False
+        return not _parse_attributions_payload(content)[1]
 
     def _apply_llm_attributions(
         self,
@@ -1572,8 +2059,35 @@ def _coerce_int(value: Any) -> int | None:
 
 
 def _parse_attributions_json(raw_content: str) -> list[Any]:
-    if not raw_content:
-        return []
+    """Parse an LLM JSON array, returning ``[]`` when it cannot be parsed."""
+    return _parse_attributions_payload(raw_content)[0]
+
+
+def _recover_attribution_objects(text: str) -> list[Any]:
+    """Salvage complete JSON objects from a truncated array."""
+    decoder = json.JSONDecoder()
+    recovered: list[Any] = []
+    position = 0
+    length = len(text)
+    while position < length:
+        if text[position] != "{":
+            position += 1
+            continue
+        try:
+            obj, end = decoder.raw_decode(text, position)
+        except (TypeError, ValueError):
+            position += 1
+            continue
+        if isinstance(obj, Mapping):
+            recovered.append(obj)
+        position = max(end, position + 1)
+    return recovered
+
+
+def _parse_attributions_payload(raw_content: str) -> tuple[list[Any], bool]:
+    """Parse an LLM JSON array and report whether the content was usable."""
+    if not raw_content or not raw_content.strip():
+        return [], True
     cleaned = raw_content.strip()
     if cleaned.startswith("```"):
         cleaned = cleaned.removeprefix("```json").removeprefix("```")
@@ -1582,20 +2096,28 @@ def _parse_attributions_json(raw_content: str) -> list[Any]:
             cleaned = cleaned[:-3]
         cleaned = cleaned.strip()
     start = cleaned.find("[")
+    if start < 0:
+        return [], False
     end = cleaned.rfind("]")
-    if start < 0 or end <= start:
-        return []
-    try:
-        parsed = json.loads(cleaned[start : end + 1])
-    except (TypeError, ValueError):
-        return []
-    if isinstance(parsed, Mapping):
-        for key in ("attributions", "quotes", "characters", "data"):
-            value = parsed.get(key)
-            if isinstance(value, list):
-                return value
-        return []
-    return parsed if isinstance(parsed, list) else []
+    if end > start:
+        try:
+            parsed = json.loads(cleaned[start : end + 1])
+        except (TypeError, ValueError):
+            pass
+        else:
+            if isinstance(parsed, Mapping):
+                for key in ("attributions", "quotes", "characters", "data"):
+                    value = parsed.get(key)
+                    if isinstance(value, list):
+                        return value, True
+                return [], True
+            if isinstance(parsed, list):
+                return parsed, True
+            return [], False
+    recovered = _recover_attribution_objects(cleaned[start:])
+    if recovered:
+        return recovered, True
+    return [], False
 
 
 __all__ = ["ChapterDirector", "GENERIC_SPEAKER", "NARRATOR", "sanitize_character_name"]

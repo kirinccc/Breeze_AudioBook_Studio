@@ -409,12 +409,13 @@ def create_app(
         ref_text = str(info.get("transcript") or "")
         char_voice_id = voice_store.generate_char_voice_id()
         try:
-            await tts_provider.register_voice(
+            registered = await tts_provider.register_voice(
                 name=payload.name,
                 ref_audio_wav=wav,
                 ref_text=ref_text,
                 description=description,
                 metadata={
+                    "voice_id": char_voice_id,
                     "voice_type": "personal",
                     "preview_id": generated_id,
                 },
@@ -423,6 +424,12 @@ def create_app(
             raise HTTPException(status_code=501, detail=str(exc)) from exc
         except Exception as exc:
             raise _bad_gateway("voice registration", exc) from exc
+
+        upstream_id = str(
+            (registered or {}).get("voice_id") or (registered or {}).get("id") or ""
+        ).strip()
+        if upstream_id and voice_store.is_safe_voice_id(upstream_id):
+            char_voice_id = upstream_id
 
         voice_store.save_voice_metadata(
             voice_id=char_voice_id,
@@ -484,12 +491,13 @@ def create_app(
             else voice_store.generate_char_voice_id()
         )
         try:
-            await tts_provider.register_voice(
+            registered = await tts_provider.register_voice(
                 name=payload.name,
                 ref_audio_wav=wav,
                 ref_text=payload.sample_text,
                 description=payload.description,
                 metadata={
+                    "voice_id": voice_id,
                     "voice_type": "personal",
                     "gender": payload.gender,
                     "age": payload.age,
@@ -502,6 +510,12 @@ def create_app(
             raise HTTPException(status_code=501, detail=str(exc)) from exc
         except Exception as exc:
             raise _bad_gateway("voice registration", exc) from exc
+
+        upstream_id = str(
+            (registered or {}).get("voice_id") or (registered or {}).get("id") or ""
+        ).strip()
+        if upstream_id and voice_store.is_safe_voice_id(upstream_id):
+            voice_id = upstream_id
 
         voice_store.save_voice_metadata(
             voice_id=voice_id,
@@ -727,6 +741,17 @@ def create_app(
                 book_hash, payload.primaryName, payload.aliasName
             )
             return _book_cast_payload(book_hash, merged)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post(
+        "/api/studio/books/{book_hash}/cast/reset-unlocked",
+        response_model=BookCastPayload,
+    )
+    async def reset_unlocked_cast(book_hash: str) -> BookCastPayload:
+        try:
+            updated = cast_store.reset_unlocked_voices(book_hash)
+            return _book_cast_payload(book_hash, updated)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
