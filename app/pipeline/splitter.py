@@ -252,6 +252,7 @@ class DirectedSpan:
     vocal_tag: str = ""
     pause_after_ms: int | None = None
     seed: int = 42
+    is_ephemeral_speaker: bool = False
 
     @property
     def paragraphIndex(self) -> int:

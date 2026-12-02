@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 
 # ---------------------------------------------------------------------------
@@ -20,6 +20,8 @@ class VoiceProfile(BaseModel):
     age: str = Field(
         default="", validation_alias=AliasChoices("age", "ageGroup", "age_group")
     )
+    tags: list[str] = Field(default_factory=list)
+    is_narrator: bool = False
 
 
 class VoicesResponse(BaseModel):
@@ -66,6 +68,8 @@ class VoiceBakeRequest(BaseModel):
     cfg_scale: float = 3.5
     seed: int = 42
     save: bool = False
+    tags: list[str] = Field(default_factory=list)
+    is_narrator: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -92,6 +96,32 @@ class CastEntry(BaseModel):
     lineCount: int = 0
     lastSeenChapterIndex: int = -1
     aliases: list[str] = Field(default_factory=list)
+    genderConfidence: str = "low"
+    genderVotes: dict[str, int] = Field(
+        default_factory=lambda: {"M": 0, "F": 0}
+    )
+    personaTags: list[str] = Field(default_factory=list)
+    castStabilized: bool = False
+
+    @field_validator("genderConfidence", mode="before")
+    @classmethod
+    def _default_gender_confidence(cls, value: object) -> object:
+        return "low" if value is None else value
+
+    @field_validator("genderVotes", mode="before")
+    @classmethod
+    def _default_gender_votes(cls, value: object) -> object:
+        return {"M": 0, "F": 0} if value is None else value
+
+    @field_validator("personaTags", mode="before")
+    @classmethod
+    def _default_persona_tags(cls, value: object) -> object:
+        return [] if value is None else value
+
+    @field_validator("castStabilized", mode="before")
+    @classmethod
+    def _default_cast_stabilized(cls, value: object) -> object:
+        return False if value is None else value
 
 
 class ChapterSubmission(BaseModel):

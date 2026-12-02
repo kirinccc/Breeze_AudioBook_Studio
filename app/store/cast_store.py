@@ -26,6 +26,9 @@ from .pack_store import PackStore
 
 CASTS_DIRNAME = "casts"
 NARRATOR = "旁白"
+_DISALLOWED_CAST_NAMES = frozenset(
+    {NARRATOR, "人物对白", "未知", "对白", "匿名", "叙述"}
+)
 
 # Legacy snake_case spellings that may appear in older JSON payloads.
 _LEGACY_KEYS = {
@@ -117,12 +120,83 @@ def _sanitize_locked(
     return entry
 
 
-def _merge_aliases(current: CastEntry, incoming: CastEntry) -> list[str]:
+_CONFIDENCE_RANK = {"low": 0, "medium": 1, "high": 2}
+_CONFIDENCE_ALIASES = {
+    "high": "high",
+    "高": "high",
+    "medium": "medium",
+    "中": "medium",
+    "low": "low",
+    "低": "low",
+}
+
+
+def _coerce_vote(value: Any) -> int:
+    """Coerce a stored gender-vote value into a non-negative integer."""
+    if isinstance(value, bool):
+        return 0
+    try:
+        return max(int(value), 0)
+    except (TypeError, ValueError):
+        try:
+            return max(int(float(value)), 0)
+        except (TypeError, ValueError, OverflowError):
+            return 0
+
+
+def _normalize_confidence(value: Any) -> str:
+    """Normalize ``low``/``medium``/``high`` (Chinese aliases supported)."""
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in _CONFIDENCE_ALIASES:
+            return _CONFIDENCE_ALIASES[text]
+        try:
+            number = float(text)
+        except ValueError:
+            return "low"
+    elif isinstance(value, bool) or value is None:
+        return "low"
+    else:
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return "low"
+    if number != number:  # NaN
+        return "low"
+    if number >= 0.8:
+        return "high"
+    if number >= 0.5:
+        return "medium"
+    return "low"
+
+
+def _merge_tag_lists(*groups: Sequence[str] | None) -> list[str]:
+    """Merge tag sequences preserving first-seen order."""
+    merged: list[str] = []
+    seen: set[str] = set()
+    for group in groups:
+        for raw in group or ():
+            clean = str(raw or "").strip()
+            if clean and clean not in seen:
+                seen.add(clean)
+                merged.append(clean)
+    return merged
+
+
+def _merge_aliases(
+    current: CastEntry, incoming: CastEntry, primary_name: str | None = None
+) -> list[str]:
+    target_name = primary_name or current.name
     aliases: list[str] = []
     seen: set[str] = set()
-    for candidate in [*current.aliases, incoming.name, *incoming.aliases]:
+    for candidate in [
+        current.name,
+        *current.aliases,
+        incoming.name,
+        *incoming.aliases,
+    ]:
         clean = str(candidate or "").strip()
-        if not clean or clean == current.name or clean in seen:
+        if not clean or clean == target_name or clean in seen:
             continue
         seen.add(clean)
         aliases.append(clean)
@@ -135,6 +209,12 @@ def _merge_pair(
     valid_voice_ids: AbstractSet[str] | None,
 ) -> CastEntry:
     """Merge ``incoming`` into ``current`` while protecting user locks."""
+    promote_incoming_name = (
+        bool(incoming.name)
+        and current.name != incoming.name
+        and current.name in incoming.aliases
+    )
+    resolved_name = incoming.name if promote_incoming_name else current.name
     gender_corrected = (
         incoming.gender in {"M", "F"} and incoming.gender != current.gender
     )
@@ -143,6 +223,15 @@ def _merge_pair(
         not incoming.lockedByUser
         and not current.lockedByUser
         and bool(current.voice_id)
+    )
+    # An early, one-shot persona recast may carry an equal line count but the
+    # incoming snapshot is authoritative for the freshly chosen voice.
+    early_persona_recast = (
+        not incoming.lockedByUser
+        and not current.lockedByUser
+        and bool(incoming.castStabilized)
+        and not bool(current.castStabilized)
+        and bool(incoming.voice_id)
     )
 
     if incoming.lockedByUser:
@@ -157,8 +246,10 @@ def _merge_pair(
         locked_by_user = False
         if current.voice_id:
             # Keep an already-established unlocked voice unless this snapshot
-            # carries a correction or newer progress.
-            if (gender_corrected or progressed) and incoming.voice_id:
+            # carries a correction, newer progress or an early persona recast.
+            if (
+                gender_corrected or progressed or early_persona_recast
+            ) and incoming.voice_id:
                 voice_id = incoming.voice_id
                 voice_name = incoming.voiceName
             else:
@@ -193,12 +284,42 @@ def _merge_pair(
         else current.ageGroup
     )
 
+    current_votes = current.genderVotes or {}
+    incoming_votes = incoming.genderVotes or {}
+    gender_votes = {
+        "M": max(
+            _coerce_vote(_attr(current_votes, "M")),
+            _coerce_vote(_attr(incoming_votes, "M")),
+        ),
+        "F": max(
+            _coerce_vote(_attr(current_votes, "F")),
+            _coerce_vote(_attr(incoming_votes, "F")),
+        ),
+    }
+    current_confidence = _normalize_confidence(current.genderConfidence)
+    incoming_confidence = _normalize_confidence(incoming.genderConfidence)
+    if gender_corrected:
+        gender_confidence = incoming_confidence
+    elif _CONFIDENCE_RANK[incoming_confidence] > _CONFIDENCE_RANK[
+        current_confidence
+    ]:
+        gender_confidence = incoming_confidence
+    else:
+        gender_confidence = current_confidence
+    persona_tags = _merge_tag_lists(current.personaTags, incoming.personaTags)
+    if gender_corrected or not voice_id:
+        cast_stabilized = bool(incoming.castStabilized)
+    else:
+        cast_stabilized = bool(
+            current.castStabilized or incoming.castStabilized
+        )
+
     values = current.model_dump()
     for key, value in incoming.model_dump().items():
         if key not in CastEntry.model_fields:
             values[key] = value
     values.update(
-        name=current.name,
+        name=resolved_name,
         gender=gender or "U",
         ageGroup=age_group or "adult",
         persona=incoming.persona or current.persona,
@@ -209,7 +330,11 @@ def _merge_pair(
         lastSeenChapterIndex=max(
             current.lastSeenChapterIndex, incoming.lastSeenChapterIndex
         ),
-        aliases=_merge_aliases(current, incoming),
+        aliases=_merge_aliases(current, incoming, primary_name=resolved_name),
+        genderVotes=gender_votes,
+        genderConfidence=gender_confidence,
+        personaTags=persona_tags,
+        castStabilized=cast_stabilized,
     )
     return CastEntry.model_validate(values)
 
@@ -291,7 +416,8 @@ class CastStore:
                 entry = _entry_from(item)
             except (TypeError, ValueError):
                 continue
-            if entry.name:
+            entry.name = entry.name.strip()
+            if entry.name and entry.name not in _DISALLOWED_CAST_NAMES:
                 entries.append(entry)
         return entries
 
@@ -325,7 +451,7 @@ class CastStore:
             for raw in incoming or []:
                 candidate = _entry_from(raw)
                 candidate.name = candidate.name.strip()
-                if not candidate.name:
+                if not candidate.name or candidate.name in _DISALLOWED_CAST_NAMES:
                     continue
                 index = _find_match(merged, candidate)
                 if index < 0:
@@ -383,7 +509,7 @@ class CastStore:
             if not _span_is_dialogue(span):
                 continue
             speaker = _span_speaker(span)
-            if not speaker or speaker == NARRATOR:
+            if not speaker or speaker in _DISALLOWED_CAST_NAMES:
                 continue
             counts[speaker] = counts.get(speaker, 0) + 1
 
@@ -420,10 +546,26 @@ class CastStore:
         alias_name = str(alias_name or "").strip()
         with self._lock:
             entries = self.load_cast(book_hash)
-            if not primary_name or not alias_name:
+            if not primary_name or not alias_name or primary_name in _DISALLOWED_CAST_NAMES:
                 return entries
-            primary_index = _find_match(entries, CastEntry(name=primary_name))
+            primary_index = next(
+                (i for i, e in enumerate(entries) if e.name == primary_name),
+                -1,
+            )
             if primary_index < 0:
+                alias_only_index = next(
+                    (i for i, e in enumerate(entries) if e.name == alias_name),
+                    -1,
+                )
+                if alias_only_index < 0:
+                    return entries
+                renamed = entries[alias_only_index]
+                aliases = list(renamed.aliases)
+                if alias_name not in aliases:
+                    aliases.append(alias_name)
+                renamed.name = primary_name
+                renamed.aliases = [a for a in aliases if a != primary_name]
+                self.save_cast(book_hash, entries)
                 return entries
             primary = entries[primary_index]
             if alias_name == primary.name:

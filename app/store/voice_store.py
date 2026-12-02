@@ -42,6 +42,30 @@ def _as_text(value: Any, default: str = "") -> str:
     return text or default
 
 
+def _normalise_tags(value: Any) -> list[str]:
+    """Return a de-duplicated, whitespace-trimmed tag list preserving order."""
+    if isinstance(value, (list, tuple)):
+        raw_tags = value
+    elif isinstance(value, str) and value.strip():
+        raw_tags = [value]
+    else:
+        return []
+    tags: list[str] = []
+    seen: set[str] = set()
+    for tag in raw_tags:
+        text = _as_text(tag)
+        if text and text not in seen:
+            seen.add(text)
+            tags.append(text)
+    return tags
+
+
+def _normalise_narrator(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"true", "1", "yes", "y", "是"}
+
+
 def _matches_search(entry: dict[str, Any], search: str) -> bool:
     needle = search.strip().lower()
     if not needle:
@@ -116,6 +140,9 @@ class VoiceStore:
         name: str,
         description: str = "",
         voice_type: str = "personal",
+        *,
+        tags: list[str] | None = None,
+        is_narrator: bool | None = None,
         **extra: Any,
     ) -> dict[str, Any]:
         """Insert or update a voice entry in ``catalog_meta.json``."""
@@ -132,6 +159,10 @@ class VoiceStore:
                 "voice_type": voice_type or "personal",
             }
             updated.update({key: value for key, value in extra.items() if value is not None})
+            if tags is not None:
+                updated["tags"] = _normalise_tags(tags)
+            if is_narrator is not None:
+                updated["is_narrator"] = _normalise_narrator(is_narrator)
             for index, entry in enumerate(entries):
                 if _as_text(entry.get("voice_id")) == voice_id:
                     merged = dict(entry)
@@ -198,6 +229,8 @@ class VoiceStore:
             if search and not _matches_search(entry, search):
                 continue
             preview_url = entry.get("preview_url")
+            tags = _normalise_tags(entry.get("tags"))
+            is_narrator = _normalise_narrator(entry.get("is_narrator"))
             profiles.append(
                 VoiceProfile(
                     voice_id=_as_text(entry.get("voice_id")),
@@ -211,6 +244,8 @@ class VoiceStore:
                         or entry.get("ageGroup")
                         or entry.get("age_group")
                     ),
+                    tags=tags,
+                    is_narrator=is_narrator,
                 )
             )
 

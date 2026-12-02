@@ -351,6 +351,7 @@ def create_app(
                     SAMPLE_RATE,
                     studio_config.opus_bitrate,
                     studio_config.ffmpeg_bin,
+                    compression_level=studio_config.opus_compression_level,
                 )
                 media_type = "audio/ogg"
         except Exception as exc:
@@ -526,6 +527,8 @@ def create_app(
             age=payload.age,
             preview_id=preview_id,
             sample_text=payload.sample_text,
+            tags=payload.tags,
+            is_narrator=payload.is_narrator,
         )
         result.update({"voice_id": voice_id, "saved": True})
         return result
@@ -723,6 +726,7 @@ def create_app(
                 cast_store.save_pronunciation(
                     book_hash, payload.pronunciationMap
                 )
+            pack_store.invalidate_pending_plans(book_hash)
             return _book_cast_payload(
                 book_hash, merged, fallback_book_url=payload.bookUrl
             )
@@ -740,6 +744,7 @@ def create_app(
             merged = cast_store.merge_alias(
                 book_hash, payload.primaryName, payload.aliasName
             )
+            pack_store.invalidate_pending_plans(book_hash)
             return _book_cast_payload(book_hash, merged)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -751,6 +756,7 @@ def create_app(
     async def reset_unlocked_cast(book_hash: str) -> BookCastPayload:
         try:
             updated = cast_store.reset_unlocked_voices(book_hash)
+            pack_store.invalidate_pending_plans(book_hash)
             return _book_cast_payload(book_hash, updated)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
