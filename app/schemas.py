@@ -129,7 +129,10 @@ class ChapterSubmission(BaseModel):
 
     chapterUrl: str = ""
     chapterIndex: int = 0
-    chapterTitle: str = ""
+    chapterTitle: str = Field(
+        default="",
+        validation_alias=AliasChoices("chapterTitle", "title"),
+    )
     paragraphs: list[str] = Field(default_factory=list)
     contentDigest: str = ""
     includesTitle: bool | None = None

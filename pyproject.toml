@@ -18,10 +18,15 @@ dependencies = [
     "pyyaml>=6",
     "imageio-ffmpeg>=0.4.9",
     "pytest>=8",
+    "pywebview>=5.0",
+    "pystray>=0.19",
+    "Pillow>=10.0",
+    "segno>=1.6",
+    "charset-normalizer>=3.3",
 ]
 
 [tool.setuptools.packages.find]
-include = ["app*"]
+include = ["app*", "desktop*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

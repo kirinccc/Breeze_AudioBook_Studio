@@ -8,6 +8,7 @@ through a chapter only loses the segment that was in flight.
 from __future__ import annotations
 
 import asyncio
+import collections
 import contextlib
 import logging
 import time
@@ -274,6 +275,12 @@ class StudioWorker:
         self._plan_lock = asyncio.Lock()
         self._stopping = False
         self._paused = False
+        self._active_chapter: dict[str, Any] | None = None
+        self._active_slots: int = 0
+        # (char_count, wall_sec, audio_sec) per synthesised segment.
+        self._metric_samples: collections.deque[tuple[int, float, float]] = (
+            collections.deque(maxlen=60)
+        )
 
     # -- queue controls -------------------------------------------------
     @property
@@ -286,6 +293,43 @@ class StudioWorker:
     def resume(self) -> None:
         self._paused = False
         self._wake.set()
+
+    # -- metrics --------------------------------------------------------
+    def get_metrics(self) -> dict[str, Any]:
+        """Aggregate recent synthesis throughput plus live queue state."""
+        samples = list(self._metric_samples)
+        total_chars = sum(sample[0] for sample in samples)
+        total_wall = sum(sample[1] for sample in samples)
+        total_audio = sum(sample[2] for sample in samples)
+        chars_per_sec = (
+            round(total_chars / total_wall, 2) if total_wall > 0 else 0.0
+        )
+        speed_x = round(total_audio / total_wall, 2) if total_wall > 0 else 0.0
+        rtf = round(total_wall / total_audio, 3) if total_audio > 0 else 0.0
+        avg_seg_wall = total_wall / len(samples) if samples else 0.0
+        eta_sec: float | None = None
+        if self._active_chapter is not None and avg_seg_wall > 0:
+            completed = int(self._active_chapter.get("completedSegments") or 0)
+            total = int(self._active_chapter.get("totalSegments") or 0)
+            remaining = max(total - completed, 0)
+            eta_sec = (
+                remaining
+                / max(1, int(self.config.tts_parallel_slots))
+                * avg_seg_wall
+            )
+        return {
+            "paused": self.is_paused,
+            "active_slots": self._active_slots,
+            "max_slots": max(1, int(self.config.tts_parallel_slots)),
+            "chars_per_sec": chars_per_sec,
+            "speed_x": speed_x,
+            "rtf": rtf,
+            "eta_sec": round(eta_sec, 1) if eta_sec is not None else None,
+            "active_chapter": (
+                dict(self._active_chapter) if self._active_chapter else None
+            ),
+            "queue": self.pack_store.queue_counts(),
+        }
 
     # -- lifecycle ------------------------------------------------------
     async def start(self) -> None:
@@ -350,191 +394,219 @@ class StudioWorker:
     # -- chapter pipeline ----------------------------------------------
     async def process_chapter(self, book_hash: str, content_digest: str) -> None:
         """Direct, synthesise and publish one chapter (awaitable in tests)."""
-        chapter_start_ts = time.monotonic()
-        chapter_stats = {"retries": 0, "skipped_encodes": 0}
-        source = self.pack_store.load_source(book_hash, content_digest)
-        if source is None:
-            raise ValueError(f"Missing source.json for {content_digest}")
-        self.pack_store.update_chapter_progress(
-            book_hash, content_digest, status="directing", error_message=""
-        )
-
-        plan = self.pack_store.load_plan(book_hash, content_digest)
-        items: Any = plan.get("segments") if isinstance(plan, dict) else plan
-        prefetch_hit = isinstance(items, list) and bool(items)
-        if not prefetch_hit:
-            async with self._plan_lock:
-                plan = self.pack_store.load_plan(book_hash, content_digest)
-                items = plan.get("segments") if isinstance(plan, dict) else plan
-                if not isinstance(items, list) or not items:
-                    plan = await self._build_plan(source)
-                    self.pack_store.save_plan(book_hash, content_digest, plan)
-                    items = plan.get("segments") or []
-
-        segments = [
-            _coerce_segment(item, index) for index, item in enumerate(items)
-        ]
-        total = len(segments)
-        self.pack_store.update_chapter_progress(
-            book_hash, content_digest, status="synthesizing", total_segments=total
-        )
-        if (
-            int(getattr(self.config, "director_prefetch_chapters", 1) or 0) > 0
-            and str(getattr(self.config, "llm_base_url", "") or "").strip()
-            and not self._paused
-            and not self._stopping
-        ):
-            self._schedule_prefetch(book_hash, content_digest)
-
-        results = self.pack_store.load_segment_results(book_hash, content_digest)
-        completed = 0
-        pending: list[ManifestSegment] = []
-        for segment in segments:
-            path = self.pack_store.segment_path(
-                book_hash, content_digest, segment.segmentId
-            )
-            cached = results.get(segment.segmentId)
-            if cached and path.is_file() and path.stat().st_size > 0:
-                completed += 1
-                continue
-            pending.append(segment)
-
-        dirty_since_flush = 0
-        last_flush_ts = time.monotonic()
-        flush_interval = max(
-            1, int(getattr(self.config, "segment_flush_interval", 5) or 5)
-        )
-
-        if pending:
-            capacity = max(
-                1, int(getattr(self.config, "tts_parallel_slots", 1) or 1)
-            )
-            slot_budget = _SlotBudget(capacity)
-            # Extra in-flight segments let FFmpeg postprocessing and the disk
-            # write overlap the next GPU synthesis even at capacity == 1.
-            in_flight_sem = asyncio.Semaphore(capacity + 2)
-            io_lock = asyncio.Lock()
-            flush_lock = asyncio.Lock()
-
-            async def _flush_progress() -> None:
-                nonlocal dirty_since_flush, last_flush_ts
-                async with flush_lock:
-                    async with io_lock:
-                        if dirty_since_flush <= 0:
-                            return
-                        snapshot = dict(results)
-                        done_count = completed
-                        dirty_since_flush = 0
-                        last_flush_ts = time.monotonic()
-                    await asyncio.to_thread(
-                        self.pack_store.save_segment_results,
-                        book_hash,
-                        content_digest,
-                        snapshot,
-                    )
-                    await asyncio.to_thread(
-                        self.pack_store.update_chapter_progress,
-                        book_hash,
-                        content_digest,
-                        completed_segments=done_count,
-                        total_segments=total,
-                        progress=self._progress(done_count, total),
-                    )
-
-            async def _run_one(segment: ManifestSegment) -> None:
-                nonlocal completed, dirty_since_flush
-                async with in_flight_sem:
-                    result = await self._synthesize_segment(
-                        segment, slot_budget=slot_budget, stats=chapter_stats
-                    )
-                    opus = result.pop("opus")
-                    await asyncio.to_thread(
-                        self.pack_store.write_segment,
-                        book_hash,
-                        content_digest,
-                        segment.segmentId,
-                        opus,
-                    )
-                    async with io_lock:
-                        results[segment.segmentId] = result
-                        completed += 1
-                        dirty_since_flush += 1
-                        should_flush = (
-                            dirty_since_flush >= flush_interval
-                            or (time.monotonic() - last_flush_ts) >= 2.0
-                        )
-                    if should_flush:
-                        await _flush_progress()
-
-            ordered_pending = _order_pending_segments(
-                pending, self._segment_slot_cost, capacity
-            )
-            tasks = [
-                asyncio.create_task(
-                    _run_one(segment), name=f"segment-{segment.segmentId}"
+        self._active_chapter = {
+            "bookHash": book_hash,
+            "contentDigest": content_digest,
+            "chapterTitle": "",
+            "chapterIndex": 0,
+            "status": "directing",
+            "completedSegments": 0,
+            "totalSegments": 0,
+            "startedAt": time.time(),
+        }
+        try:
+            chapter_start_ts = time.monotonic()
+            chapter_stats = {"retries": 0, "skipped_encodes": 0}
+            source = self.pack_store.load_source(book_hash, content_digest)
+            if source is None:
+                raise ValueError(f"Missing source.json for {content_digest}")
+            if self._active_chapter is not None:
+                self._active_chapter["chapterTitle"] = str(
+                    source.get("chapterTitle") or ""
                 )
-                for segment in ordered_pending
+                self._active_chapter["chapterIndex"] = int(
+                    source.get("chapterIndex") or 0
+                )
+            self.pack_store.update_chapter_progress(
+                book_hash, content_digest, status="directing", error_message=""
+            )
+
+            plan = self.pack_store.load_plan(book_hash, content_digest)
+            items: Any = plan.get("segments") if isinstance(plan, dict) else plan
+            prefetch_hit = isinstance(items, list) and bool(items)
+            if not prefetch_hit:
+                async with self._plan_lock:
+                    plan = self.pack_store.load_plan(book_hash, content_digest)
+                    items = plan.get("segments") if isinstance(plan, dict) else plan
+                    if not isinstance(items, list) or not items:
+                        plan = await self._build_plan(source)
+                        self.pack_store.save_plan(book_hash, content_digest, plan)
+                        items = plan.get("segments") or []
+
+            segments = [
+                _coerce_segment(item, index) for index, item in enumerate(items)
             ]
-            try:
-                await asyncio.gather(*tasks)
-            except BaseException:
-                for task in tasks:
-                    if not task.done():
-                        task.cancel()
-                await asyncio.gather(*tasks, return_exceptions=True)
+            total = len(segments)
+            if self._active_chapter is not None:
+                self._active_chapter["status"] = "synthesizing"
+                self._active_chapter["totalSegments"] = total
+            self.pack_store.update_chapter_progress(
+                book_hash, content_digest, status="synthesizing", total_segments=total
+            )
+            if (
+                int(getattr(self.config, "director_prefetch_chapters", 1) or 0) > 0
+                and str(getattr(self.config, "llm_base_url", "") or "").strip()
+                and not self._paused
+                and not self._stopping
+            ):
+                self._schedule_prefetch(book_hash, content_digest)
+
+            results = self.pack_store.load_segment_results(book_hash, content_digest)
+            completed = 0
+            pending: list[ManifestSegment] = []
+            for segment in segments:
+                path = self.pack_store.segment_path(
+                    book_hash, content_digest, segment.segmentId
+                )
+                cached = results.get(segment.segmentId)
+                if cached and path.is_file() and path.stat().st_size > 0:
+                    completed += 1
+                    continue
+                pending.append(segment)
+
+            if self._active_chapter is not None:
+                self._active_chapter["completedSegments"] = completed
+
+            dirty_since_flush = 0
+            last_flush_ts = time.monotonic()
+            flush_interval = max(
+                1, int(getattr(self.config, "segment_flush_interval", 5) or 5)
+            )
+
+            if pending:
+                capacity = max(
+                    1, int(getattr(self.config, "tts_parallel_slots", 1) or 1)
+                )
+                slot_budget = _SlotBudget(capacity)
+                # Extra in-flight segments let FFmpeg postprocessing and the disk
+                # write overlap the next GPU synthesis even at capacity == 1.
+                in_flight_sem = asyncio.Semaphore(capacity + 2)
+                io_lock = asyncio.Lock()
+                flush_lock = asyncio.Lock()
+
+                async def _flush_progress() -> None:
+                    nonlocal dirty_since_flush, last_flush_ts
+                    async with flush_lock:
+                        async with io_lock:
+                            if dirty_since_flush <= 0:
+                                return
+                            snapshot = dict(results)
+                            done_count = completed
+                            dirty_since_flush = 0
+                            last_flush_ts = time.monotonic()
+                        await asyncio.to_thread(
+                            self.pack_store.save_segment_results,
+                            book_hash,
+                            content_digest,
+                            snapshot,
+                        )
+                        await asyncio.to_thread(
+                            self.pack_store.update_chapter_progress,
+                            book_hash,
+                            content_digest,
+                            completed_segments=done_count,
+                            total_segments=total,
+                            progress=self._progress(done_count, total),
+                        )
+
+                async def _run_one(segment: ManifestSegment) -> None:
+                    nonlocal completed, dirty_since_flush
+                    async with in_flight_sem:
+                        result = await self._synthesize_segment(
+                            segment, slot_budget=slot_budget, stats=chapter_stats
+                        )
+                        opus = result.pop("opus")
+                        await asyncio.to_thread(
+                            self.pack_store.write_segment,
+                            book_hash,
+                            content_digest,
+                            segment.segmentId,
+                            opus,
+                        )
+                        async with io_lock:
+                            results[segment.segmentId] = result
+                            completed += 1
+                            dirty_since_flush += 1
+                            if self._active_chapter is not None:
+                                self._active_chapter["completedSegments"] = completed
+                            should_flush = (
+                                dirty_since_flush >= flush_interval
+                                or (time.monotonic() - last_flush_ts) >= 2.0
+                            )
+                        if should_flush:
+                            await _flush_progress()
+
+                ordered_pending = _order_pending_segments(
+                    pending, self._segment_slot_cost, capacity
+                )
+                tasks = [
+                    asyncio.create_task(
+                        _run_one(segment), name=f"segment-{segment.segmentId}"
+                    )
+                    for segment in ordered_pending
+                ]
+                try:
+                    await asyncio.gather(*tasks)
+                except BaseException:
+                    for task in tasks:
+                        if not task.done():
+                            task.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
+                    if dirty_since_flush > 0:
+                        await asyncio.shield(_flush_progress())
+                    raise
                 if dirty_since_flush > 0:
                     await asyncio.shield(_flush_progress())
-                raise
-            if dirty_since_flush > 0:
-                await asyncio.shield(_flush_progress())
-        else:
-            # Cached-resume chapters never synthesise, so persist their final
-            # progress here; synthesised chapters are covered by the flush.
-            self.pack_store.update_chapter_progress(
+            else:
+                # Cached-resume chapters never synthesise, so persist their final
+                # progress here; synthesised chapters are covered by the flush.
+                self.pack_store.update_chapter_progress(
+                    book_hash,
+                    content_digest,
+                    completed_segments=completed,
+                    total_segments=total,
+                    progress=self._progress(completed, total),
+                )
+            director_mode = (
+                str(plan.get("directorMode") or "") if isinstance(plan, dict) else ""
+            )
+            await asyncio.to_thread(
+                self._publish_manifest,
                 book_hash,
                 content_digest,
-                completed_segments=completed,
-                total_segments=total,
-                progress=self._progress(completed, total),
+                source,
+                segments,
+                results,
+                director_mode=director_mode,
             )
-        director_mode = (
-            str(plan.get("directorMode") or "") if isinstance(plan, dict) else ""
-        )
-        await asyncio.to_thread(
-            self._publish_manifest,
-            book_hash,
-            content_digest,
-            source,
-            segments,
-            results,
-            director_mode=director_mode,
-        )
 
-        cfg1 = sum(1 for seg in segments if self._segment_slot_cost(seg) == 1)
-        cfg2 = len(segments) - cfg1
-        audio_s = (
-            sum(
-                int((results.get(seg.segmentId) or {}).get("durationMs") or 0)
-                for seg in segments
+            cfg1 = sum(1 for seg in segments if self._segment_slot_cost(seg) == 1)
+            cfg2 = len(segments) - cfg1
+            audio_s = (
+                sum(
+                    int((results.get(seg.segmentId) or {}).get("durationMs") or 0)
+                    for seg in segments
+                )
+                / 1000.0
             )
-            / 1000.0
-        )
-        wall_s = max(0.001, time.monotonic() - chapter_start_ts)
-        rtf = audio_s / wall_s
-        logger.info(
-            "Chapter ready: digest=%s segments=%d cfg1=%d cfg2=%d retries=%d "
-            "skipped_encodes=%d prefetch_hit=%s audio_s=%.1f wall_s=%.1f rtf=%.2fx",
-            content_digest,
-            total,
-            cfg1,
-            cfg2,
-            chapter_stats["retries"],
-            chapter_stats["skipped_encodes"],
-            prefetch_hit,
-            audio_s,
-            wall_s,
-            rtf,
-        )
+            wall_s = max(0.001, time.monotonic() - chapter_start_ts)
+            rtf = audio_s / wall_s
+            logger.info(
+                "Chapter ready: digest=%s segments=%d cfg1=%d cfg2=%d retries=%d "
+                "skipped_encodes=%d prefetch_hit=%s audio_s=%.1f wall_s=%.1f rtf=%.2fx",
+                content_digest,
+                total,
+                cfg1,
+                cfg2,
+                chapter_stats["retries"],
+                chapter_stats["skipped_encodes"],
+                prefetch_hit,
+                audio_s,
+                wall_s,
+                rtf,
+            )
+        finally:
+            self._active_chapter = None
 
     # -- cross-chapter director prefetch --------------------------------
     def _schedule_prefetch(
@@ -919,6 +991,7 @@ class StudioWorker:
         stats: dict[str, int] | None = None,
     ) -> dict[str, Any]:
         retries = max(int(self.config.max_quality_retries or 0), 0)
+        synth_start = time.monotonic()
         base_seed = (
             int(forced_seed)
             if forced_seed is not None
@@ -934,6 +1007,21 @@ class StudioWorker:
             if slot_budget is not None:
                 async with slot_budget.acquire(cost):
                     await self.priority_gate.wait_for_idle()
+                    self._active_slots += 1
+                    try:
+                        pcm = await self.provider.synthesize_pcm(
+                            text=segment.ttsText,
+                            voice_id=segment.voiceId,
+                            instruction=segment.emotion,
+                            cfg_scale=None,
+                            seed=seed,
+                            split_chars=int(self.config.max_segment_chars or 150),
+                        )
+                    finally:
+                        self._active_slots = max(0, self._active_slots - 1)
+            else:
+                self._active_slots += 1
+                try:
                     pcm = await self.provider.synthesize_pcm(
                         text=segment.ttsText,
                         voice_id=segment.voiceId,
@@ -942,15 +1030,8 @@ class StudioWorker:
                         seed=seed,
                         split_chars=int(self.config.max_segment_chars or 150),
                     )
-            else:
-                pcm = await self.provider.synthesize_pcm(
-                    text=segment.ttsText,
-                    voice_id=segment.voiceId,
-                    instruction=segment.emotion,
-                    cfg_scale=None,
-                    seed=seed,
-                    split_chars=int(self.config.max_segment_chars or 150),
-                )
+                finally:
+                    self._active_slots = max(0, self._active_slots - 1)
             # The GPU slot is released above; run the cheap in-memory PCM
             # pre-check before paying for an Opus encode.
             raw_pcm, rate = strip_wav_header_if_needed(pcm, SAMPLE_RATE)
@@ -1075,6 +1156,13 @@ class StudioWorker:
             best["durationMs"] = duration_ms
             best["qualityFlag"] = final_flag
             best["qualityNote"] = final_note
+        self._metric_samples.append(
+            (
+                len(segment.ttsText),
+                max(time.monotonic() - synth_start, 0.001),
+                int(best.get("durationMs") or 0) / 1000.0,
+            )
+        )
         return best
 
     @staticmethod

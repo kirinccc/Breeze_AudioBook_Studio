@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import sys
+import tempfile
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
@@ -15,10 +17,78 @@ CONFIG_ENV_VAR = "BREEZE_STUDIO_CONFIG"
 _PACKAGE_DIR = Path(__file__).resolve().parent
 BASE_DIR = _PACKAGE_DIR.parent
 
+SECRET_FIELDS = ("llm_api_key", "studio_token", "compat_tts_api_key")
+APP_RESTART_FIELDS = frozenset(
+    {
+        "host",
+        "port",
+        "data_dir",
+        "tts_provider",
+        "breeze_server_url",
+        "compat_tts_base_url",
+        "compat_tts_api_key",
+        "compat_tts_model",
+        "compat_tts_format",
+    }
+)
+ENGINE_RESTART_FIELDS = frozenset(
+    {
+        "breeze_server_bin",
+        "breeze_model_path",
+        "breeze_ws_port",
+        "voices_dir",
+        "tts_parallel_slots",
+    }
+)
+
+
+def _is_frozen(frozen: bool | None = None) -> bool:
+    return bool(getattr(sys, "frozen", False)) if frozen is None else bool(frozen)
+
+
+def _executable_dir(executable_path: Path | str | None = None) -> Path:
+    if executable_path is not None:
+        candidate = Path(executable_path).expanduser()
+        # Accept a directory as well as the executable path itself.
+        if candidate.is_dir():
+            return candidate.resolve()
+        return candidate.resolve().parent
+    executable = getattr(sys, "executable", None)
+    return Path(executable).resolve().parent if executable else Path.cwd()
+
+
+def resolve_frontend_dist_dir() -> Path:
+    """Bundled frontend assets directory (PyInstaller vs. source checkout)."""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS) / "frontend" / "dist"
+    return BASE_DIR / "frontend" / "dist"
+
+
+def resolve_workspace_dir(
+    config_path: Path | str | None = None,
+    *,
+    frozen: bool | None = None,
+    executable_path: Path | str | None = None,
+) -> Path:
+    """Resolve the writable workspace directory for the current mode."""
+    if config_path is not None:
+        return Path(config_path).expanduser().resolve().parent
+    env_path = os.environ.get(CONFIG_ENV_VAR)
+    if env_path:
+        return Path(env_path).expanduser().resolve().parent
+    if not _is_frozen(frozen):
+        return BASE_DIR
+    exe_dir = _executable_dir(executable_path)
+    if (exe_dir / "portable.flag").exists():
+        return exe_dir / "workspace"
+    local_appdata = os.environ.get("LOCALAPPDATA")
+    base = Path(local_appdata) if local_appdata else Path.home()
+    return base / "InkPaperStudio"
+
 
 def default_config_path() -> Path:
     """Config path used when ``BREEZE_STUDIO_CONFIG`` is not set."""
-    return BASE_DIR / "config.yaml"
+    return resolve_workspace_dir() / "config.yaml"
 
 
 @dataclass
@@ -74,24 +144,37 @@ class StudioConfig:
     compat_tts_model: str = "tts-1"
     compat_tts_format: str = "wav"
 
+    # -- Desktop shell (Windows) ----------------------------------------
+    breeze_server_bin: str = ""
+    breeze_model_path: str = ""
+    breeze_ws_port: int = 8090
+    auto_start_engine: bool = True
+    minimize_to_tray: bool = True
+    theme: str = "system"
+
     # -- path helpers ---------------------------------------------------
     def resolved_voices_dir(self) -> Path:
-        """Voices directory, defaulting to ``<project>/voices``."""
-        return Path(self.voices_dir).expanduser() if self.voices_dir else BASE_DIR / "voices"
+        """Voices directory, defaulting to ``<workspace>/voices``."""
+        return (
+            Path(self.voices_dir).expanduser()
+            if self.voices_dir
+            else resolve_workspace_dir() / "voices"
+        )
 
     def resolved_seed_wavs_dir(self) -> Path:
-        """Preview/reference WAV directory, defaulting to ``<project>/seed_wavs``."""
+        """Preview/reference WAV directory, defaulting to ``<workspace>/seed_wavs``."""
         return (
             Path(self.seed_wavs_dir).expanduser()
             if self.seed_wavs_dir
-            else BASE_DIR / "seed_wavs"
+            else resolve_workspace_dir() / "seed_wavs"
         )
 
     def resolved_data_dir(self, root: Path | None = None) -> Path:
         """Pack/database directory, defaulting to ``<root>/data``."""
         if self.data_dir:
             return Path(self.data_dir).expanduser()
-        return (Path(root) if root is not None else BASE_DIR) / "data"
+        base = Path(root) if root is not None else resolve_workspace_dir()
+        return base / "data"
 
     def resolved_asr_check_mode(self) -> str:
         """Normalised ASR check mode, honouring the legacy ``enabled`` flag."""
@@ -142,6 +225,104 @@ class StudioConfig:
         return cfg
 
 
+def save_config(config: StudioConfig, path: Path | str | None = None) -> Path:
+    """Persist ``config`` to YAML using an atomic same-directory replace."""
+    if path is not None:
+        target = Path(path).expanduser()
+    elif os.environ.get(CONFIG_ENV_VAR):
+        target = Path(os.environ[CONFIG_ENV_VAR]).expanduser()
+    else:
+        target = default_config_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload = yaml.safe_dump(
+        config.as_dict(), allow_unicode=True, sort_keys=False
+    )
+    fd, tmp_name = tempfile.mkstemp(
+        dir=target.parent, prefix=f".{target.name}.", suffix=".tmp"
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, target)
+    except BaseException:
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
+        raise
+    return target
+
+
+def mask_secret(value: str) -> str:
+    """Return a display-safe representation of a secret value."""
+    text = str(value or "")
+    if not text.strip():
+        return ""
+    if len(text) <= 4:
+        return "****"
+    if len(text) <= 8:
+        return text[:2] + "****"
+    return text[:3] + "****" + text[-4:]
+
+
+def masked_config_dict(config: StudioConfig) -> dict[str, Any]:
+    """Config mapping safe for UI/API exposure (secrets replaced)."""
+    data = config.as_dict()
+    for field in SECRET_FIELDS:
+        value = data.pop(field, "")
+        data[f"has_{field}"] = bool(value)
+        data[f"{field}_masked"] = mask_secret(value)
+    return data
+
+
+def classify_config_changes(
+    old: StudioConfig, new: StudioConfig
+) -> dict[str, bool]:
+    """Classify a config change by which component must restart."""
+    old_values = old.as_dict()
+    new_values = new.as_dict()
+    return {
+        "needs_engine_restart": any(
+            old_values.get(field) != new_values.get(field)
+            for field in ENGINE_RESTART_FIELDS
+        ),
+        "needs_app_restart": any(
+            old_values.get(field) != new_values.get(field)
+            for field in APP_RESTART_FIELDS
+        ),
+    }
+
+
+def apply_config_update(
+    current: StudioConfig, patch: Mapping[str, Any]
+) -> tuple[StudioConfig, dict[str, bool]]:
+    """Apply a UI patch, preserving unchanged/masked secrets."""
+    merged = current.as_dict()
+    known = {field.name for field in fields(StudioConfig)}
+    for key, value in patch.items():
+        if key in known and value is not None:
+            merged[key] = value
+    for field in SECRET_FIELDS:
+        incoming = patch.get(field)
+        existing = getattr(current, field)
+        if patch.get(f"clear_{field}"):
+            merged[field] = ""
+        elif (
+            field not in patch
+            or incoming is None
+            or incoming == ""
+            or incoming == mask_secret(existing)
+        ):
+            merged[field] = existing
+        else:
+            merged[field] = str(incoming).strip()
+    new_config = StudioConfig.from_mapping(merged)
+    return new_config, classify_config_changes(current, new_config)
+
+
 _INT_DEFAULTS = {
     "port": 8081,
     "max_segment_chars": 150,
@@ -151,6 +332,7 @@ _INT_DEFAULTS = {
     "opus_compression_level": 5,
     "director_prefetch_chapters": 1,
     "segment_flush_interval": 5,
+    "breeze_ws_port": 8090,
 }
 _FLOAT_DEFAULTS = {
     "default_dialogue_cfg": 2.5,
@@ -177,6 +359,8 @@ def _coerce(key: str, value: Any) -> Any:
             return max(0, min(3, parsed))
         if key == "segment_flush_interval":
             return max(1, parsed)
+        if key == "breeze_ws_port":
+            return max(1, min(65535, parsed))
         return parsed
     if key in _FLOAT_DEFAULTS:
         try:
@@ -191,6 +375,8 @@ def _coerce(key: str, value: Any) -> Any:
         "asr_check_enabled",
         "narration_cfg_gating",
         "filter_neutral_emotions",
+        "auto_start_engine",
+        "minimize_to_tray",
     }:
         if isinstance(value, bool):
             return value
@@ -198,6 +384,9 @@ def _coerce(key: str, value: Any) -> Any:
     if key == "asr_check_mode":
         mode = str(value or "").strip().lower()
         return mode if mode in {"off", "selective", "all"} else "off"
+    if key == "theme":
+        theme = str(value or "").strip().lower()
+        return theme if theme in {"paper", "ink-night", "system"} else "system"
     if key == "asr_check_device":
         return str(value).strip() or "cpu"
     if key == "asr_check_compute_type":
@@ -277,9 +466,19 @@ def _apply_env_overrides(config: StudioConfig) -> None:
 
 
 __all__ = [
+    "APP_RESTART_FIELDS",
     "BASE_DIR",
     "CONFIG_ENV_VAR",
+    "ENGINE_RESTART_FIELDS",
+    "SECRET_FIELDS",
     "StudioConfig",
+    "apply_config_update",
+    "classify_config_changes",
     "default_config_path",
     "load_config",
+    "mask_secret",
+    "masked_config_dict",
+    "resolve_frontend_dist_dir",
+    "resolve_workspace_dir",
+    "save_config",
 ]

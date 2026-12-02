@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import ipaddress
 import logging
 import secrets
 import time
@@ -14,10 +15,11 @@ from typing import Any, AsyncIterator
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 from . import __version__
-from .config import StudioConfig, load_config
+from .config import StudioConfig, load_config, resolve_frontend_dist_dir
+from .desktop_api import create_desktop_router
 from .net_utils import detect_lan_ips
 from .pipeline.audio_post import (
     SAMPLE_RATE,
@@ -35,7 +37,6 @@ from .providers.openai_compat import OpenAiCompatProvider
 from .schemas import (
     BookCastPayload,
     BookChaptersStatusResponse,
-    BookSummaryItem,
     CastAliasMergeRequest,
     ChapterStatusItem,
     JobSubmitResponse,
@@ -51,10 +52,16 @@ from .schemas import (
 from .store.cast_store import CastStore
 from .store.pack_store import PackStore
 from .store.voice_store import VoiceStore
+from .task_manager import DesktopTaskManager
 
 logger = logging.getLogger("breeze_studio")
 
 _AUTH_EXEMPT_PATHS = {"/", "/health"}
+
+# Anti-blocking timeout for the upstream probes behind ``GET /health``.  Without
+# it a stopped or stalled ``breeze-server`` would hold the request open for
+# httpx's ~120 s default timeout instead of degrading within a second.
+_HEALTH_PROBE_TIMEOUT_SEC = 1.0
 
 
 def _etag_matches(if_none_match: str, etag: str) -> bool:
@@ -66,6 +73,29 @@ def _etag_matches(if_none_match: str, etag: str) -> bool:
         if candidate in {etag, "*"}:
             return True
     return False
+
+
+def _is_loopback_host(host: str) -> bool:
+    """Return whether ``host`` addresses the local machine."""
+    normalized = (host or "").strip().lower()
+    if normalized in {"127.0.0.1", "::1", "localhost", "testclient"}:
+        return True
+    try:
+        return ipaddress.ip_address(normalized).is_loopback
+    except ValueError:
+        return False
+
+
+def _has_valid_desktop_secret(request: Request) -> bool:
+    """Validate the loopback-only ``X-Desktop-Secret`` handshake."""
+    expected = (getattr(request.app.state, "desktop_secret", None) or "").strip()
+    client_host = request.client.host if request.client else ""
+    provided = request.headers.get("x-desktop-secret") or ""
+    return (
+        bool(expected)
+        and _is_loopback_host(client_host)
+        and secrets.compare_digest(provided, expected)
+    )
 
 
 def _chapter_item(row: dict[str, Any]) -> ChapterStatusItem:
@@ -117,6 +147,9 @@ def create_app(
     config: StudioConfig | None = None,
     provider: TtsProvider | None = None,
     start_worker: bool = True,
+    desktop_secret: str | None = None,
+    supervisor: Any = None,
+    config_path: Path | str | None = None,
 ) -> FastAPI:
     """Build the FastAPI app. Injecting ``provider`` makes tests hermetic."""
     studio_config = config or load_config()
@@ -136,6 +169,7 @@ def create_app(
         studio_config,
         cast_store=cast_store,
     )
+    task_manager = DesktopTaskManager(worker=studio_worker)
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
@@ -144,6 +178,7 @@ def create_app(
         try:
             yield
         finally:
+            await task_manager.shutdown()
             if start_worker:
                 await studio_worker.stop()
             # Only close the client this app created; an injected provider stays
@@ -164,6 +199,10 @@ def create_app(
     )
     app.state.config = studio_config
     app.state.provider = tts_provider
+    app.state.desktop_secret = desktop_secret
+    app.state.supervisor = supervisor
+    app.state.config_path = Path(config_path) if config_path else None
+    app.state.task_manager = task_manager
     app.state.voice_store = voice_store
     app.state.gate = gate
     app.state.pack_store = pack_store
@@ -175,16 +214,52 @@ def create_app(
     # Authentication runs before routes but inside CORS (added last below).
     @app.middleware("http")
     async def studio_token_guard(request: Request, call_next: Any) -> Any:
+        path = request.url.path
+
+        if request.method == "OPTIONS":
+            return await call_next(request)
+
+        # The desktop shell authenticates with a loopback-only shared secret;
+        # X-Studio-Token is never accepted for this namespace.
+        if path == "/api/desktop" or path.startswith("/api/desktop/"):
+            if not _has_valid_desktop_secret(request):
+                return JSONResponse(
+                    status_code=403,
+                    content={
+                        "detail": "Desktop API restricted to local desktop client"
+                    },
+                )
+            return await call_next(request)
+
+        # Static hosting and health probes must stay reachable so the SPA can
+        # bootstrap before any token is entered.
+        if request.method in {"GET", "HEAD"} and (
+            path in _AUTH_EXEMPT_PATHS
+            or path.startswith("/assets/")
+            or path.startswith("/fonts/")
+            or path.startswith("/favicon.")
+            or (
+                not path.startswith("/api/")
+                and not path.startswith("/v1/")
+                and path != "/api"
+                and path != "/v1"
+            )
+        ):
+            return await call_next(request)
+
+        # The desktop WebView bypasses the studio token once it has proven its
+        # loopback identity with the shared secret.
+        if _has_valid_desktop_secret(request):
+            return await call_next(request)
+
         token = (studio_config.studio_token or "").strip()
         if not token:
             return await call_next(request)
-        if request.method in {"GET", "HEAD"} and request.url.path in _AUTH_EXEMPT_PATHS:
-            return await call_next(request)
-        if request.method == "OPTIONS":
-            return await call_next(request)
-        provided = request.headers.get("x-studio-token") or request.headers.get(
-            "xi-api-key"
-        ) or ""
+        provided = (
+            request.headers.get("x-studio-token")
+            or request.headers.get("xi-api-key")
+            or ""
+        )
         if not secrets.compare_digest(provided, token):
             return JSONResponse(
                 status_code=401,
@@ -234,17 +309,24 @@ def create_app(
             pronunciationMap=cast_store.load_pronunciation(normalized),
         )
 
+    # ------------------------------------------------------------------
+    # PC-internal WebUI hosting (not part of Sync Protocol v1).
+    # ------------------------------------------------------------------
     @app.get("/")
     async def root(request: Request) -> Any:
         accept = (request.headers.get("accept") or "").lower()
-        index_path = Path(__file__).resolve().parent / "web" / "index.html"
-        if index_path.is_file() and (
-            "application/json" not in accept or "text/html" in accept
-        ):
-            try:
-                return HTMLResponse(index_path.read_text(encoding="utf-8"))
-            except OSError:  # pragma: no cover - fall back to the JSON summary
-                logger.warning("Failed to read web/index.html", exc_info=True)
+        if "application/json" not in accept or "text/html" in accept:
+            dist_index = resolve_frontend_dist_dir() / "index.html"
+            if dist_index.is_file():
+                return FileResponse(
+                    dist_index, headers={"Cache-Control": "no-cache"}
+                )
+            index_path = Path(__file__).resolve().parent / "web" / "index.html"
+            if index_path.is_file():
+                try:
+                    return HTMLResponse(index_path.read_text(encoding="utf-8"))
+                except OSError:  # pragma: no cover - fall back to the JSON summary
+                    logger.warning("Failed to read web/index.html", exc_info=True)
         return {
             "service": "breeze-studio",
             "version": __version__,
@@ -266,33 +348,95 @@ def create_app(
             ],
         }
 
+    # ==================================================================
+    # PUBLIC SYNC PROTOCOL v1
+    # Stable boundary consumed by the Inkpaper Android client:
+    #   GET  /health
+    #   GET  /v1/voices
+    #   POST /api/studio/jobs
+    #   GET  /api/studio/books/{book_hash}/chapters
+    #   GET  /api/studio/packs/{book_hash}/{content_digest}.zip
+    #   GET  /api/studio/packs/{book_hash}/{content_digest}/manifest
+    #   GET  /api/studio/packs/{book_hash}/{content_digest}/segments/{id}.opus
+    #   GET  /api/studio/silence/{duration_ms}.opus
+    # ==================================================================
+
+    async def _probe(coro: Any, label: str) -> Any:
+        """Await one upstream probe under the shared anti-blocking timeout."""
+        try:
+            return await asyncio.wait_for(
+                coro, timeout=_HEALTH_PROBE_TIMEOUT_SEC
+            )
+        except asyncio.TimeoutError:
+            raise TimeoutError(
+                f"{label} probe timed out after {_HEALTH_PROBE_TIMEOUT_SEC}s"
+            ) from None
+
     @app.get("/health")
-    async def health() -> dict[str, Any]:
+    async def health(request: Request) -> dict[str, Any]:
+        token = (studio_config.studio_token or "").strip()
+        provided = (
+            request.headers.get("x-studio-token")
+            or request.headers.get("xi-api-key")
+            or ""
+        )
         payload: dict[str, Any] = {
             "status": "ok",
             "service": "breeze-studio",
             "version": __version__,
+            "app_version": __version__,
+            "protocol_version": 1,
             "provider": tts_provider.provider_name,
             "breeze_server_url": studio_config.breeze_server_url,
             "voice_count": 0,
             "lan_ips": detect_lan_ips(),
+            "auth_required": bool(token),
+            "token_valid": (not token) or secrets.compare_digest(provided, token),
+            "engine_ready": False,
         }
         try:
             payload["studio"] = pack_store.queue_counts()
         except Exception as exc:  # pragma: no cover - health must never fail
             payload["studio"] = {"error": str(exc)}
-        try:
-            payload["upstream"] = await tts_provider.health()
-        except Exception as exc:
-            payload["upstream"] = {"status": "unavailable", "error": str(exc)}
-        try:
-            server_voices = await tts_provider.list_voices()
-            payload["voice_count"] = len(
-                voice_store.merge_with_server_voices(server_voices)
-            )
-        except Exception as exc:
+
+        # Probe both upstream calls concurrently; each is bounded so /health
+        # answers in ~1 s even when breeze-server is stopped or stalled.
+        upstream_result, voices_result = await asyncio.gather(
+            _probe(tts_provider.health(), "health"),
+            _probe(tts_provider.list_voices(), "voice list"),
+            return_exceptions=True,
+        )
+
+        if isinstance(upstream_result, BaseException):
+            reason = str(upstream_result) or upstream_result.__class__.__name__
+            payload["upstream"] = {"status": "unavailable", "error": reason}
+        else:
+            payload["upstream"] = upstream_result
+            if isinstance(upstream_result, dict):
+                upstream_status = str(
+                    upstream_result.get("status", "")
+                ).strip().lower()
+                payload["engine_ready"] = upstream_status not in {
+                    "unavailable",
+                    "error",
+                }
+
+        if isinstance(voices_result, BaseException):
+            reason = str(voices_result) or voices_result.__class__.__name__
             payload["voice_count"] = len(voice_store.load_catalog())
-            payload.setdefault("warnings", []).append(f"voice list unavailable: {exc}")
+            payload.setdefault("warnings", []).append(
+                f"voice list unavailable: {reason}"
+            )
+        else:
+            try:
+                payload["voice_count"] = len(
+                    voice_store.merge_with_server_voices(voices_result)
+                )
+            except Exception as exc:  # pragma: no cover - catalog is best effort
+                payload["voice_count"] = len(voice_store.load_catalog())
+                payload.setdefault("warnings", []).append(
+                    f"voice list unavailable: {exc}"
+                )
         return payload
 
     @app.get("/v1/voices", response_model=VoicesResponse)
@@ -310,7 +454,11 @@ def create_app(
         )
         return VoicesResponse(voices=profiles)
 
-    @app.post("/v1/text-to-speech/{voice_id}/stream")
+    # ------------------------------------------------------------------
+    # PC-internal realtime synthesis (WebUI only; deprecated).
+    # Android uses POST /api/studio/jobs + pack downloads instead.
+    # ------------------------------------------------------------------
+    @app.post("/v1/text-to-speech/{voice_id}/stream", deprecated=True)
     async def text_to_speech_stream(
         voice_id: str,
         payload: TtsStreamRequest,
@@ -363,7 +511,10 @@ def create_app(
             content=audio, media_type=media_type, headers={"Cache-Control": "no-store"}
         )
 
-    @app.post("/v1/voice-previews/design/stream")
+    # ------------------------------------------------------------------
+    # PC-internal voice-design previews (WebUI only; deprecated).
+    # ------------------------------------------------------------------
+    @app.post("/v1/voice-previews/design/stream", deprecated=True)
     async def design_preview_stream(payload: VoiceDesignRequest) -> Response:
         try:
             raw = await tts_provider.synthesize_design_pcm(
@@ -394,7 +545,7 @@ def create_app(
         }
         return Response(content=wav, media_type="audio/wav", headers=headers)
 
-    @app.post("/v1/voice-previews/{generated_id}/save")
+    @app.post("/v1/voice-previews/{generated_id}/save", deprecated=True)
     async def save_design_preview(
         generated_id: str, payload: VoiceSaveRequest
     ) -> dict[str, Any]:
@@ -446,6 +597,9 @@ def create_app(
             "description": description,
         }
 
+    # ------------------------------------------------------------------
+    # PC-internal voice baking tool (WebUI only).
+    # ------------------------------------------------------------------
     @app.post("/api/studio/voices/bake")
     async def bake_voice(payload: VoiceBakeRequest) -> dict[str, Any]:
         try:
@@ -533,7 +687,11 @@ def create_app(
         result.update({"voice_id": voice_id, "saved": True})
         return result
 
-    # -- Stage 2: offline pack pipeline ---------------------------------
+    # ------------------------------------------------------------------
+    # PUBLIC SYNC PROTOCOL v1: offline pack jobs.
+    # Android submits books here; every field except bookUrl/chapters is
+    # optional so a minimal payload works with local cast + voice store.
+    # ------------------------------------------------------------------
     @app.post("/api/studio/jobs", response_model=JobSubmitResponse)
     async def submit_studio_job(payload: StudioJobSubmitRequest) -> JobSubmitResponse:
         book_url = (payload.bookUrl or "").strip()
@@ -628,12 +786,17 @@ def create_app(
             status="queued",
         )
 
-    # -- Stage 3: dashboard, queue controls, cast and segment regen -------
+    # ------------------------------------------------------------------
+    # PC-internal dashboard, queue controls and cast editing (WebUI only).
+    # ------------------------------------------------------------------
     @app.get("/api/studio/books")
-    async def list_books() -> dict[str, list[BookSummaryItem]]:
+    async def list_books() -> dict[str, list[dict[str, Any]]]:
         return {
             "books": [
-                BookSummaryItem.model_validate(row)
+                {
+                    **row,
+                    "diskBytes": pack_store.book_disk_bytes(row["bookHash"]),
+                }
                 for row in pack_store.list_books()
             ]
         }
@@ -761,6 +924,7 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    # PUBLIC SYNC PROTOCOL v1: Android polls chapter progress here.
     @app.get(
         "/api/studio/books/{book_hash}/chapters",
         response_model=BookChaptersStatusResponse,
@@ -780,6 +944,9 @@ def create_app(
             chapters=chapters,
         )
 
+    # ------------------------------------------------------------------
+    # PUBLIC SYNC PROTOCOL v1: pack download boundary.
+    # ------------------------------------------------------------------
     @app.get("/api/studio/packs/{book_hash}/{content_digest}.zip")
     async def download_pack(
         book_hash: str, content_digest: str, request: Request
@@ -874,6 +1041,63 @@ def create_app(
                 "ETag": f'"silence-{clamped}"',
             },
         )
+
+    # ------------------------------------------------------------------
+    # Desktop management API (private, loopback + shared secret only).
+    # ------------------------------------------------------------------
+    app.include_router(create_desktop_router())
+
+    # ------------------------------------------------------------------
+    # Frontend static hosting (registered after every API route so the SPA
+    # fallback can never shadow the sync protocol).
+    # ------------------------------------------------------------------
+    def _dist_file(relative: str) -> Path | None:
+        """Resolve a file inside ``frontend/dist`` or return ``None``."""
+        dist_dir = resolve_frontend_dist_dir()
+        try:
+            candidate = (dist_dir / relative).resolve()
+            if not candidate.is_relative_to(dist_dir.resolve()):
+                return None
+        except (OSError, ValueError):
+            return None
+        return candidate if candidate.is_file() else None
+
+    @app.get("/assets/{file_path:path}")
+    async def frontend_asset(file_path: str) -> Response:
+        target = _dist_file(f"assets/{file_path}")
+        if target is None:
+            raise HTTPException(status_code=404)
+        return FileResponse(target)
+
+    @app.get("/fonts/{file_path:path}")
+    async def frontend_font(file_path: str) -> Response:
+        target = _dist_file(f"fonts/{file_path}")
+        if target is None:
+            raise HTTPException(status_code=404)
+        return FileResponse(target)
+
+    @app.get("/favicon.{ext}")
+    async def frontend_favicon(ext: str) -> Response:
+        target = _dist_file(f"favicon.{ext}")
+        if target is None:
+            raise HTTPException(status_code=404)
+        return FileResponse(target)
+
+    @app.get("/{spa_path:path}")
+    async def frontend_spa(spa_path: str) -> Response:
+        if (
+            spa_path in {"api", "v1"}
+            or spa_path.startswith("api/")
+            or spa_path.startswith("v1/")
+        ):
+            raise HTTPException(status_code=404)
+        target = _dist_file(spa_path)
+        if target is not None:
+            return FileResponse(target)
+        index = _dist_file("index.html")
+        if index is not None:
+            return FileResponse(index)
+        raise HTTPException(status_code=404)
 
     return app
 

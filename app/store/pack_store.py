@@ -42,6 +42,13 @@ STATUSES: tuple[str, ...] = (
     "failed",
 )
 
+ACTIVE_STATUSES = frozenset({"directing", "synthesizing"})
+
+
+class ActiveChapterError(RuntimeError):
+    """Raised when a deletion would race an actively processing chapter."""
+
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS books (
     book_hash      TEXT PRIMARY KEY,
@@ -618,17 +625,91 @@ class PackStore:
         counts["total"] = sum(value for key, value in counts.items() if key != "total")
         return counts
 
-    def delete_book(self, book_hash: str) -> None:
+    # -- disk usage / deletion ------------------------------------------
+    def book_disk_bytes(self, book_hash: str) -> int:
         book_hash = self.validate_book_hash(book_hash)
+        directory = self.packs_dir / book_hash
+        if not directory.is_dir():
+            return 0
+        total = 0
+        for path in directory.rglob("*"):
+            if path.is_file():
+                try:
+                    total += path.stat().st_size
+                except OSError:
+                    continue
+        return total
+
+    def pack_disk_bytes(self, book_hash: str, content_digest: str) -> int:
+        book_hash = self.validate_book_hash(book_hash)
+        content_digest = self.validate_content_digest(content_digest)
+        directory = self.packs_dir / book_hash / content_digest
+        if not directory.is_dir():
+            return 0
+        total = 0
+        for path in directory.rglob("*"):
+            if path.is_file():
+                try:
+                    total += path.stat().st_size
+                except OSError:
+                    continue
+        return total
+
+    def delete_pack(self, book_hash: str, content_digest: str) -> int:
+        book_hash = self.validate_book_hash(book_hash)
+        content_digest = self.validate_content_digest(content_digest)
         with self._connection() as conn:
+            row = conn.execute(
+                "SELECT status FROM chapters WHERE book_hash=? AND content_digest=?",
+                (book_hash, content_digest),
+            ).fetchone()
+            if row is not None and str(row["status"]) in ACTIVE_STATUSES:
+                raise ActiveChapterError(
+                    "Chapter is currently active; pause queue first"
+                )
+            freed = self.pack_disk_bytes(book_hash, content_digest)
+            shutil.rmtree(
+                self.packs_dir / book_hash / content_digest, ignore_errors=True
+            )
+            conn.execute(
+                "DELETE FROM chapters WHERE book_hash=? AND content_digest=?",
+                (book_hash, content_digest),
+            )
+            remaining = conn.execute(
+                "SELECT COUNT(*) FROM chapters WHERE book_hash=?", (book_hash,)
+            ).fetchone()[0]
+            conn.execute(
+                "UPDATE books SET total_chapters=? WHERE book_hash=?",
+                (int(remaining), book_hash),
+            )
+        return int(freed)
+
+    def delete_book(self, book_hash: str) -> int:
+        book_hash = self.validate_book_hash(book_hash)
+        statuses = sorted(ACTIVE_STATUSES)
+        placeholders = ", ".join("?" for _ in statuses)
+        with self._connection() as conn:
+            active = conn.execute(
+                "SELECT 1 FROM chapters WHERE book_hash=? AND status IN ("
+                + placeholders
+                + ") LIMIT 1",
+                (book_hash, *statuses),
+            ).fetchone()
+            if active is not None:
+                raise ActiveChapterError(
+                    "Book has active chapters; pause queue first"
+                )
+            freed = self.book_disk_bytes(book_hash)
+            shutil.rmtree(self.packs_dir / book_hash, ignore_errors=True)
             conn.execute("DELETE FROM chapters WHERE book_hash=?", (book_hash,))
             conn.execute("DELETE FROM jobs WHERE book_hash=?", (book_hash,))
             conn.execute("DELETE FROM books WHERE book_hash=?", (book_hash,))
-        with contextlib.suppress(OSError):
-            shutil.rmtree(self.packs_dir / book_hash)
+        return int(freed)
 
 
 __all__ = [
+    "ACTIVE_STATUSES",
+    "ActiveChapterError",
     "DB_FILENAME",
     "HASH_RE",
     "MANIFEST_FILENAME",

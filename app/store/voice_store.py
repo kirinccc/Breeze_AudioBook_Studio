@@ -181,6 +181,32 @@ class VoiceStore:
                 return entry
         return None
 
+    def delete_voice(self, voice_id: str) -> bool:
+        """Remove a catalog entry and its saved voice files, if any."""
+        if not self.is_safe_voice_id(voice_id):
+            raise ValueError("Invalid voice_id")
+        removed = False
+        with self._lock:
+            entries = self.load_catalog()
+            kept = [
+                entry for entry in entries if entry.get("voice_id") != voice_id
+            ]
+            if len(kept) != len(entries):
+                self.save_catalog(kept)
+                removed = True
+            for path in (
+                self.voices_dir / f"{voice_id}.breeze",
+                self.voices_dir / f"{voice_id}.wav",
+            ):
+                if not path.is_file():
+                    continue
+                try:
+                    path.unlink()
+                except OSError:
+                    continue
+                removed = True
+        return removed
+
     # -- merging --------------------------------------------------------
     def merge_with_server_voices(
         self,

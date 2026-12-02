@@ -1,0 +1,165 @@
+@font-face {
+  font-family: "LXGW WenKai";
+  src: url('/fonts/LXGWWenKai-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+[data-theme="paper"] {
+  color-scheme: light;
+
+  --ink-bg: #F7F6F3;
+  --ink-surface: #FFFFFF;
+  --ink-surface-subtle: #F1EFE9;
+
+  --ink-text: #1B1B18;
+  --ink-text-secondary: #8E8C84;
+  --ink-text-tertiary: #B4B1A8;
+
+  --ink-line: #E8E6E0;
+  --ink-chip: #EFEDE8;
+  --ink-on-solid: #F7F6F3;
+
+  --ink-semantic-ok: #3E7A5B;
+  --ink-semantic-warn: #A67C37;
+  --ink-semantic-err: #B84A39;
+}
+
+[data-theme="ink-night"] {
+  color-scheme: dark;
+
+  --ink-bg: #141413;
+  --ink-surface: #1E1E1C;
+  --ink-surface-subtle: #191917;
+
+  --ink-text: #DCDAD3;
+  --ink-text-secondary: #7C7B74;
+  --ink-text-tertiary: #585751;
+
+  --ink-line: #2C2C28;
+  --ink-chip: #252522;
+  --ink-on-solid: #141413;
+
+  --ink-semantic-ok: #3E7A5B;
+  --ink-semantic-warn: #A67C37;
+  --ink-semantic-err: #B84A39;
+}
+
+@layer base {
+  html,
+  body,
+  #app {
+    min-height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--ink-bg);
+    color: var(--ink-text);
+    font-family:
+      -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: var(--ink-chip);
+    color: var(--ink-text);
+  }
+}
+
+.font-serif-book {
+  font-family: "LXGW WenKai", "Songti SC", "Noto Serif SC", serif;
+}
+
+.font-mono-num {
+  font-family: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+@layer components {
+  .ink-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    padding: 0.45rem 0.9rem;
+    border: 1px solid var(--ink-line);
+    border-radius: 6px;
+    background: var(--ink-surface);
+    color: var(--ink-text);
+    font: inherit;
+    font-size: 0.875rem;
+    line-height: 1.4;
+    cursor: pointer;
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease,
+      color 120ms ease;
+  }
+
+  .ink-btn:hover {
+    background: var(--ink-chip);
+  }
+
+  .ink-btn:focus-visible {
+    outline: 1px solid var(--ink-text-secondary);
+    outline-offset: 2px;
+  }
+
+  .ink-btn:disabled {
+    color: var(--ink-text-tertiary);
+    cursor: not-allowed;
+  }
+
+  .ink-btn-solid {
+    border: 1px solid var(--ink-line);
+    background: var(--ink-text);
+    color: var(--ink-on-solid);
+  }
+
+  .ink-btn-solid:hover {
+    background: var(--ink-text);
+    color: var(--ink-on-solid);
+    opacity: 0.86;
+  }
+
+  .ink-card {
+    border: 1px solid var(--ink-line);
+    border-radius: 10px;
+    background: var(--ink-surface);
+  }
+
+  .ink-input {
+    width: 100%;
+    padding: 0.45rem 0.7rem;
+    border: 1px solid var(--ink-line);
+    border-radius: 6px;
+    background: var(--ink-surface);
+    color: var(--ink-text);
+    font: inherit;
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+
+  .ink-input::placeholder {
+    color: var(--ink-text-tertiary);
+  }
+
+  .ink-input:focus {
+    border-color: var(--ink-text-secondary);
+    outline: none;
+  }
+
+  .ink-input:disabled {
+    background: var(--ink-surface-subtle);
+    color: var(--ink-text-tertiary);
+  }
+}
