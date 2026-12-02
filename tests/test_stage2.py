@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 from app.config import StudioConfig
 from app.main import create_app
 from app.pipeline.audio_post import SAMPLE_RATE
+from app.pipeline.director import compute_segment_seed
 from app.pipeline.quality_gate import evaluate_speech_speed
 from app.pipeline.splitter import (
     DirectedSpan,
@@ -110,7 +111,7 @@ class FakeTtsProvider(TtsProvider):
 def fast_audio(monkeypatch):
     """Replace FFmpeg in the worker with deterministic in-memory containers."""
 
-    def fake_postprocess(pcm, sample_rate=SAMPLE_RATE, bitrate="40k", ffmpeg_bin=""):
+    def fake_postprocess(pcm, sample_rate=SAMPLE_RATE, bitrate="40k", ffmpeg_bin="", compression_level=5, **_kwargs):
         return b"OggS" + pcm
 
     def fake_decode(data, sample_rate=SAMPLE_RATE, ffmpeg_bin=""):
@@ -350,15 +351,18 @@ def test_worker_full_synthesis_writes_manifest_and_segments(tmp_path, fast_audio
 
 def test_worker_retries_quality_failure(tmp_path, fast_audio):
     text = "这是一段用于质量重试测试的旁白文本。"
-    provider = FakeTtsProvider(durations={42: 1600}, default_ms=4000)
+    provider = FakeTtsProvider(default_ms=4000)
     store, _provider, worker = _make_worker(tmp_path, provider)
     book_hash, digest = _seed_chapter(store, [text])
+    # Chapter 0 has no announced title segment, so the only span is index 0.
+    expected_seed = compute_segment_seed(book_hash, 0, 0)
+    provider.durations[expected_seed] = 1600
 
     asyncio.run(worker.process_chapter(book_hash, digest))
 
     seeds = [call["seed"] for call in provider.calls if call["text"] == text]
-    assert seeds[0] == 42
-    assert 43 in seeds
+    assert seeds[0] == expected_seed
+    assert expected_seed + 1 in seeds
 
     manifest = store.load_manifest(book_hash, digest)
     assert manifest is not None

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bake the 18 standard Mandarin voices into a running Breeze Studio.
+"""Bake the 24 standard Mandarin voices into a running Breeze Studio.
 
 The script is standalone (it does not import ``app``) so it can be used from any
 Python environment that has ``httpx`` installed:
@@ -36,6 +36,8 @@ class VoicePreset:
     description: str
     seed: int
     sample_text: str
+    tags: tuple[str, ...] = ()
+    is_narrator: bool = False
 
 
 DEFAULT_VOICES: tuple[VoicePreset, ...] = (
@@ -46,7 +48,9 @@ DEFAULT_VOICES: tuple[VoicePreset, ...] = (
         age="adult",
         description="成年男声，低沉沉稳，温润厚实，说书人旁白质感，咬字清晰，节奏舒缓，标准普通话。",
         seed=101,
-        sample_text="清晨的阳光落在安静的街道上人们开始了新一天平静的生活",
+        sample_text="清晨的阳光落在安静的街道上，人们开始了新一天平静的生活。",
+        tags=("旁白", "说书", "沉稳", "低沉", "厚实"),
+        is_narrator=True,
     ),
     VoicePreset(
         voice_id="narr_female_warm",
@@ -55,7 +59,9 @@ DEFAULT_VOICES: tuple[VoicePreset, ...] = (
         age="adult",
         description="成年女声，温柔知性，清澈自然，有声书旁白质感，语调平和流畅，标准普通话。",
         seed=102,
-        sample_text="夜色慢慢降临窗外的风轻轻吹过树梢带来一阵清凉让人感到安宁",
+        sample_text="夜色慢慢降临，窗外的风轻轻吹过树梢，带来一阵清凉，让人感到安宁。",
+        tags=("旁白", "温柔", "知性", "自然", "清澈"),
+        is_narrator=True,
     ),
     VoicePreset(
         voice_id="char_m_youth_bright",
@@ -64,7 +70,8 @@ DEFAULT_VOICES: tuple[VoicePreset, ...] = (
         age="youth",
         description="少年男声，约十八岁，声音清亮干净，活泼元气，略带朝气与少年感，标准普通话。",
         seed=201,
-        sample_text="操场上传来阵阵笑声年轻的身影在阳光下奔跑追逐一直向前",
+        sample_text="操场上传来阵阵笑声，年轻的身影在阳光下奔跑追逐，一路向前！",
+        tags=("少年", "阳光", "活泼", "元气", "清亮"),
     ),
     VoicePreset(
         voice_id="char_m_youth_steady",
@@ -73,16 +80,18 @@ DEFAULT_VOICES: tuple[VoicePreset, ...] = (
         age="youth",
         description="青年男声，二十五岁左右，沉稳克制，磁性清朗，成熟理性，适合男主角，标准普通话。",
         seed=202,
-        sample_text="他站在窗前看着远处的灯火思索着明天要走的路方向和选择",
+        sample_text="他站在窗前，看着远处的灯火，思索着明天要走的路和心里的选择。",
+        tags=("青年", "男主", "沉稳", "克制", "磁性"),
     ),
     VoicePreset(
         voice_id="char_m_adult_gentle",
         name="公子·温润儒雅",
         gender="M",
         age="adult",
-        description="青年男声，儒雅书生气质，语气温柔亲切，清润柔和，不急不躁，标准普通话。",
+        description="成年男声，儒雅书生气质，语气温柔亲切，清润柔和，不急不躁，标准普通话。",
         seed=203,
-        sample_text="书房里飘着淡淡的墨香他翻开旧书轻声读起当年的诗句和往事",
+        sample_text="书房里飘着淡淡的墨香，他翻开旧书，轻声读起当年的诗句与往事。",
+        tags=("儒雅", "书生", "公子", "温润", "清润"),
     ),
     VoicePreset(
         voice_id="char_m_adult_cold",
@@ -91,16 +100,18 @@ DEFAULT_VOICES: tuple[VoicePreset, ...] = (
         age="adult",
         description="成年男声，声线冷峻疏离，低沉有压迫感，冷静强势，咬字干脆，标准普通话。",
         seed=204,
-        sample_text="门外的脚步声渐渐停住他抬眼看向来人神色没有一点变化",
+        sample_text="门外的脚步声渐渐停住，他抬眼看向来人，神色没有一丝变化。",
+        tags=("冷峻", "低沉", "强势", "疏离", "冷静"),
     ),
     VoicePreset(
         voice_id="char_m_adult_uncle",
         name="大叔·成熟厚实",
         gender="M",
         age="adult",
-        description="中年男声，四十岁左右，低沉厚实，沉稳可靠，略带沧桑感，标准普通话。",
+        description="中年男声，四十岁左右，低沉厚实，沉稳可靠，略带风霜感，标准普通话。",
         seed=205,
-        sample_text="炉火映着老屋的木墙他端起热茶慢慢讲起从前的故事和岁月",
+        sample_text="炉火映着老屋的木墙，他端起热茶，慢慢讲起从前的故事和岁月。",
+        tags=("大叔", "成熟", "厚实", "沉稳", "可靠"),
     ),
     VoicePreset(
         voice_id="char_m_adult_rough",
@@ -109,7 +120,8 @@ DEFAULT_VOICES: tuple[VoicePreset, ...] = (
         age="adult",
         description="成年男声，嗓音粗犷浑厚，中气十足，豪爽直率，略带沙哑，标准普通话。",
         seed=206,
-        sample_text="山道上的风卷起尘土他扛着行囊大步走在队伍的最前面不曾停",
+        sample_text="山道上的风卷起尘土，他扛着行囊，大步走在队伍的最前面，不曾停歇！",
+        tags=("粗犷", "豪迈", "浑厚", "豪爽", "沙哑"),
     ),
     VoicePreset(
         voice_id="char_m_adult_sly",
@@ -118,7 +130,8 @@ DEFAULT_VOICES: tuple[VoicePreset, ...] = (
         age="adult",
         description="成年男声，声线偏细微冷，语调轻缓克制，略带城府与捉摸不透之感，标准普通话。",
         seed=207,
-        sample_text="他垂下眼睫掩去眼底的算计随后缓缓开口说出一句寻常话",
+        sample_text="他垂下眼睫，掩去眼底的算计，随后缓缓开口，说出一句寻常的话。",
+        tags=("阴柔", "诡谲", "谋士", "城府", "算计"),
     ),
     VoicePreset(
         voice_id="char_m_elder_sage",
@@ -127,7 +140,8 @@ DEFAULT_VOICES: tuple[VoicePreset, ...] = (
         age="elder",
         description="老年男声，六十五岁以上，苍老沙哑，语速沉稳缓慢，厚重有威严，标准普通话。",
         seed=208,
-        sample_text="老人拄着木杖坐在石阶上讲述那些早已远去的山川旧事与故人",
+        sample_text="老人拄着木杖坐在石阶上，讲述那些早已远去的山川旧事与故人。",
+        tags=("长老", "苍老", "沧桑", "沙哑", "沉稳"),
     ),
     VoicePreset(
         voice_id="char_f_youth_lively",
@@ -136,7 +150,8 @@ DEFAULT_VOICES: tuple[VoicePreset, ...] = (
         age="youth",
         description="少女女声，约十七岁，清脆甜美，活泼机灵，俏皮元气，标准普通话。",
         seed=301,
-        sample_text="她抱着书本跑过走廊笑着和同学说起刚听到的新鲜事情和笑话",
+        sample_text="她抱着书本跑过走廊，笑着和同学说起刚听到的新鲜事和笑话。",
+        tags=("少女", "活泼", "元气", "机灵", "俏皮"),
     ),
     VoicePreset(
         voice_id="char_f_youth_sweet",
@@ -145,7 +160,8 @@ DEFAULT_VOICES: tuple[VoicePreset, ...] = (
         age="youth",
         description="少女女声，声音柔和甜润，轻快灵动，天真亲切，标准普通话。",
         seed=302,
-        sample_text="邻家的女孩端着一盘点心轻轻敲门声音软软地问候着大家",
+        sample_text="邻家的女孩端着一盘点心，轻轻敲门，声音软软地问候着大家。",
+        tags=("少女", "甜美", "邻家", "软糯", "亲切"),
     ),
     VoicePreset(
         voice_id="char_f_adult_cold",
@@ -154,7 +170,8 @@ DEFAULT_VOICES: tuple[VoicePreset, ...] = (
         age="adult",
         description="成年女声，清冷御姐声线，声色偏低清冽，冷静疏离，干脆强势，标准普通话。",
         seed=303,
-        sample_text="她站在楼梯高处俯视众人语气平静地宣布了今晚最后的决定",
+        sample_text="她站在楼梯高处俯视众人，语气平静地宣布了今晚最后的决定。",
+        tags=("御姐", "清冷", "高傲", "疏离", "强势"),
     ),
     VoicePreset(
         voice_id="char_f_adult_gentle",
@@ -163,7 +180,8 @@ DEFAULT_VOICES: tuple[VoicePreset, ...] = (
         age="adult",
         description="成年女声，温柔柔和，亲切暖心，语调舒缓优雅，富有关怀感，标准普通话。",
         seed=304,
-        sample_text="她坐在灯下缝补衣裳偶尔抬头望向门口等着家人归来吃饭",
+        sample_text="她坐在灯下缝补衣裳，偶尔抬头望向门口，等着家人归来吃饭。",
+        tags=("温柔", "知性", "柔和", "优雅", "亲切"),
     ),
     VoicePreset(
         voice_id="char_f_adult_capable",
@@ -172,7 +190,8 @@ DEFAULT_VOICES: tuple[VoicePreset, ...] = (
         age="adult",
         description="成年女声，三十岁左右，干练利落，吐字清晰有力，成熟自信，标准普通话。",
         seed=305,
-        sample_text="会议开始前她快速整理好材料条理清楚地汇报了本周进展",
+        sample_text="会议开始前，她快速整理好材料，条理清楚地汇报了本周的进展。",
+        tags=("干练", "利落", "女强", "成熟", "强势"),
     ),
     VoicePreset(
         voice_id="char_f_adult_charm",
@@ -181,7 +200,8 @@ DEFAULT_VOICES: tuple[VoicePreset, ...] = (
         age="adult",
         description="成年女声，声线慵懒带笑，音色柔媚富有变化，略带戏谑与神秘感，标准普通话。",
         seed=306,
-        sample_text="她倚在窗边轻轻晃着手中的酒杯语调慵懒地说着几句玩笑话",
+        sample_text="她倚在窗边，轻轻晃着手中的酒杯，语调慵懒地说着几句玩笑话。",
+        tags=("妩媚", "慵懒", "妖女", "戏谑", "风情"),
     ),
     VoicePreset(
         voice_id="char_f_elder_kind",
@@ -190,7 +210,68 @@ DEFAULT_VOICES: tuple[VoicePreset, ...] = (
         age="elder",
         description="老年女声，六十五岁以上，声线微哑苍老，语速偏慢，慈祥温和，标准普通话。",
         seed=307,
-        sample_text="奶奶坐在院中晒着太阳慢声细语地叮嘱晚归的儿孙添衣保暖",
+        sample_text="奶奶坐在院中晒着太阳，慢声细语地叮嘱晚归的儿孙添衣保暖。",
+        tags=("婆婆", "慈祥", "苍老", "温和", "长辈"),
+    ),
+    VoicePreset(
+        voice_id="char_m_elder_stern",
+        name="宗主·威严老者",
+        gender="M",
+        age="elder",
+        description="老年男声，七十岁上下，声如洪钟，威严强势，语气不容置疑，标准普通话。",
+        seed=209,
+        sample_text="老夫执掌宗门数十载，一言既出，无人敢驳，你可知其中分量！",
+        tags=("威严", "洪亮", "强势", "长辈", "宗主"),
+    ),
+    VoicePreset(
+        voice_id="char_m_elder_sly",
+        name="怪老头·沙哑狡黠",
+        gender="M",
+        age="elder",
+        description="老年男声，七十多岁，嗓音沙哑沧桑，语调古怪狡黠，透着几分邪气，标准普通话。",
+        seed=210,
+        sample_text="嘿嘿，小娃娃，你可知道这山里头的规矩？老夫说了才算数哟。",
+        tags=("沙哑", "狡黠", "怪诞", "沧桑", "反派"),
+    ),
+    VoicePreset(
+        voice_id="char_m_youth_arrogant",
+        name="纨绔·桀骜轻狂",
+        gender="M",
+        age="youth",
+        description="青年男声，二十岁左右，桀骜轻狂，语气傲慢挑衅，带着少爷脾性，标准普通话。",
+        seed=211,
+        sample_text="就凭你们也敢拦我的路？本少爷今日偏要走这一趟，看谁敢多嘴！",
+        tags=("桀骜", "轻狂", "傲慢", "挑衅", "少爷"),
+    ),
+    VoicePreset(
+        voice_id="char_f_youth_cold",
+        name="剑姬·冷冽少女",
+        gender="F",
+        age="youth",
+        description="少女女声，约十七岁，清冷倔强，语气干脆冷冽，不近人情，标准普通话。",
+        seed=308,
+        sample_text="剑已出鞘，废话少说，你若再敢上前一步，我可不会手下留情。",
+        tags=("清冷", "倔强", "少女", "干脆", "冷冽"),
+    ),
+    VoicePreset(
+        voice_id="char_f_adult_warm_sister",
+        name="师姐·飒爽明快",
+        gender="F",
+        age="adult",
+        description="成年女声，三十岁左右，飒爽爽朗，语气明快亲切，大方自然，标准普通话。",
+        seed=309,
+        sample_text="小师弟别怕，有师姐在呢，这一路风霜雨雪，我陪你一起闯过去！",
+        tags=("飒爽", "爽朗", "亲切", "大方", "英气"),
+    ),
+    VoicePreset(
+        voice_id="char_f_elder_stern",
+        name="太后·威严老妇",
+        gender="F",
+        age="elder",
+        description="老年女声，七十岁上下，威严凌厉，语气沉稳有力，不怒自威，标准普通话。",
+        seed=310,
+        sample_text="哀家说的话，就是这宫里的规矩，谁若不服，尽管站出来试试！",
+        tags=("威严", "凌厉", "沉稳", "长辈", "强势"),
     ),
     VoicePreset(
         voice_id="char_u_system_ai",
@@ -199,7 +280,8 @@ DEFAULT_VOICES: tuple[VoicePreset, ...] = (
         age="adult",
         description="中性理性声线，冷静平稳的系统助手电子提示音风格，语调无情绪起伏，咬字极清晰，标准普通话。",
         seed=401,
-        sample_text="系统已完成数据校验当前任务正在运行请稍后查看结果信息",
+        sample_text="系统已完成数据校验，当前任务正在运行，请稍后查看结果信息。",
+        tags=("系统", "机械", "冷静", "中性", "电子"),
     ),
 )
 
@@ -219,7 +301,7 @@ def _format_error(exc: Exception) -> str:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Bake the 18 standard Mandarin voices into Breeze Studio."
+        description="Bake the 24 standard Mandarin voices into Breeze Studio."
     )
     parser.add_argument(
         "--studio-url",
@@ -422,6 +504,8 @@ def run_bake(args: argparse.Namespace, presets: Sequence[VoicePreset]) -> int:
                 "cfg_scale": args.cfg_scale,
                 "seed": preset.seed,
                 "save": True,
+                "tags": list(preset.tags),
+                "is_narrator": preset.is_narrator,
             }
             try:
                 response = client.post(BAKE_ENDPOINT, json=payload)

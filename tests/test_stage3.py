@@ -156,7 +156,8 @@ def fast_audio(monkeypatch):
     """Replace FFmpeg with deterministic in-memory containers."""
 
     def fake_postprocess(
-        pcm, sample_rate=SAMPLE_RATE, bitrate="40k", ffmpeg_bin=""
+        pcm, sample_rate=SAMPLE_RATE, bitrate="40k", ffmpeg_bin="",
+        compression_level=5, **_kwargs
     ):
         return b"OggS" + pcm
 
@@ -687,7 +688,7 @@ def test_evaluate_asr_quality_skips_short_and_degrades_safely(monkeypatch):
     assert calls == []
 
     # Missing optional dependency: safe no-op instead of raising.
-    def missing_model(_name: str):
+    def missing_model(_name: str, *_args, **_kwargs):
         raise ImportError("faster_whisper is unavailable")
 
     monkeypatch.setattr(

@@ -116,7 +116,8 @@ def in_memory_audio(monkeypatch):
     """Deterministic stand-ins for the FFmpeg pipeline (no subprocesses)."""
 
     def fake_postprocess(
-        pcm, sample_rate=SAMPLE_RATE, bitrate="40k", ffmpeg_bin=""
+        pcm, sample_rate=SAMPLE_RATE, bitrate="40k", ffmpeg_bin="",
+        compression_level=5, **_kwargs
     ):
         return b"OggS" + pcm
 

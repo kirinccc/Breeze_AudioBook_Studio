@@ -26,6 +26,7 @@ from fastapi.testclient import TestClient
 from app.config import StudioConfig
 from app.main import create_app
 from app.pipeline import director as director_module
+from app.pipeline import quality_gate as quality_gate_module
 from app.pipeline.audio_post import SAMPLE_RATE
 from app.pipeline.director import (
     ChapterDirector,
@@ -33,11 +34,13 @@ from app.pipeline.director import (
     _coerce_voice,
     _gender_compatible,
     _parse_attributions_json,
+    compute_segment_seed,
 )
+from app.pipeline.quality_gate import should_run_asr_check
 from app.pipeline.splitter import compute_content_digest, extract_intact_spans
 from app.pipeline.worker import StudioWorker
 from app.providers.base import TtsProvider
-from app.providers.breeze_cpp import RealtimePriorityGate
+from app.providers.breeze_cpp import RealtimePriorityGate, select_cfg_scale
 from app.schemas import CastEntry
 from app.store.cast_store import CastStore
 from app.store.pack_store import PackStore
@@ -277,7 +280,7 @@ class _FakeProvider(TtsProvider):
 def fast_audio(monkeypatch):
     """Replace FFmpeg with deterministic in-memory containers."""
 
-    def fake_postprocess(pcm, sample_rate=SAMPLE_RATE, bitrate="40k", ffmpeg_bin=""):
+    def fake_postprocess(pcm, sample_rate=SAMPLE_RATE, bitrate="40k", ffmpeg_bin="", compression_level=5, **_kwargs):
         return b"OggS" + pcm
 
     def fake_decode(data, sample_rate=SAMPLE_RATE, ffmpeg_bin=""):
@@ -663,9 +666,9 @@ def test_casting_roster_excludes_narrator_and_balances_genders():
     lines = [line for line in roster.splitlines() if line.strip()]
 
     assert "narrator_voice" not in {line.split("|")[0].strip("- ").strip() for line in lines}
-    assert sum(1 for line in lines if "| 男 |" in line) == 10
-    assert sum(1 for line in lines if "| 女 |" in line) == 10
-    assert len(lines) == 20
+    assert sum(1 for line in lines if "| 男 |" in line) == 14
+    assert sum(1 for line in lines if "| 女 |" in line) == 14
+    assert len(lines) == 28
 
     used_line = next(line for line in lines if line.startswith("- cast_m_01 "))
     assert used_line.endswith("[已用: 林凡]")
@@ -1031,17 +1034,39 @@ class _ScriptClient:
         return _ScriptResponse({"voices": self.voices})
 
     def post(self, _path: str, json=None) -> _ScriptResponse:  # noqa: A002
-        self.posts.append(dict(json or {}))
-        return _ScriptResponse({"voice_id": "unexpected", "saved": True})
+        payload = dict(json or {})
+        self.posts.append(payload)
+        voice_id = str(payload.get("voice_id") or "unexpected")
+        # Mirror the upstream registration so ``run_bake`` can verify it.
+        self.voices.append(
+            {
+                "voice_id": voice_id,
+                "name": payload.get("name", ""),
+                "gender": payload.get("gender", ""),
+                "age": payload.get("age", ""),
+            }
+        )
+        return _ScriptResponse({"voice_id": voice_id, "saved": True})
 
 
 def test_bake_default_voices_script_presets_and_dedup(monkeypatch, capsys):
     module = _load_bake_script()
     presets = module.DEFAULT_VOICES
 
-    assert len(presets) == 18
-    assert len({preset.voice_id for preset in presets}) == 18
-    assert len({preset.name for preset in presets}) == 18
+    assert len(presets) == 24
+    assert len({preset.voice_id for preset in presets}) == 24
+    assert len({preset.name for preset in presets}) == 24
+    assert len({preset.seed for preset in presets}) == 24
+
+    new_voice_ids = {
+        "char_m_elder_stern",
+        "char_m_elder_sly",
+        "char_m_youth_arrogant",
+        "char_f_youth_cold",
+        "char_f_adult_warm_sister",
+        "char_f_elder_stern",
+    }
+    assert new_voice_ids <= {preset.voice_id for preset in presets}
 
     last_preset = presets[-1]
     assert last_preset.voice_id == "char_u_system_ai"
@@ -1049,6 +1074,30 @@ def test_bake_default_voices_script_presets_and_dedup(monkeypatch, capsys):
         last_preset.name, last_preset.description
     )
     assert gender == "U"
+
+    # Only narrators are flagged and every preset carries structured tags.
+    for preset in presets:
+        assert preset.tags, f"missing tags: {preset.voice_id}"
+        assert preset.is_narrator is preset.voice_id.startswith("narr_")
+
+    # Every sample line needs natural Chinese punctuation and a tight length.
+    for preset in presets:
+        text = preset.sample_text
+        assert 28 <= len(text) <= 42, f"{preset.voice_id}: {len(text)} chars"
+        assert "，" in text, f"{preset.voice_id}: missing comma"
+        assert text.endswith(("。", "！", "？")), f"{preset.voice_id}: bad ending"
+
+    # Fixed metadata and the six new voices must classify as declared.
+    for preset in presets:
+        if (
+            preset.voice_id != "char_m_adult_gentle"
+            and preset.voice_id not in new_voice_ids
+        ):
+            continue
+        classified_gender, classified_age, _narrator = _classify_voice_text(
+            preset.name, preset.description
+        )
+        assert (classified_gender, classified_age) == (preset.gender, preset.age)
 
     # Same display name with a different upstream voice id is still a duplicate.
     existing = [{"voice_id": "upstream_other_id", "name": last_preset.name}]
@@ -1083,7 +1132,33 @@ def test_bake_default_voices_script_presets_and_dedup(monkeypatch, capsys):
     assert fake_client.posts == []
     output = capsys.readouterr().out
     assert "跳过已存在" in output
-    assert "成功 0 个，跳过 18 个" in output
+    assert "成功 0 个，跳过 24 个" in output
+
+    # A small --force run still sends structured tags / is_narrator upstream.
+    force_client = _ScriptClient([])
+    monkeypatch.setattr(
+        module, "_new_client", lambda _args, _timeout: force_client
+    )
+    force_args = argparse.Namespace(
+        studio_url=module.DEFAULT_STUDIO_URL,
+        token="",
+        cfg_scale=module.DEFAULT_CFG_SCALE,
+        only="char_m_elder_stern",
+        force=True,
+        dry_run=False,
+    )
+    selected = module.select_voices(presets, force_args.only)
+    assert [preset.voice_id for preset in selected] == ["char_m_elder_stern"]
+
+    result = module.run_bake(force_args, selected)
+
+    assert result == 0
+    assert len(force_client.posts) == 1
+    payload = force_client.posts[0]
+    assert payload["voice_id"] == "char_m_elder_stern"
+    assert isinstance(payload["tags"], list)
+    assert payload["tags"] == ["威严", "洪亮", "强势", "长辈", "宗主"]
+    assert payload["is_narrator"] is False
 
 
 # ---------------------------------------------------------------------------
@@ -1281,3 +1356,1999 @@ def test_reset_unlocked_cast_api_clears_unlocked_voices_and_placeholders(tmp_pat
     assert "人物对白" not in persisted
     assert persisted["未锁定角色"].voice_id == ""
     assert persisted["锁定角色"].voice_id == "voice_locked"
+
+
+# ---------------------------------------------------------------------------
+# Batch 1 helpers: Stage A / Stage B request routers
+# ---------------------------------------------------------------------------
+def _llm_system_text(payload: dict[str, Any]) -> str:
+    messages = payload.get("messages") or []
+    if not messages:
+        return ""
+    return str(messages[0].get("content") or "")
+
+
+def _is_stage_a_request(payload: dict[str, Any]) -> bool:
+    return '"characters"' in _llm_system_text(payload)
+
+
+class _StatusLlmResponse:
+    def __init__(self, status_code: int, text: str = "") -> None:
+        self.status_code = status_code
+        self.text = text
+
+    def json(self) -> dict[str, Any]:
+        return {"error": {"message": self.text}}
+
+
+class _AliasMergeLlmClient:
+    """Stage A canonicalises 李青君/青君; every window answers with the alias."""
+
+    def __init__(self) -> None:
+        self.requests: list[dict[str, Any]] = []
+
+    async def post(self, url, json=None, headers=None):  # noqa: A002 - httpx shape
+        payload = dict(json or {})
+        self.requests.append(payload)
+        if _is_stage_a_request(payload):
+            characters = {
+                "characters": [
+                    {
+                        "name": "李青君",
+                        "aliases": ["青君"],
+                        "gender": "M",
+                        "gender_confidence": 0.93,
+                        "gender_evidence": "他/少年",
+                        "age": "youth",
+                        "persona": "清冷少年",
+                        "persona_tags": ["清冷"],
+                        "is_minor": False,
+                        "voice_id": "",
+                    }
+                ]
+            }
+            return _StubLlmResponse(
+                json_module.dumps(characters, ensure_ascii=False)
+            )
+        quotes = [
+            int(value)
+            for value in re.findall(r"^\[Q(\d+)\]", _llm_user_text(payload), re.M)
+        ]
+        items = [
+            {
+                "q": quote,
+                "is_dialogue": True,
+                "speaker": "青君",
+                "gender": "M",
+                "age": "youth",
+                "emotion": "",
+            }
+            for quote in quotes
+        ]
+        return _StubLlmResponse(json_module.dumps({"items": items}, ensure_ascii=False))
+
+
+class _StageAFailingLlmClient:
+    """Stage A always times out; Stage B still attributes two male roles."""
+
+    def __init__(self) -> None:
+        self.stage_a_calls = 0
+        self.stage_b_calls = 0
+
+    async def post(self, url, json=None, headers=None):  # noqa: A002 - httpx shape
+        payload = dict(json or {})
+        if _is_stage_a_request(payload):
+            self.stage_a_calls += 1
+            raise httpx.TimeoutException("stage a timed out")
+        self.stage_b_calls += 1
+        quotes = [
+            int(value)
+            for value in re.findall(r"^\[Q(\d+)\]", _llm_user_text(payload), re.M)
+        ]
+        items = []
+        for order, quote in enumerate(quotes):
+            items.append(
+                {
+                    "q": quote,
+                    "is_dialogue": True,
+                    "speaker": f"角色{order}",
+                    "gender": "M",
+                    "age": "youth",
+                    "emotion": "",
+                }
+            )
+        return _StubLlmResponse(json_module.dumps({"items": items}, ensure_ascii=False))
+
+
+class _EmphasisLlmClient:
+    """One emphasis quote plus one explicit narration quote in a window."""
+
+    def __init__(self) -> None:
+        self.requests: list[dict[str, Any]] = []
+
+    async def post(self, url, json=None, headers=None):  # noqa: A002 - httpx shape
+        payload = dict(json or {})
+        self.requests.append(payload)
+        if _is_stage_a_request(payload):
+            characters = {
+                "characters": [
+                    {
+                        "name": "张三",
+                        "aliases": [],
+                        "gender": "M",
+                        "age": "adult",
+                        "persona": "沉稳",
+                        "is_minor": False,
+                    }
+                ]
+            }
+            return _StubLlmResponse(
+                json_module.dumps(characters, ensure_ascii=False)
+            )
+        quotes = [
+            int(value)
+            for value in re.findall(r"^\[Q(\d+)\]", _llm_user_text(payload), re.M)
+        ]
+        items = []
+        for order, quote in enumerate(quotes):
+            if order == 0:
+                items.append(
+                    {
+                        "q": quote,
+                        "is_dialogue": False,
+                        "speaker": "强调",
+                        "emotion": "",
+                    }
+                )
+            elif order == 1:
+                items.append(
+                    {
+                        "q": quote,
+                        "isDialogue": True,
+                        "speaker": "叙述",
+                        "emotion": "",
+                    }
+                )
+            else:
+                items.append(
+                    {
+                        "q": quote,
+                        "is_dialogue": True,
+                        "speaker": "张三",
+                        "gender": "M",
+                        "age": "adult",
+                        "emotion": "",
+                    }
+                )
+        return _StubLlmResponse(json_module.dumps({"items": items}, ensure_ascii=False))
+
+
+class _TruncatedThenGapFillClient:
+    """Return a truncated Stage B payload, then complete it via gap-fill."""
+
+    def __init__(self) -> None:
+        self.stage_b_calls = 0
+        self.gap_fill_calls = 0
+
+    async def post(self, url, json=None, headers=None):  # noqa: A002 - httpx shape
+        payload = dict(json or {})
+        if _is_stage_a_request(payload):
+            characters = {
+                "characters": [
+                    {"name": "张三", "gender": "M", "age": "adult"},
+                    {"name": "李四", "gender": "F", "age": "adult"},
+                ]
+            }
+            return _StubLlmResponse(
+                json_module.dumps(characters, ensure_ascii=False)
+            )
+        text = _llm_user_text(payload)
+        quotes = [int(value) for value in re.findall(r"^\[Q(\d+)\]", text, re.M)]
+        if text.startswith("【补查任务"):
+            self.gap_fill_calls += 1
+            items = [
+                {
+                    "q": quote,
+                    "is_dialogue": True,
+                    "speaker": "李四",
+                    "gender": "F",
+                    "emotion": "",
+                }
+                for quote in quotes
+            ]
+            return _StubLlmResponse(
+                json_module.dumps({"items": items}, ensure_ascii=False)
+            )
+        self.stage_b_calls += 1
+        first = quotes[0]
+        second = quotes[1]
+        truncated = (
+            '{"items":[{"q":%d,"is_dialogue":true,"speaker":"张三",'
+            '"gender":"M","emotion":""},{"q":%d,"is_dialogue":true,'
+            '"speaker":"李四","gen' % (first, second)
+        )
+        return _StubLlmResponse(truncated)
+
+
+class _ResponseFormatFallbackClient:
+    """Reject response_format with HTTP 400 once, then answer normally."""
+
+    def __init__(self) -> None:
+        self.requests: list[dict[str, Any]] = []
+
+    async def post(self, url, json=None, headers=None):  # noqa: A002 - httpx shape
+        payload = dict(json or {})
+        self.requests.append(payload)
+        if "response_format" in payload:
+            return _StatusLlmResponse(400, "response_format is not supported")
+        if _is_stage_a_request(payload):
+            characters = {
+                "characters": [
+                    {"name": "张三", "gender": "M", "age": "adult"},
+                    {"name": "李四", "gender": "F", "age": "adult"},
+                ]
+            }
+            return _StubLlmResponse(
+                json_module.dumps(characters, ensure_ascii=False)
+            )
+        quotes = [
+            int(value)
+            for value in re.findall(r"^\[Q(\d+)\]", _llm_user_text(payload), re.M)
+        ]
+        items = [
+            {
+                "q": quote,
+                "is_dialogue": True,
+                "speaker": "张三" if order == 0 else "李四",
+                "gender": "M" if order == 0 else "F",
+                "emotion": "",
+            }
+            for order, quote in enumerate(quotes)
+        ]
+        return _StubLlmResponse(json_module.dumps({"items": items}, ensure_ascii=False))
+
+
+# ---------------------------------------------------------------------------
+# T3. Stage A merges aliases across windows and historical split cast entries
+# ---------------------------------------------------------------------------
+def test_stage_a_alias_merging_across_windows_and_existing_cast():
+    client = _AliasMergeLlmClient()
+    director = ChapterDirector(_llm_config(), http_client=client)
+    book_cast = [
+        CastEntry(
+            name="李青君",
+            gender="M",
+            voice_id="",
+            lineCount=3,
+            lastSeenChapterIndex=2,
+        ),
+        CastEntry(
+            name="青君",
+            gender="M",
+            voice_id="voice_male",
+            voiceName="青年·沉稳男主",
+            lockedByUser=True,
+            lineCount=5,
+            lastSeenChapterIndex=4,
+        ),
+    ]
+    paragraphs = [
+        "李青君说道：“第一句。”",
+        "夜色沉沉，" + "风声" * 1400,
+        "青君说道：“第二句。”",
+    ]
+
+    spans, cast = asyncio.run(
+        director.direct_chapter(
+            paragraphs=paragraphs,
+            available_voices=[dict(voice) for voice in CATALOG_VOICES],
+            book_cast=book_cast,
+            chapter_index=7,
+            narrator_voice_id="voice_narrator",
+        )
+    )
+
+    assert director.last_director_mode == "llm"
+    dialogue = [span for span in spans if span.is_dialogue]
+    assert len(dialogue) == 2
+    assert {span.speaker for span in dialogue} == {"李青君"}
+    assert all(span.voice_id == "voice_male" for span in dialogue)
+
+    entries = [entry for entry in cast if "青君" in entry.name]
+    assert len(entries) == 1
+    merged = entries[0]
+    assert merged.name == "李青君"
+    assert "青君" in merged.aliases
+    assert merged.lineCount == 10
+    assert merged.lockedByUser is True
+    assert merged.lastSeenChapterIndex == 7
+    assert merged.voice_id == "voice_male"
+
+    stage_b_systems = [
+        _llm_system_text(payload)
+        for payload in client.requests
+        if not _is_stage_a_request(payload)
+    ]
+    assert stage_b_systems
+    assert all("本章出场角色表" in text for text in stage_b_systems)
+    assert all("李青君" in text and "voice_male" in text for text in stage_b_systems)
+    # Multiple Stage B windows were exercised.
+    assert len(stage_b_systems) >= 2
+
+
+# ---------------------------------------------------------------------------
+# T4. Stage A failure degrades to Stage B and casting stays mutually exclusive
+# ---------------------------------------------------------------------------
+def test_stage_a_failure_falls_back_to_stage_b_with_mutex(caplog):
+    caplog.set_level(logging.WARNING)
+    client = _StageAFailingLlmClient()
+    director = ChapterDirector(_llm_config(), http_client=client)
+    voices = [
+        dict(VOICE_NARRATOR),
+        dict(VOICE_MALE),
+        {
+            "voice_id": "voice_male_2",
+            "name": "青年·清朗",
+            "description": "清朗的青年男声",
+            "voice_type": "personal",
+            "gender": "M",
+            "ageGroup": "adult",
+        },
+        {
+            "voice_id": "voice_male_3",
+            "name": "大叔·厚实",
+            "description": "厚实沉稳的成年男声",
+            "voice_type": "personal",
+            "gender": "M",
+            "ageGroup": "adult",
+        },
+    ]
+
+    spans, _cast = asyncio.run(
+        director.direct_chapter(
+            paragraphs=["甲说道：“一。”", "乙说道：“二。”"],
+            available_voices=voices,
+            chapter_index=0,
+            narrator_voice_id="voice_narrator",
+        )
+    )
+
+    assert client.stage_a_calls == 1
+    assert client.stage_b_calls >= 1
+    assert any(
+        "Stage A" in record.getMessage() for record in caplog.records
+    )
+    assert director.last_director_mode == "llm"
+
+    dialogue = [span for span in spans if span.is_dialogue]
+    assert {span.speaker for span in dialogue} == {"角色0", "角色1"}
+    voice_ids = [span.voice_id for span in dialogue]
+    assert all(voice_ids)
+    assert len(set(voice_ids)) == len(voice_ids)
+    assert "voice_narrator" not in voice_ids
+
+
+# ---------------------------------------------------------------------------
+# T5. Emphasis / narration quotes revert while keeping every UTF-16 offset
+# ---------------------------------------------------------------------------
+def test_non_dialogue_emphasis_quotes_revert_to_narrator_preserving_utf16():
+    paragraphs = [
+        "他提高声音：“这就是命！”",
+        "“谁能想到呢。”",
+        "张三说道：“走吧。”",
+    ]
+    intact = extract_intact_spans(paragraphs)
+    original = {
+        span.text: (
+            span.open_offset_utf16,
+            span.inner_start_utf16,
+            span.inner_end_utf16,
+            span.close_end_utf16,
+            span.text,
+        )
+        for span in intact
+    }
+
+    client = _EmphasisLlmClient()
+    director = ChapterDirector(_llm_config(), http_client=client)
+    spans, cast = asyncio.run(
+        director.direct_chapter(
+            paragraphs=paragraphs,
+            available_voices=[dict(voice) for voice in CATALOG_VOICES],
+            chapter_index=0,
+            narrator_voice_id="voice_narrator",
+        )
+    )
+
+    emphasis_texts = {"“这就是命！”", "“谁能想到呢。”"}
+    reverted = [
+        span
+        for span in spans
+        if span.text in emphasis_texts
+    ]
+    assert len(reverted) == 2
+    for span in reverted:
+        assert span.is_dialogue is False
+        assert span.speaker == "旁白"
+        assert span.gender == "U"
+        assert span.voice_id == "voice_narrator"
+        assert original[span.text] == (
+            span.open_offset_utf16,
+            span.inner_start_utf16,
+            span.inner_end_utf16,
+            span.close_end_utf16,
+            span.text,
+        )
+
+    dialogue = [span for span in spans if span.is_dialogue]
+    assert len(dialogue) == 1
+    assert dialogue[0].speaker == "张三"
+    assert dialogue[0].voice_id == "voice_male"
+    assert any(entry.name == "张三" for entry in cast)
+
+
+# ---------------------------------------------------------------------------
+# T6. A truncated Stage B window is recovered by one gap-fill request
+# ---------------------------------------------------------------------------
+def test_truncated_window_triggers_gap_fill_retry():
+    client = _TruncatedThenGapFillClient()
+    director = ChapterDirector(_llm_config(), http_client=client)
+    spans, _cast = asyncio.run(
+        director.direct_chapter(
+            paragraphs=["张三说道：“一。”", "李四说道：“二。”"],
+            available_voices=[dict(voice) for voice in CATALOG_VOICES],
+            chapter_index=0,
+            narrator_voice_id="voice_narrator",
+        )
+    )
+
+    assert client.stage_b_calls >= 1
+    assert client.gap_fill_calls == 1
+    assert director.last_director_mode == "llm"
+    dialogue = [span for span in spans if span.is_dialogue]
+    assert {span.speaker for span in dialogue} == {"张三", "李四"}
+    assert len({span.voice_id for span in dialogue}) == 2
+
+
+# ---------------------------------------------------------------------------
+# T7. JSON object response_format is requested and 400 falls back once
+# ---------------------------------------------------------------------------
+def test_json_object_response_format_and_400_fallback():
+    client = _ResponseFormatFallbackClient()
+    director = ChapterDirector(_llm_config(), http_client=client)
+    spans, _cast = asyncio.run(
+        director.direct_chapter(
+            paragraphs=["张三说道：“一。”", "李四说道：“二。”"],
+            available_voices=[dict(voice) for voice in CATALOG_VOICES],
+            chapter_index=0,
+            narrator_voice_id="voice_narrator",
+        )
+    )
+
+    assert director.last_director_mode == "llm"
+    dialogue = [span for span in spans if span.is_dialogue]
+    assert {span.speaker for span in dialogue} == {"张三", "李四"}
+
+    with_format = [
+        payload for payload in client.requests if "response_format" in payload
+    ]
+    without_format = [
+        payload for payload in client.requests if "response_format" not in payload
+    ]
+    assert len(with_format) >= 2
+    assert without_format
+    assert all(
+        payload["response_format"] == {"type": "json_object"}
+        for payload in with_format
+    )
+
+    stage_a = [payload for payload in without_format if _is_stage_a_request(payload)]
+    stage_b = [
+        payload for payload in without_format if not _is_stage_a_request(payload)
+    ]
+    assert stage_a and stage_b
+    assert all(payload["max_tokens"] == 2048 for payload in stage_a)
+    assert all(payload["max_tokens"] == 4096 for payload in stage_b)
+    assert all("JSON" in _llm_system_text(payload) for payload in without_format)
+
+
+# ---------------------------------------------------------------------------
+# T1. New characters in one chapter never share a voice
+# ---------------------------------------------------------------------------
+def test_same_chapter_new_characters_never_share_voice():
+    voices = [
+        dict(VOICE_NARRATOR),
+        {
+            "voice_id": "f_voice_1",
+            "name": "御姐·清冷",
+            "description": "清冷高傲的成年女声",
+            "voice_type": "personal",
+            "gender": "F",
+            "ageGroup": "adult",
+        },
+        {
+            "voice_id": "f_voice_2",
+            "name": "佳人·温柔",
+            "description": "温柔亲切的成年女声",
+            "voice_type": "personal",
+            "gender": "F",
+            "ageGroup": "adult",
+        },
+        {
+            "voice_id": "f_voice_3",
+            "name": "干练·成熟",
+            "description": "干练成熟的成年女声",
+            "voice_type": "personal",
+            "gender": "F",
+            "ageGroup": "adult",
+        },
+    ]
+    paragraphs = [
+        "她站在门口，苏婉说道：“你来了。”",
+        "她坐在灯下，林晚说道：“我等你很久了。”",
+        "她抬起头，顾晴说道：“小心些。”",
+    ]
+
+    spans, cast = asyncio.run(
+        ChapterDirector(StudioConfig()).direct_chapter(
+            paragraphs=paragraphs,
+            available_voices=voices,
+            chapter_index=0,
+            narrator_voice_id="voice_narrator",
+        )
+    )
+
+    dialogue = [span for span in spans if span.is_dialogue]
+    assert len(dialogue) == 3
+    voice_ids = [span.voice_id for span in dialogue]
+    assert all(voice_ids)
+    assert len(set(voice_ids)) == 3
+    assert "voice_narrator" not in voice_ids
+
+    entry_ids = [
+        entry.voice_id
+        for entry in cast
+        if entry.name in {"苏婉", "林晚", "顾晴"}
+    ]
+    assert len(entry_ids) == 3
+    assert len(set(entry_ids)) == 3
+
+
+# ---------------------------------------------------------------------------
+# T2. An LLM suggestion already used in this chapter is rejected
+# ---------------------------------------------------------------------------
+class _SameVoiceLlmClient:
+    """Stage A fails; Stage B suggests the same male voice for both roles."""
+
+    def __init__(self) -> None:
+        self.stage_b_calls = 0
+
+    async def post(self, url, json=None, headers=None):  # noqa: A002
+        payload = dict(json or {})
+        if _is_stage_a_request(payload):
+            raise httpx.TimeoutException("stage a timed out")
+        self.stage_b_calls += 1
+        quotes = [
+            int(value)
+            for value in re.findall(r"^\[Q(\d+)\]", _llm_user_text(payload), re.M)
+        ]
+        items = [
+            {
+                "q": quote,
+                "is_dialogue": True,
+                "speaker": f"角色{order}",
+                "gender": "M",
+                "age": "adult",
+                "persona": "",
+                "voice_id": "voice_male",
+            }
+            for order, quote in enumerate(quotes)
+        ]
+        return _StubLlmResponse(
+            json_module.dumps({"items": items}, ensure_ascii=False)
+        )
+
+
+def test_llm_suggestion_rejected_when_used_in_same_chapter():
+    client = _SameVoiceLlmClient()
+    director = ChapterDirector(_llm_config(), http_client=client)
+    voices = [
+        dict(VOICE_NARRATOR),
+        dict(VOICE_MALE),
+        {
+            "voice_id": "voice_male_2",
+            "name": "青年·清朗",
+            "description": "清朗的青年男声",
+            "voice_type": "personal",
+            "gender": "M",
+            "ageGroup": "adult",
+        },
+    ]
+
+    spans, _cast = asyncio.run(
+        director.direct_chapter(
+            paragraphs=["甲说道：“一。”", "乙说道：“二。”"],
+            available_voices=voices,
+            chapter_index=0,
+            narrator_voice_id="voice_narrator",
+        )
+    )
+
+    assert director.last_director_mode == "llm"
+    assert client.stage_b_calls >= 1
+    dialogue = [span for span in spans if span.is_dialogue]
+    voice_ids = [span.voice_id for span in dialogue]
+    assert len(voice_ids) == 2
+    assert len(set(voice_ids)) == 2
+    # The suggestion is honoured exactly once; the second role is recast.
+    assert voice_ids.count("voice_male") == 1
+
+
+# ---------------------------------------------------------------------------
+# T8. Non-system unknown-gender roles never get the system AI voice
+# ---------------------------------------------------------------------------
+def test_non_system_unknown_gender_never_gets_system_ai_voice():
+    system_voice = {
+        "voice_id": "char_u_system_ai",
+        "name": "系统·冷静机械",
+        "description": "冷静平稳的系统助手电子提示音风格",
+        "voice_type": "personal",
+        "gender": "U",
+        "ageGroup": "adult",
+    }
+    voices = [
+        dict(VOICE_NARRATOR),
+        system_voice,
+        {
+            "voice_id": "char_u_human_neutral",
+            "name": "中性·温和",
+            "description": "温和自然的中性人声",
+            "voice_type": "personal",
+            "gender": "U",
+            "ageGroup": "adult",
+        },
+        {
+            "voice_id": "char_m_human",
+            "name": "青年·清朗",
+            "description": "清朗的青年男声",
+            "voice_type": "personal",
+            "gender": "M",
+            "ageGroup": "adult",
+        },
+    ]
+
+    spans, _cast = asyncio.run(
+        ChapterDirector(StudioConfig()).direct_chapter(
+            paragraphs=["鬼脸说道：“嘿嘿。”", "红薯说道：“来了。”"],
+            available_voices=voices,
+            chapter_index=0,
+            narrator_voice_id="voice_narrator",
+        )
+    )
+
+    dialogue = [span for span in spans if span.is_dialogue]
+    assert dialogue
+    voice_ids = [span.voice_id for span in dialogue]
+    assert "char_u_system_ai" not in voice_ids
+    assert all(voice_ids)
+
+    coerced = _coerce_voice(system_voice)
+    assert coerced is not None
+    assert director_module._is_system_ai_voice(coerced) is True
+    assert director_module._is_system_ai_character("系统") is True
+    assert director_module._is_system_ai_character("鬼脸") is False
+    assert director_module._is_system_ai_character("红薯", "普通村民") is False
+
+    picked = ChapterDirector(StudioConfig())._pick_voice(
+        [_coerce_voice(voice, index) for index, voice in enumerate(voices)],
+        gender="U",
+        age_group="adult",
+        persona="",
+        used_counts={},
+        narrator_id="voice_narrator",
+    )
+    assert picked.voice_id != "char_u_system_ai"
+
+
+# ---------------------------------------------------------------------------
+# T9. Every narrator voice is excluded, including legacy voc_narrator_*
+# ---------------------------------------------------------------------------
+def test_all_narrator_voices_including_voc_narrator_excluded():
+    voices = [
+        dict(VOICE_NARRATOR),
+        {
+            "voice_id": "voc_narrator_male",
+            "name": "旧版旁白男声",
+            "description": "低沉叙述男声",
+            "voice_type": "personal",
+            "gender": "M",
+            "ageGroup": "adult",
+        },
+        {
+            "voice_id": "tagged_voice",
+            "name": "朗读男声",
+            "description": "温和朗读男声",
+            "voice_type": "personal",
+            "gender": "M",
+            "ageGroup": "adult",
+            "tags": ["旁白"],
+        },
+        {
+            "voice_id": "flagged_voice",
+            "name": "旧版说书人",
+            "description": "平稳男声",
+            "voice_type": "personal",
+            "gender": "M",
+            "ageGroup": "adult",
+            "is_narrator": True,
+        },
+        dict(VOICE_MALE),
+        dict(VOICE_FEMALE),
+    ]
+
+    coerced = [
+        voice for voice in (_coerce_voice(raw, index) for index, raw in enumerate(voices))
+        if voice is not None
+    ]
+    narrator_ids = {
+        voice.voice_id for voice in coerced if director_module._is_narrator_voice(voice)
+    }
+    assert narrator_ids == {
+        "voice_narrator",
+        "voc_narrator_male",
+        "tagged_voice",
+        "flagged_voice",
+    }
+
+    roster = ChapterDirector(StudioConfig())._build_casting_roster(
+        coerced, narrator_id="voice_narrator"
+    )
+    assert all(voice_id not in roster for voice_id in narrator_ids)
+    assert "voice_male" in roster
+
+    spans, _cast = asyncio.run(
+        ChapterDirector(StudioConfig()).direct_chapter(
+            paragraphs=["他说道：“一。”", "她说道：“二。”"],
+            available_voices=voices,
+            chapter_index=0,
+            narrator_voice_id="voice_narrator",
+        )
+    )
+    dialogue_voice_ids = {
+        span.voice_id for span in spans if span.is_dialogue
+    }
+    assert dialogue_voice_ids
+    assert not (dialogue_voice_ids & narrator_ids)
+
+
+# ---------------------------------------------------------------------------
+# T10. Legacy voc_* voices are only reused by already-bound characters
+# ---------------------------------------------------------------------------
+def test_legacy_voc_voices_not_assigned_to_new_characters():
+    voices = [
+        dict(VOICE_NARRATOR),
+        {
+            "voice_id": "char_m_modern",
+            "name": "青年·沉稳",
+            "description": "沉稳的青年男声",
+            "voice_type": "personal",
+            "gender": "M",
+            "ageGroup": "adult",
+        },
+        {
+            "voice_id": "char_m_modern_2",
+            "name": "大叔·厚实",
+            "description": "厚实的成年男声",
+            "voice_type": "personal",
+            "gender": "M",
+            "ageGroup": "adult",
+        },
+        {
+            "voice_id": "voc_legacy_male",
+            "name": "旧版·冷峻男声",
+            "description": "冷峻的旧版男声",
+            "voice_type": "personal",
+            "gender": "M",
+            "ageGroup": "adult",
+        },
+    ]
+
+    spans, cast = asyncio.run(
+        ChapterDirector(StudioConfig()).direct_chapter(
+            paragraphs=[
+                "他站在门口，林凡说道：“旧人。”",
+                "他抬起头，周寒说道：“新人。”",
+            ],
+            available_voices=voices,
+            book_cast=[
+                CastEntry(
+                    name="林凡",
+                    gender="M",
+                    voice_id="voc_legacy_male",
+                    voiceName="旧版·冷峻男声",
+                    lineCount=5,
+                )
+            ],
+            chapter_index=0,
+            narrator_voice_id="voice_narrator",
+        )
+    )
+
+    by_speaker = {
+        span.speaker: span.voice_id for span in spans if span.is_dialogue
+    }
+    assert by_speaker["林凡"] == "voc_legacy_male"
+    assert "voc_legacy_male" not in {
+        voice_id
+        for speaker, voice_id in by_speaker.items()
+        if speaker != "林凡"
+    }
+    new_entries = [
+        entry for entry in cast if entry.name not in {"林凡"}
+    ]
+    assert new_entries
+    assert all(
+        not entry.voice_id.startswith("voc_") for entry in new_entries
+    )
+
+    # With no modern char_* voices the legacy catalogue is still usable.
+    legacy_only = [
+        dict(VOICE_NARRATOR),
+        {
+            "voice_id": "voc_only_male",
+            "name": "旧版·沉稳男声",
+            "description": "沉稳的成年男声",
+            "voice_type": "personal",
+            "gender": "M",
+            "ageGroup": "adult",
+        },
+    ]
+    picked = ChapterDirector(StudioConfig())._pick_voice(
+        [
+            voice
+            for voice in (
+                _coerce_voice(raw, index) for index, raw in enumerate(legacy_only)
+            )
+            if voice is not None
+        ],
+        gender="M",
+        age_group="adult",
+        persona="",
+        used_counts={},
+        narrator_id="voice_narrator",
+    )
+    assert picked.voice_id == "voc_only_male"
+
+
+# ---------------------------------------------------------------------------
+# Elder fallback: several elders in one chapter must not collide
+# ---------------------------------------------------------------------------
+def test_elder_roles_fall_back_to_mature_adult_voices_without_collision():
+    voices = [
+        dict(VOICE_NARRATOR),
+        {
+            "voice_id": "char_m_elder_sage",
+            "name": "长老·苍老沧桑",
+            "description": "苍老沙哑的老年男声",
+            "voice_type": "personal",
+            "gender": "M",
+            "ageGroup": "elder",
+        },
+        {
+            "voice_id": "char_m_adult_uncle",
+            "name": "大叔·成熟厚实",
+            "description": "沉稳可靠的中年男声",
+            "voice_type": "personal",
+            "gender": "M",
+            "ageGroup": "adult",
+        },
+        {
+            "voice_id": "char_m_adult_gentle",
+            "name": "公子·温润儒雅",
+            "description": "温润柔和的青年男声",
+            "voice_type": "personal",
+            "gender": "M",
+            "ageGroup": "adult",
+        },
+    ]
+
+    spans, _cast = asyncio.run(
+        ChapterDirector(StudioConfig()).direct_chapter(
+            paragraphs=["老者甲说道：“一。”", "老者乙说道：“二。”"],
+            available_voices=voices,
+            book_cast=[
+                CastEntry(name="老者甲", gender="M", ageGroup="elder"),
+                CastEntry(name="老者乙", gender="M", ageGroup="elder"),
+            ],
+            chapter_index=0,
+            narrator_voice_id="voice_narrator",
+        )
+    )
+
+    dialogue = [span for span in spans if span.is_dialogue]
+    voice_ids = [span.voice_id for span in dialogue]
+    assert len(voice_ids) == 2
+    assert voice_ids[0] != voice_ids[1]
+    assert voice_ids[0] == "char_m_elder_sage"
+    assert voice_ids[1].startswith("char_m_adult_")
+
+
+# ---------------------------------------------------------------------------
+# T11. Discarded speaker never overwrites gender; ephemeral minor works
+# ---------------------------------------------------------------------------
+class _DiscardedAndEphemeralLlmClient:
+    """Emit one garbage speaker, one ephemeral minor title, and one real role."""
+
+    async def post(self, url, json=None, headers=None):  # noqa: A002 - httpx shape
+        payload = dict(json or {})
+        if _is_stage_a_request(payload):
+            characters = {
+                "characters": [
+                    {
+                        "name": "苏晴",
+                        "gender": "F",
+                        "age": "youth",
+                        "is_minor": False,
+                    },
+                    {
+                        "name": "黑袍老者",
+                        "gender": "M",
+                        "age": "elder",
+                        "is_minor": True,
+                    },
+                ]
+            }
+            return _StubLlmResponse(
+                json_module.dumps(characters, ensure_ascii=False)
+            )
+        quotes = [
+            int(value)
+            for value in re.findall(r"^\[Q(\d+)\]", _llm_user_text(payload), re.M)
+        ]
+        items = []
+        for order, quote in enumerate(quotes):
+            if order == 0:
+                # Discarded invalid speaker must NOT overwrite 苏晴's gender="F".
+                items.append(
+                    {
+                        "q": quote,
+                        "is_dialogue": True,
+                        "speaker": "未知",
+                        "gender": "M",
+                        "age": "elder",
+                        "voice_id": "char_m_elder_sage",
+                        "emotion": "",
+                    }
+                )
+            elif order == 1:
+                items.append(
+                    {
+                        "q": quote,
+                        "is_dialogue": True,
+                        "speaker": "黑袍老者",
+                        "gender": "M",
+                        "age": "elder",
+                        "emotion": "",
+                    }
+                )
+            else:
+                items.append(
+                    {
+                        "q": quote,
+                        "is_dialogue": True,
+                        "speaker": "苏晴",
+                        "gender": "F",
+                        "age": "youth",
+                        "emotion": "",
+                    }
+                )
+        return _StubLlmResponse(json_module.dumps({"items": items}, ensure_ascii=False))
+
+
+def test_invalid_speaker_does_not_overwrite_gender_and_ephemeral_minor_works():
+    voices = [
+        dict(VOICE_NARRATOR),
+        {
+            "voice_id": "char_f_youth_lively",
+            "name": "少女·灵动",
+            "description": "清脆灵动的少女声线",
+            "voice_type": "personal",
+            "gender": "F",
+            "ageGroup": "youth",
+        },
+        {
+            "voice_id": "char_m_elder_sage",
+            "name": "长老·苍老沧桑",
+            "description": "苍老沙哑的老年男声",
+            "voice_type": "personal",
+            "gender": "M",
+            "ageGroup": "elder",
+        },
+        {
+            "voice_id": "char_m_youth_steady",
+            "name": "青年·沉稳男声",
+            "description": "沉稳的青年男声",
+            "voice_type": "personal",
+            "gender": "M",
+            "ageGroup": "youth",
+        },
+    ]
+    director = ChapterDirector(
+        _llm_config(), http_client=_DiscardedAndEphemeralLlmClient()
+    )
+    paragraphs = [
+        "苏晴说道：“第一句。”",
+        "那黑袍老者冷哼一声：“滚开。”",
+        "苏晴问道：“然后呢？”",
+    ]
+    spans, cast = asyncio.run(
+        director.direct_chapter(
+            paragraphs=paragraphs,
+            available_voices=voices,
+            book_cast=[CastEntry(name="苏晴", gender="F", ageGroup="youth")],
+            chapter_index=0,
+            narrator_voice_id="voice_narrator",
+        )
+    )
+
+    dialogue = [span for span in spans if span.is_dialogue]
+    assert len(dialogue) == 3
+    assert dialogue[0].speaker == "苏晴"
+    assert dialogue[0].gender == "F"
+    assert dialogue[0].voice_id == "char_f_youth_lively"
+    assert dialogue[1].speaker == "黑袍老者"
+    assert dialogue[1].voice_id == "char_m_elder_sage"
+    assert dialogue[2].speaker == "苏晴"
+    assert dialogue[2].voice_id == "char_f_youth_lively"
+
+    cast_names = {entry.name for entry in cast}
+    assert "苏晴" in cast_names
+    assert "黑袍老者" not in cast_names
+    assert "未知" not in cast_names
+
+
+# ---------------------------------------------------------------------------
+# T12. Strict rule name filter + disallow generic placeholders in CastStore
+# ---------------------------------------------------------------------------
+def test_rule_strict_name_filter_and_no_generic_persisted(tmp_path):
+    from app.pipeline.director import sanitize_character_name
+
+    assert sanitize_character_name("萧筱默诧异", strict_rule=True) is None
+    assert sanitize_character_name("深吸口气", strict_rule=True) is None
+    assert sanitize_character_name("转口", strict_rule=True) is None
+    assert sanitize_character_name("他试探", strict_rule=True) is None
+    assert sanitize_character_name("又", strict_rule=True) is None
+    assert sanitize_character_name("边", strict_rule=True) is None
+    assert sanitize_character_name("林凡", strict_rule=True) == "林凡"
+
+    director = ChapterDirector(StudioConfig())
+    paragraphs = [
+        "萧筱默诧异道：“怎么回事？”",
+        "他深吸口气说：“等等。”",
+        "“无名台词。”",
+    ]
+    spans, cast = asyncio.run(
+        director.direct_chapter(
+            paragraphs=paragraphs,
+            available_voices=[dict(voice) for voice in CATALOG_VOICES],
+            chapter_index=0,
+            narrator_voice_id="voice_narrator",
+        )
+    )
+    dialogue = [span for span in spans if span.is_dialogue]
+    assert all(
+        span.speaker not in {"萧筱默诧异", "深吸口气", "他深吸口气"}
+        for span in dialogue
+    )
+    assert all(entry.name != "人物对白" for entry in cast)
+
+    store = CastStore(tmp_path / "cast-data")
+    book_hash = "d" * 16
+    store.update_after_chapter(book_hash, 0, spans)
+    store.merge_cast(
+        book_hash,
+        [
+            CastEntry(name="人物对白", gender="U"),
+            CastEntry(name="旁白", gender="U"),
+            CastEntry(name="未知", gender="U"),
+            CastEntry(name="林凡", gender="M", lineCount=2),
+        ],
+    )
+    loaded_names = {entry.name for entry in store.load_cast(book_hash)}
+    assert loaded_names == {"林凡"}
+
+
+# ---------------------------------------------------------------------------
+# T13. Worker cast merge preserves progressed flag & single line increment
+# ---------------------------------------------------------------------------
+def test_worker_cast_merge_preserves_progressed_flag(tmp_path, fast_audio, monkeypatch):
+    from app.store import cast_store as cast_store_module
+
+    _config_value, store, _provider, worker = _new_worker(
+        tmp_path,
+        provider=_FakeProvider(CATALOG_VOICES),
+        catalog=CATALOG_VOICES,
+    )
+    book_hash = BOOK_HASH
+    worker.cast_store.save_cast(
+        book_hash,
+        [
+            CastEntry(
+                name="林凡",
+                gender="M",
+                voice_id="voice_male",
+                voiceName="青年·沉稳男主",
+                lineCount=1,
+                lastSeenChapterIndex=0,
+            )
+        ],
+    )
+
+    progressed_flags: list[bool] = []
+    original_merge_pair = cast_store_module._merge_pair
+
+    def spy_merge_pair(current, incoming, valid_voice_ids):
+        progressed_flags.append(incoming.lineCount > current.lineCount)
+        return original_merge_pair(current, incoming, valid_voice_ids)
+
+    monkeypatch.setattr(cast_store_module, "_merge_pair", spy_merge_pair)
+
+    digests = _seed_book(
+        store,
+        [
+            {
+                "title": "第2章",
+                "paragraphs": [
+                    "林凡说道：“第一句。”",
+                    "林凡说道：“第二句。”",
+                ],
+                "cast": [],
+            }
+        ],
+    )
+    asyncio.run(worker.process_chapter(book_hash, digests[0]))
+
+    assert progressed_flags and all(progressed_flags)
+    persisted = {
+        entry.name: entry for entry in worker.cast_store.load_cast(book_hash)
+    }
+    assert persisted["林凡"].lineCount == 3
+
+
+# ---------------------------------------------------------------------------
+# Rule-layer hardening & clean_dirty_casts script
+# ---------------------------------------------------------------------------
+def test_object_positioned_speaker_and_single_char_cues_hardened():
+    director = ChapterDirector(StudioConfig())
+    paragraphs = [
+        "他牵着苏晴的手说道：“跟我走。”",
+        "苏晴看着他，说道：“别闹。”",
+        "他指着老爹的茶杯：“这茶真香。”",
+    ]
+    spans, _cast = asyncio.run(
+        director.direct_chapter(
+            paragraphs=paragraphs,
+            available_voices=[dict(voice) for voice in CATALOG_VOICES],
+            book_cast=[CastEntry(name="苏晴", gender="F")],
+            chapter_index=0,
+            narrator_voice_id="voice_narrator",
+        )
+    )
+    dialogue = [span for span in spans if span.is_dialogue]
+    assert dialogue[0].speaker != "苏晴"
+    assert dialogue[1].speaker == "苏晴"
+    assert dialogue[1].gender == "F"
+
+
+def test_clean_dirty_casts_dry_run_and_apply(tmp_path):
+    from scripts.clean_dirty_casts import clean_casts_directory
+
+    casts_dir = tmp_path / "casts"
+    casts_dir.mkdir(parents=True, exist_ok=True)
+    cast_file = casts_dir / f"book_{'e' * 16}.json"
+    original_entries = [
+        {"name": "人物对白", "gender": "U", "voice_id": "char_u_system_ai", "lineCount": 1},
+        {"name": "转口", "gender": "U", "voice_id": "", "lineCount": 2},
+        {"name": "萧筱默诧异", "gender": "F", "voice_id": "", "lineCount": 1},
+        {"name": "林凡", "gender": "M", "voice_id": "voc_youth_female", "voiceName": "女", "lineCount": 6},
+        {"name": "红薯", "gender": "U", "voice_id": "char_u_system_ai", "voiceName": "系统", "lineCount": 4},
+        {"name": "系统", "gender": "U", "voice_id": "char_u_system_ai", "voiceName": "系统", "lineCount": 3},
+    ]
+    cast_file.write_text(
+        json_module.dumps(original_entries, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+    dry_report = clean_casts_directory(casts_dir, apply=False)
+    assert cast_file in dry_report
+    assert not cast_file.with_name(f"{cast_file.name}.bak").exists()
+    assert len(json_module.loads(cast_file.read_text(encoding="utf-8"))) == 6
+
+    apply_report = clean_casts_directory(casts_dir, apply=True)
+    assert cast_file in apply_report
+    assert cast_file.with_name(f"{cast_file.name}.bak").exists()
+
+    cleaned = {
+        item["name"]: item
+        for item in json_module.loads(cast_file.read_text(encoding="utf-8"))
+    }
+    assert set(cleaned) == {"林凡", "红薯", "系统"}
+    assert cleaned["林凡"]["voice_id"] == ""
+    assert cleaned["红薯"]["voice_id"] == ""
+    assert cleaned["系统"]["voice_id"] == "char_u_system_ai"
+
+
+# ---------------------------------------------------------------------------
+# T14. Dynamic gender correction also applies above the two-line threshold
+# ---------------------------------------------------------------------------
+class _VoteFemaleLlmClient:
+    """Stage B votes every quoted line female; Stage A yields no cards."""
+
+    def __init__(self) -> None:
+        self.requests: list[dict[str, Any]] = []
+
+    async def post(self, url, json=None, headers=None):  # noqa: A002 - httpx shape
+        payload = dict(json or {})
+        self.requests.append(payload)
+        quotes = [
+            int(value)
+            for value in re.findall(r"^\[Q(\d+)\]", _llm_user_text(payload), re.M)
+        ]
+        items = [{"q": quote, "gender": "F"} for quote in quotes]
+        return _StubLlmResponse(json_module.dumps(items, ensure_ascii=False))
+
+
+class _StrongStageAFemaleClient:
+    """Stage A reports high-confidence female evidence for 林凡."""
+
+    async def post(self, url, json=None, headers=None):  # noqa: A002 - httpx shape
+        payload = dict(json or {})
+        if _is_stage_a_request(payload):
+            characters = {
+                "characters": [
+                    {
+                        "name": "林凡",
+                        "aliases": [],
+                        "gender": "F",
+                        "gender_confidence": "high",
+                        "gender_evidence": "她/女子/姑娘",
+                        "age": "adult",
+                        "persona": "",
+                        "persona_tags": [],
+                        "is_minor": False,
+                        "voice_id": "",
+                    }
+                ]
+            }
+            return _StubLlmResponse(
+                json_module.dumps(characters, ensure_ascii=False)
+            )
+        quotes = [
+            int(value)
+            for value in re.findall(r"^\[Q(\d+)\]", _llm_user_text(payload), re.M)
+        ]
+        items = [
+            {
+                "q": quote,
+                "is_dialogue": True,
+                "speaker": "林凡",
+                "gender": "F",
+                "age": "adult",
+                "emotion": "",
+            }
+            for quote in quotes
+        ]
+        return _StubLlmResponse(json_module.dumps({"items": items}, ensure_ascii=False))
+
+
+def test_gender_correction_works_above_two_lines(tmp_path):
+    voices = [dict(voice) for voice in CATALOG_VOICES]
+
+    # Scenario 1: cumulative weighted votes flip an established five-line role.
+    director = ChapterDirector(_llm_config(), http_client=_VoteFemaleLlmClient())
+    original = CastEntry(
+        name="林凡",
+        gender="M",
+        voice_id="voice_male",
+        voiceName="青年·沉稳男主",
+        lineCount=5,
+        lastSeenChapterIndex=0,
+        genderVotes={"M": 2, "F": 0},
+    )
+    spans, cast = asyncio.run(
+        director.direct_chapter(
+            paragraphs=[
+                "她站在门口，林凡说道：“我回来了。”",
+                "她抬起头，林凡说道：“别担心。”",
+            ],
+            available_voices=voices,
+            book_cast=[original],
+            chapter_index=1,
+            narrator_voice_id="voice_narrator",
+        )
+    )
+
+    assert director.last_director_mode == "llm"
+    flipped = next(entry for entry in cast if entry.name == "林凡")
+    assert flipped.gender == "F"
+    assert flipped.voice_id == "voice_female"
+    assert flipped.voiceName == "御姐·清冷高傲"
+    assert flipped.castStabilized is False
+    assert flipped.genderVotes["M"] == 2
+    assert flipped.genderVotes["F"] >= flipped.genderVotes["M"] + 2
+    assert flipped.lineCount == 7
+    dialogue = [span for span in spans if span.is_dialogue]
+    assert dialogue
+    assert all(span.voice_id == "voice_female" for span in dialogue)
+
+    book_hash = "f" * 16
+    store = CastStore(tmp_path / "cast-data")
+    store.save_cast(book_hash, [original])
+    merged = store.merge_cast(
+        book_hash,
+        cast,
+        valid_voice_ids={
+            "voice_narrator",
+            "voice_male",
+            "voice_female",
+        },
+    )
+    persisted = next(entry for entry in merged if entry.name == "林凡")
+    assert persisted.gender == "F"
+    assert persisted.voice_id == "voice_female"
+    assert persisted.voiceName == "御姐·清冷高傲"
+    # merge_cast keeps the maximum vote per side instead of re-adding them.
+    assert persisted.genderVotes == flipped.genderVotes
+
+    # Scenario 2: one high-confidence Stage A chapter flips a six-line role.
+    director = ChapterDirector(
+        _llm_config(), http_client=_StrongStageAFemaleClient()
+    )
+    established = CastEntry(
+        name="林凡",
+        gender="M",
+        voice_id="voice_male",
+        voiceName="青年·沉稳男主",
+        lineCount=6,
+        lastSeenChapterIndex=0,
+        genderVotes={"M": 3, "F": 0},
+    )
+    _spans, cast = asyncio.run(
+        director.direct_chapter(
+            paragraphs=["林凡说道：“你来了。”", "林凡说道：“坐吧。”"],
+            available_voices=voices,
+            book_cast=[established],
+            chapter_index=1,
+            narrator_voice_id="voice_narrator",
+        )
+    )
+    strong = next(entry for entry in cast if entry.name == "林凡")
+    assert strong.gender == "F"
+    assert strong.voice_id == "voice_female"
+    assert strong.genderConfidence == "high"
+    assert strong.genderVotes["F"] >= strong.genderVotes["M"] + 2
+
+    # Scenario 3: a user lock is never flipped, even with strong Stage A + Stage B evidence.
+    director = ChapterDirector(
+        _llm_config(), http_client=_StrongStageAFemaleClient()
+    )
+    locked = CastEntry(
+        name="林凡",
+        gender="M",
+        voice_id="voice_male",
+        voiceName="青年·沉稳男主",
+        lockedByUser=True,
+        lineCount=6,
+        lastSeenChapterIndex=0,
+        genderVotes={"M": 0, "F": 0},
+    )
+    _spans, cast = asyncio.run(
+        director.direct_chapter(
+            paragraphs=[
+                "林凡说道：“你来了。”",
+                "林凡说道：“坐吧。”",
+                "林凡说道：“走吧。”",
+            ],
+            available_voices=voices,
+            book_cast=[locked],
+            chapter_index=1,
+            narrator_voice_id="voice_narrator",
+        )
+    )
+    protected = next(entry for entry in cast if entry.name == "林凡")
+    assert protected.lockedByUser is True
+    assert protected.gender == "M"
+    assert protected.voice_id == "voice_male"
+    # The opposing votes were still recorded, they just cannot override a lock.
+    assert protected.genderVotes["F"] >= protected.genderVotes["M"] + 2
+
+
+# ---------------------------------------------------------------------------
+# T15. Tags pipeline, roster description budget and 12-group persona matching
+# ---------------------------------------------------------------------------
+def test_tags_pipeline_and_persona_match_rough_sly_charm_capable(tmp_path):
+    from app.schemas import VoiceBakeRequest
+
+    request_model = VoiceBakeRequest(
+        voice_id="char_tags",
+        name="烘焙·粗犷男声",
+        description="沙哑粗犷的成年男声",
+        sample_text="这是样音。",
+        tags=["粗犷", "豪迈"],
+        is_narrator=True,
+    )
+    assert request_model.tags == ["粗犷", "豪迈"]
+    assert request_model.is_narrator is True
+
+    provider = _FakeProvider(CATALOG_VOICES)
+    provider.register_voice_result = {"voice_id": "upstream_tagged_9"}
+    config = _config(tmp_path)
+    _write_catalog(config, CATALOG_VOICES)
+    app = create_app(config=config, provider=provider, start_worker=False)
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/studio/voices/bake",
+            json={
+                "voice_id": "char_tags",
+                "name": "烘焙·粗犷男声",
+                "description": "沙哑粗犷的成年男声",
+                "sample_text": "这是样音。",
+                "gender": "M",
+                "age": "adult",
+                "cfg_scale": 3.5,
+                "seed": 42,
+                "save": True,
+                "tags": ["粗犷", "豪迈"],
+                "is_narrator": True,
+            },
+        )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["saved"] is True
+    catalog = json_module.loads(
+        (config.resolved_voices_dir() / "catalog_meta.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    saved = {entry["voice_id"]: entry for entry in catalog["voices"]}
+    baked = saved[body["voice_id"]]
+    assert baked["tags"] == ["粗犷", "豪迈"]
+    assert baked["is_narrator"] is True
+
+    voice_store = VoiceStore(
+        config.resolved_voices_dir(), config.resolved_seed_wavs_dir()
+    )
+    profiles = voice_store.merge_with_server_voices([])
+    profile = next(item for item in profiles if item.voice_id == body["voice_id"])
+    assert profile.tags == ["粗犷", "豪迈"]
+    assert profile.is_narrator is True
+
+    # _classify_voice_text recognizes 青年 as youth.
+    _gender, age, _narrator = _classify_voice_text(
+        "青年·清朗男声", "清亮自然的青年声线"
+    )
+    assert age == "youth"
+
+    # The casting roster keeps descriptions up to 100 chars and appends tags.
+    long_desc = "沉稳厚实的成年男声，" + "语调自然清晰，" * 6
+    assert 48 < len(long_desc) <= 100
+    roster_voice = _coerce_voice(
+        {
+            "voice_id": "v_long_desc",
+            "name": "长描述男声",
+            "description": long_desc,
+            "gender": "M",
+            "voice_type": "personal",
+            "ageGroup": "adult",
+            "tags": ["粗犷", "豪迈"],
+        }
+    )
+    assert roster_voice is not None
+    roster = ChapterDirector(StudioConfig())._build_casting_roster(
+        [roster_voice], narrator_id="voice_narrator", limit_per_gender=None
+    )
+    assert long_desc in roster
+    assert "[标签: 粗犷、豪迈]" in roster
+
+    # 12 persona groups, including the six added by Batch 4.
+    assert len(director_module._PERSONA_TRAITS) == 12
+
+    raw_voices: list[dict[str, Any]] = [
+        dict(VOICE_NARRATOR),
+        {
+            "voice_id": "v_cold",
+            "name": "清冷·御姐",
+            "description": "清冷疏离的成年女声",
+            "gender": "F",
+            "voice_type": "personal",
+            "ageGroup": "adult",
+        },
+        {
+            "voice_id": "v_gentle",
+            "name": "温柔·邻家",
+            "description": "温柔亲切的成年女声",
+            "gender": "F",
+            "voice_type": "personal",
+            "ageGroup": "adult",
+        },
+        {
+            "voice_id": "v_rough",
+            "name": "粗犷·豪迈大汉",
+            "description": "沙哑粗犷的成年男声",
+            "gender": "M",
+            "voice_type": "personal",
+            "ageGroup": "adult",
+            "tags": ["粗犷", "豪迈"],
+        },
+        {
+            "voice_id": "v_sly",
+            "name": "阴柔·谋士",
+            "description": "阴沉诡谲的成年男声",
+            "gender": "M",
+            "voice_type": "personal",
+            "ageGroup": "adult",
+        },
+        {
+            "voice_id": "v_charm",
+            "name": "妩媚·妖娆",
+            "description": "慵懒妩媚的成年女声",
+            "gender": "F",
+            "voice_type": "personal",
+            "ageGroup": "adult",
+        },
+        {
+            "voice_id": "v_capable",
+            "name": "干练·女强",
+            "description": "利落果断的成年女声",
+            "gender": "F",
+            "voice_type": "personal",
+            "ageGroup": "adult",
+        },
+        {
+            "voice_id": "v_scholar",
+            "name": "儒雅·书生",
+            "description": "温润清润的成年男声",
+            "gender": "M",
+            "voice_type": "personal",
+            "ageGroup": "adult",
+        },
+        {
+            "voice_id": "v_arrogant",
+            "name": "桀骜·轻狂",
+            "description": "傲慢张扬的成年男声",
+            "gender": "M",
+            "voice_type": "personal",
+            "ageGroup": "adult",
+        },
+    ]
+    persona_voices = [
+        voice
+        for voice in (
+            _coerce_voice(raw, index) for index, raw in enumerate(raw_voices)
+        )
+        if voice is not None
+    ]
+    director = ChapterDirector(StudioConfig())
+
+    expected = {
+        "粗犷豪迈": ("M", ["粗犷"], "v_rough"),
+        "阴柔诡谲": ("M", ["阴柔"], "v_sly"),
+        "妩媚妖娆": ("F", ["妩媚"], "v_charm"),
+        "干练女强": ("F", ["干练"], "v_capable"),
+        "儒雅书生": ("M", ["儒雅"], "v_scholar"),
+        "桀骜轻狂": ("M", ["桀骜"], "v_arrogant"),
+    }
+    for persona, (gender, tags, expected_id) in expected.items():
+        picked = director._pick_voice(
+            persona_voices,
+            gender=gender,
+            age_group="adult",
+            persona=persona,
+            used_counts={},
+            narrator_id="voice_narrator",
+            persona_tags=tags,
+        )
+        assert picked.voice_id == expected_id, persona
+
+    # Direct persona-tag ∩ voice-tag intersection: +14 per tag, capped at +42,
+    # measured on neutral voices whose text matches no persona group.
+    character_tags = ["标签甲", "标签乙", "标签丙", "标签丁"]
+    tagged = _coerce_voice(
+        {
+            "voice_id": "v_tagged",
+            "name": "音色A",
+            "description": "成年男声",
+            "gender": "M",
+            "tags": character_tags,
+        }
+    )
+    untagged = _coerce_voice(
+        {
+            "voice_id": "v_untagged",
+            "name": "音色A",
+            "description": "成年男声",
+            "gender": "M",
+        }
+    )
+    assert tagged is not None and untagged is not None
+    base_score = director._voice_profile_score(
+        untagged, age_group="adult", persona="", persona_tags=character_tags
+    )
+    capped_score = director._voice_profile_score(
+        tagged, age_group="adult", persona="", persona_tags=character_tags
+    )
+    assert capped_score - base_score == 42
+
+    one_tag_voice = _coerce_voice(
+        {
+            "voice_id": "v_one_tag",
+            "name": "音色A",
+            "description": "成年男声",
+            "gender": "M",
+            "tags": ["标签甲"],
+        }
+    )
+    assert one_tag_voice is not None
+    one_tag_score = director._voice_profile_score(
+        one_tag_voice,
+        age_group="adult",
+        persona="",
+        persona_tags=character_tags,
+    )
+    assert one_tag_score - base_score == 14
+
+
+# ---------------------------------------------------------------------------
+# T16. Early persona recast only fires for an empty, unproven persona
+# ---------------------------------------------------------------------------
+class _PersonaStageALlmClient:
+    """Stage A supplies persona tags (and optionally a competing voice)."""
+
+    def __init__(
+        self,
+        tags: list[str],
+        *,
+        voice_id: str = "",
+        persona: str = "",
+        gender: str = "M",
+    ) -> None:
+        self.tags = tags
+        self.voice_id = voice_id
+        self.persona = persona
+        self.gender = gender
+
+    async def post(self, url, json=None, headers=None):  # noqa: A002 - httpx shape
+        payload = dict(json or {})
+        if _is_stage_a_request(payload):
+            characters = {
+                "characters": [
+                    {
+                        "name": "林凡",
+                        "aliases": [],
+                        "gender": self.gender,
+                        "gender_confidence": "high",
+                        "gender_evidence": "他/男子",
+                        "age": "adult",
+                        "persona": self.persona,
+                        "persona_tags": self.tags,
+                        "is_minor": False,
+                        "voice_id": self.voice_id,
+                    }
+                ]
+            }
+            return _StubLlmResponse(
+                json_module.dumps(characters, ensure_ascii=False)
+            )
+        quotes = [
+            int(value)
+            for value in re.findall(r"^\[Q(\d+)\]", _llm_user_text(payload), re.M)
+        ]
+        items = [
+            {
+                "q": quote,
+                "is_dialogue": True,
+                "speaker": "林凡",
+                "gender": self.gender,
+                "age": "adult",
+                "emotion": "",
+            }
+            for quote in quotes
+        ]
+        return _StubLlmResponse(json_module.dumps({"items": items}, ensure_ascii=False))
+
+
+def test_early_recast_only_when_empty_persona_and_low_lines():
+    recast_voices = [
+        dict(VOICE_NARRATOR),
+        {
+            "voice_id": "voice_plain",
+            "name": "普通男声",
+            "description": "普通的成年男声",
+            "gender": "M",
+            "voice_type": "personal",
+            "ageGroup": "adult",
+        },
+        {
+            "voice_id": "voice_rough",
+            "name": "粗犷·豪迈大汉",
+            "description": "沙哑粗犷的成年男声",
+            "gender": "M",
+            "voice_type": "personal",
+            "ageGroup": "adult",
+            "tags": ["粗犷", "豪迈"],
+        },
+        {
+            "voice_id": "voice_steady",
+            "name": "沉稳大叔",
+            "description": "沉稳的成年男声",
+            "gender": "M",
+            "voice_type": "personal",
+            "ageGroup": "adult",
+        },
+    ]
+    paragraphs = ["林凡说道：“第一句。”", "林凡说道：“第二句。”"]
+
+    def run_chapter(
+        tags: list[str],
+        *,
+        line_count: int,
+        persona: str = "",
+        stabilized: bool = False,
+        stage_voice_id: str = "",
+    ) -> CastEntry:
+        client = _PersonaStageALlmClient(tags, voice_id=stage_voice_id)
+        director = ChapterDirector(_llm_config(), http_client=client)
+        _spans, cast = asyncio.run(
+            director.direct_chapter(
+                paragraphs=paragraphs,
+                available_voices=recast_voices,
+                book_cast=[
+                    CastEntry(
+                        name="林凡",
+                        gender="M",
+                        voice_id="voice_plain",
+                        voiceName="普通男声",
+                        persona=persona,
+                        castStabilized=stabilized,
+                        lineCount=line_count,
+                        lastSeenChapterIndex=0,
+                    )
+                ],
+                chapter_index=1,
+                narrator_voice_id="voice_narrator",
+            )
+        )
+        return next(entry for entry in cast if entry.name == "林凡")
+
+    # Scenario 1: every precondition holds -> one silent recast and stabilized.
+    recast = run_chapter(["粗犷"], line_count=2)
+    assert recast.voice_id == "voice_rough"
+    assert recast.voiceName == "粗犷·豪迈大汉"
+    assert recast.castStabilized is True
+    assert recast.personaTags == ["粗犷"]
+
+    # Scenario 2: three lines already -> no recast even with a Stage A voice.
+    established = run_chapter(
+        ["粗犷"], line_count=3, stage_voice_id="voice_rough"
+    )
+    assert established.voice_id == "voice_plain"
+    assert established.castStabilized is False
+
+    # Scenario 3: an existing persona -> no recast.
+    with_persona = run_chapter(["粗犷"], line_count=1, persona="温和")
+    assert with_persona.voice_id == "voice_plain"
+    assert with_persona.persona == "温和"
+
+    # Scenario 4: already stabilized -> no recast.
+    stabilized = run_chapter(["粗犷"], line_count=1, stabilized=True)
+    assert stabilized.voice_id == "voice_plain"
+    assert stabilized.castStabilized is True
+
+    # Scenario 5: the best candidate is < 25 points better -> no recast.
+    near_miss = run_chapter(["沉稳"], line_count=1)
+    assert near_miss.voice_id == "voice_plain"
+    assert near_miss.castStabilized is False
+
+
+# ---------------------------------------------------------------------------
+# T18. Deterministic per-span seeds + CPU-only selective ASR
+# ---------------------------------------------------------------------------
+def test_deterministic_seed_and_cpu_selective_asr(
+    tmp_path, monkeypatch, fast_audio
+):
+    # -- 1. dynamic deterministic seed, stable across segments/chapters ----
+    paragraphs = ["他说道：“第一句。”", "她说道：“第二句。”", "他说道：“第三句。”"]
+    for index in range(6):
+        repeated_seeds = {
+            compute_segment_seed("book_a", 2, index) for _ in range(3)
+        }
+        assert len(repeated_seeds) == 1
+
+    director = ChapterDirector(StudioConfig())
+    spans, _cast = asyncio.run(
+        director.direct_chapter(
+            paragraphs=paragraphs,
+            book_hash="book_a",
+            chapter_index=2,
+        )
+    )
+    expected = [
+        compute_segment_seed("book_a", 2, index) for index in range(len(spans))
+    ]
+    assert [span.seed for span in spans] == expected
+    repeated, _cast = asyncio.run(
+        director.direct_chapter(
+            paragraphs=paragraphs,
+            book_hash="book_a",
+            chapter_index=2,
+        )
+    )
+    assert [span.seed for span in repeated] == expected
+
+    for span in spans:
+        assert 1 <= span.seed <= 2_000_000_000
+        assert span.seed != 42
+    assert len({span.seed for span in spans}) == len(spans)
+
+    # Different chapter_index / book_hash must yield different seeds.
+    assert compute_segment_seed("book_a", 3, 0) != expected[0]
+    assert compute_segment_seed("book_b", 2, 0) != expected[0]
+    other_chapter, _cast = asyncio.run(
+        director.direct_chapter(
+            paragraphs=paragraphs,
+            book_hash="book_a",
+            chapter_index=3,
+        )
+    )
+    assert other_chapter[0].seed == compute_segment_seed("book_a", 3, 0)
+    other_book, _cast = asyncio.run(
+        director.direct_chapter(
+            paragraphs=paragraphs,
+            book_hash="book_b",
+            chapter_index=2,
+        )
+    )
+    assert other_book[0].seed == compute_segment_seed("book_b", 2, 0)
+
+    # -- 2. red line A: plain dialogue never raises CFG --------------------
+    assert (
+        select_cfg_scale("", requested_cfg=2.5, text="这是一句平淡的对白。")
+        == 1.0
+    )
+    assert (
+        select_cfg_scale("", requested_cfg=None, text="她点头道好。") == 1.0
+    )
+
+    # -- 3. safe defaults + legacy boolean mapping (red line B) ------------
+    default_config = StudioConfig()
+    assert default_config.asr_check_mode == "off"
+    assert default_config.asr_check_device == "cpu"
+    assert default_config.asr_check_compute_type == "int8"
+    assert default_config.resolved_asr_check_mode() == "off"
+
+    legacy = StudioConfig.from_mapping({"asr_check": {"enabled": True}})
+    assert legacy.asr_check_mode == "all"
+    assert legacy.resolved_asr_check_mode() == "all"
+
+    explicit = StudioConfig.from_mapping(
+        {
+            "asr_check": {
+                "mode": "selective",
+                "device": "cpu",
+                "compute_type": "int8",
+            }
+        }
+    )
+    assert explicit.asr_check_mode == "selective"
+    assert explicit.asr_check_device == "cpu"
+    assert explicit.asr_check_compute_type == "int8"
+
+    whisper_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    class _StubWhisperModel:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            whisper_calls.append((args, kwargs))
+
+    stub_module = type(sys)("faster_whisper")
+    stub_module.WhisperModel = _StubWhisperModel
+    monkeypatch.setitem(sys.modules, "faster_whisper", stub_module)
+    # A fresh cache keeps the stub out of the module-level model cache.
+    monkeypatch.setattr(quality_gate_module, "_WHISPER_MODELS", {})
+
+    model = quality_gate_module._load_whisper_model("tiny")
+    assert isinstance(model, _StubWhisperModel)
+    assert whisper_calls == [
+        (
+            ("tiny",),
+            {"device": "cpu", "compute_type": "int8", "cpu_threads": 4},
+        )
+    ]
+    assert quality_gate_module._load_whisper_model("tiny") is model
+    assert len(whisper_calls) == 1
+
+    # -- 4. selective ASR trigger rules ------------------------------------
+    plain_line = "他慢慢走进房间轻轻坐在那把旧椅子"  # 16 chars, cps 4.0
+    assert should_run_asr_check("selective", plain_line, 4000) is False
+    assert should_run_asr_check("off", plain_line, 4000) is False
+    assert should_run_asr_check("all", plain_line, 4000) is True
+    assert (
+        should_run_asr_check(
+            "all", plain_line, 4000, quality_flag="warn_speed"
+        )
+        is False
+    )
+    assert should_run_asr_check(
+        "selective", plain_line, 4000, quality_flag="warn_asr"
+    ) is False
+
+    # Condition 1: more than 60 effective characters.
+    assert should_run_asr_check("selective", "字" * 61, 15250) is True
+
+    # Condition 2: speech rate near an acceptance edge.
+    assert should_run_asr_check("selective", "他慢慢走进房间坐下来", 4500) is True
+    high_cps = "他慢慢走进房间轻轻坐在那把旧椅子上看看窗"  # 20 chars, cps ~6.9
+    assert should_run_asr_check("selective", high_cps, 2900) is True
+
+    # Condition 3: consecutive digits / Latin words / dense punctuation.
+    assert should_run_asr_check("selective", "编号1024已收到", 2000) is True
+    assert should_run_asr_check("selective", "他说VIP会员已到期", 2000) is True
+    dense_punctuation = "喂，你、我、他，都别动，快看！"
+    assert sum(
+        1
+        for char in dense_punctuation
+        if char in "，。！？、；：,.!?;:"
+    ) >= 6
+    assert should_run_asr_check("selective", dense_punctuation, 3000) is True
+    # The "[笑]" brackets are stripped, so they never count as punctuation:
+    # four real marks plus two brackets must stay below the dense threshold.
+    assert should_run_asr_check("selective", "[笑]喂，你，我，他。", 2000) is False
+
+    # -- end-to-end: only the suspicious dialogue is transcribed ----------
+    transcription_calls: list[bytes] = []
+
+    def transcriber(audio: bytes) -> str:
+        transcription_calls.append(audio)
+        return "完全错误的转录内容"
+
+    _config_value, store, _provider, worker = _new_worker(
+        tmp_path,
+        asr_check_mode="selective",
+        asr_check_device="cpu",
+        asr_check_compute_type="int8",
+    )
+    worker._asr_transcriber = transcriber
+    worker.asr_transcriber = transcriber
+
+    book_hash = BOOK_HASH
+    digests = _seed_book(
+        store,
+        [
+            {
+                "title": "第一章 选择性抽检",
+                "paragraphs": [
+                    plain_line,
+                    "林凡说道：“编号1024已收到，请立刻核对身份信息。”",
+                ],
+            }
+        ],
+    )
+    digest = digests[0]
+    asyncio.run(worker.process_chapter(book_hash, digest))
+
+    # Exactly one segment (the digits dialogue) reached the transcriber; the
+    # ordinary short sentence skipped ASR entirely.
+    assert len(transcription_calls) == 1
+    manifest = store.load_manifest(book_hash, digest)
+    assert manifest is not None
+    segments = manifest["segments"]
+    plain_segment = next(
+        segment for segment in segments if plain_line in segment["ttsText"]
+    )
+    suspicious_segment = next(
+        segment for segment in segments if "编号1024" in segment["ttsText"]
+    )
+    assert plain_segment["qualityFlag"] == "ok"
+    assert suspicious_segment["qualityFlag"] == "warn_asr"
+    assert "expected=编号1024已收到" in suspicious_segment["qualityNote"]
