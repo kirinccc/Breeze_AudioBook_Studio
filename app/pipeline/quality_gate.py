@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import tempfile
 import unicodedata
 from pathlib import Path
@@ -18,8 +19,17 @@ _SHORT_MEDIUM_CHARS = 12
 _MAX_SHORT_MEDIUM_CPS = 9.2
 _TAG_BONUS_SEC = 0.6
 
-# ``faster_whisper`` models are expensive to load, so keep one per model name.
-_WHISPER_MODELS: dict[str, Any] = {}
+# -- selective ASR sampling thresholds --------------------------------------
+_SELECTIVE_LONG_CHARS = 60
+_SELECTIVE_MIN_CPS = 2.5
+_SELECTIVE_MAX_CPS = 6.5
+_SELECTIVE_DIGITS_RE = re.compile(r"\d{2,}")
+_SELECTIVE_LATIN_RE = re.compile(r"[A-Za-z]{2,}")
+_SELECTIVE_MAX_PUNCTUATION = 6
+
+# ``faster_whisper`` models are expensive to load, so keep one per
+# (model, device, compute type, cpu threads) combination.
+_WHISPER_MODELS: dict[tuple[str, str, str, int], Any] = {}
 
 _PREVIEW_CHARS = 24
 
@@ -154,15 +164,80 @@ def _preview(text: str, limit: int = _PREVIEW_CHARS) -> str:
     return cleaned[:limit] + "…"
 
 
-def _load_whisper_model(model_name: str) -> Any:
+def should_run_asr_check(
+    mode: str,
+    tts_text: str,
+    duration_ms: int,
+    quality_flag: str = "ok",
+) -> bool:
+    """Decide whether a segment needs the optional CPU ASR cross-check.
+
+    ``"off"`` never samples, ``"all"`` always does, and ``"selective"`` only
+    samples segments where ASR is likely to catch a real problem: long text,
+    speech rate near the acceptance edges, digits/Latin words, or unusually
+    dense punctuation.  Segments already flagged by the speed gate are left
+    to the retry loop.
+    """
+    if quality_flag != "ok":
+        return False
+    normalized = str(mode or "").strip().lower()
+    if normalized == "all":
+        return True
+    if normalized != "selective":
+        return False
+
+    effective_chars, tag_count = count_effective_chars(tts_text)
+    if effective_chars > _SELECTIVE_LONG_CHARS:
+        return True
+
+    if effective_chars >= 6 and duration_ms and duration_ms > 0:
+        speech_sec = max(
+            0.15, duration_ms / 1000.0 - tag_count * _TAG_BONUS_SEC
+        )
+        cps = effective_chars / speech_sec
+        if cps < _SELECTIVE_MIN_CPS or cps > _SELECTIVE_MAX_CPS:
+            return True
+
+    text = str(tts_text or "")
+    for tag in OFFICIAL_VOCAL_TAGS:
+        text = text.replace(tag, "")
+    if _SELECTIVE_DIGITS_RE.search(text) or _SELECTIVE_LATIN_RE.search(text):
+        return True
+    punctuation = sum(
+        1 for char in text if unicodedata.category(char).startswith("P")
+    )
+    return punctuation >= _SELECTIVE_MAX_PUNCTUATION
+
+
+def _load_whisper_model(
+    model_name: str,
+    device: str = "cpu",
+    compute_type: str = "int8",
+    cpu_threads: int = 4,
+) -> Any:
     key = str(model_name or "tiny")
-    cached = _WHISPER_MODELS.get(key)
+    dev = str(device or "cpu")
+    ctype = str(compute_type or "int8")
+    try:
+        threads = max(1, int(cpu_threads))
+    except (TypeError, ValueError):
+        threads = 4
+    cache_key = (key, dev, ctype, threads)
+    cached = _WHISPER_MODELS.get(cache_key)
+    if cached is None:
+        # Accept entries cached by older 3-tuple keyed code paths.
+        cached = _WHISPER_MODELS.get((key, dev, ctype))
     if cached is not None:
         return cached
     from faster_whisper import WhisperModel
 
-    model = WhisperModel(key)
-    _WHISPER_MODELS[key] = model
+    model = WhisperModel(
+        key,
+        device=dev,
+        compute_type=ctype,
+        cpu_threads=threads,
+    )
+    _WHISPER_MODELS[cache_key] = model
     return model
 
 
@@ -185,11 +260,19 @@ def _transcribe_audio(
     audio_data: bytes | Path | str,
     model_name: str,
     ffmpeg_bin: str,
+    *,
+    device: str = "cpu",
+    compute_type: str = "int8",
 ) -> str:
     # ``faster_whisper`` decodes through PyAV; ``ffmpeg_bin`` is accepted for
     # API symmetry with the rest of the pipeline.
     del ffmpeg_bin
-    model = _load_whisper_model(model_name)
+    model = _load_whisper_model(
+        model_name,
+        device=device,
+        compute_type=compute_type,
+        cpu_threads=4,
+    )
     if isinstance(audio_data, (bytes, bytearray)):
         fd, temp_name = tempfile.mkstemp(prefix="breeze_asr_", suffix=".opus")
         try:
@@ -213,15 +296,27 @@ def evaluate_asr_quality(
     max_cer: float = 0.25,
     transcriber: Callable[[Any], str] | None = None,
     ffmpeg_bin: str = "",
+    device: str = "cpu",
+    compute_type: str = "int8",
+    mode: str | None = None,
+    duration_ms: int | None = None,
 ) -> tuple[str, str]:
     """Cross-check synthesized audio against ``expected_text`` with ASR.
 
     Returns ``(quality_flag, quality_note)``.  Any missing dependency or
     transcription failure degrades to ``("ok", "")`` so a slow/optional ASR
-    check never blocks the main synthesis flow.
+    check never blocks the main synthesis flow.  When ``mode`` is provided it
+    decides whether to run (``"off"`` / ``"selective"`` / ``"all"``);
+    otherwise the legacy ``enabled`` boolean is used unchanged.
     """
-    if not enabled:
+    if mode is not None:
+        if not should_run_asr_check(
+            mode, expected_text, duration_ms or 0, quality_flag="ok"
+        ):
+            return "ok", ""
+    elif not enabled:
         return "ok", ""
+    # Tiny utterances stay unreliable for CER and were always skipped.
     if count_effective_chars(expected_text)[0] < 8:
         return "ok", ""
 
@@ -229,7 +324,13 @@ def evaluate_asr_quality(
         if transcriber is not None:
             transcript = transcriber(audio_data)
         else:
-            transcript = _transcribe_audio(audio_data, model_name, ffmpeg_bin)
+            transcript = _transcribe_audio(
+                audio_data,
+                model_name,
+                ffmpeg_bin,
+                device=device,
+                compute_type=compute_type,
+            )
     except Exception:
         return "ok", ""
 
@@ -250,4 +351,5 @@ __all__ = [
     "evaluate_asr_quality",
     "evaluate_speech_speed",
     "normalize_asr_text",
+    "should_run_asr_check",
 ]

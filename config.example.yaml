@@ -45,23 +45,52 @@ llm_timeout_sec: 75.0
 llm_max_retries: 1
 
 # Split long paragraphs into TTS chunks of at most this many UTF-16 units.
+# Offline batch recommendation: 150 (safe default; raise for longer chunks).
 max_segment_chars: 150
 
 # Prepend a narration segment announcing the chapter title.
 chapter_title_announce: true
 
 # Extra synthesis attempts when the quality gate reports warn_speed.
+# Offline batch recommendation: 3 (more retries, better average quality).
 max_quality_retries: 3
 
 # Concurrent synthesis slots available on upstream breeze-server (--parallel N).
 # Keep 1 unless breeze-server is started with --parallel N.
 tts_parallel_slots: 1
 
+# --- Tier 2 offline batch tuning ------------------------------------------
+# Gate narration segments through CFG for steadier delivery.
+narration_cfg_gating: true
+
+# Drop neutral/emotionless tags so the director stays expressive.
+filter_neutral_emotions: true
+
+# Opus compression level (0-10); higher is smaller but slower to encode.
+opus_compression_level: 5
+
+# Chapters to prefetch ahead of the active one (0-3).
+director_prefetch_chapters: 1
+
+# Flush buffered segments to disk every N segments (minimum 1).
+segment_flush_interval: 5
+
 # --- Stage 3 optional local ASR quality check ------------------------------
+# mode: "off"       disable ASR checking entirely (default, safest).
+#       "selective" sample only risky segments: >60 effective chars, edge
+#                   speech rate, digits/Latin words, or dense punctuation.
+#       "all"       cross-check every segment (slowest).
+# Legacy `enabled: true` maps to mode "all"; an explicit mode always wins.
 asr_check:
+  mode: "off"
   enabled: false
   model: "tiny"
   max_cer: 0.25
+  # Lock faster-whisper to CPU so CPU ASR never competes with Vulkan/TTS
+  # inference for RTX 4060 VRAM.
+  device: "cpu"
+  # int8 keeps CPU ASR light; any faster-whisper compute type works.
+  compute_type: "int8"
 
 # --- Stage 4 pluggable TTS provider ---------------------------------------
 # Supported: "breeze-cpp" (default) | "openai-compat" (or "cosyvoice" / "indextts2")

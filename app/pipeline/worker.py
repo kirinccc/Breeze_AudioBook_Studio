@@ -11,7 +11,7 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from ..config import StudioConfig
@@ -22,10 +22,18 @@ from .audio_post import (
     SAMPLE_RATE,
     decode_audio_to_pcm,
     ogg_opus_duration_ms,
+    pcm_duration_ms,
     postprocess_pcm_to_opus,
+    preprocess_pcm_in_memory,
+    strip_wav_header_if_needed,
 )
 from .director import ChapterDirector
-from .quality_gate import evaluate_asr_quality, evaluate_speech_speed
+from .quality_gate import (
+    count_effective_chars,
+    evaluate_asr_quality,
+    evaluate_speech_speed,
+    should_run_asr_check,
+)
 from .splitter import (
     OFFICIAL_VOCAL_TAGS,
     PlannedSegment,
@@ -65,35 +73,126 @@ class _ImmediateGate:
 
 
 class _SlotBudget:
-    """Weighted async semaphore bounding concurrent GPU (TTS) work.
+    """Non-head-of-line-blocking weighted slot budget.
 
     A plain semaphore cannot model Breeze's 2-slot rule for expressive
     synthesis: dialogue requests need two slots while narration needs one.
-    Waiters are serialised by ``_wait_lock`` so a request is only admitted when
-    its full weight fits, which keeps ``capacity == 1`` from deadlocking even
-    when a caller asks for two slots (``need`` is clamped to ``capacity``).
+    Waiters are admitted whenever their full weight fits, so light requests do
+    not have to queue behind a heavy request that arrived earlier.  Heavy
+    requests would then be starved by a steady stream of light ones, hence the
+    bounded bypass: once ``max_bypass`` light requests have slipped past a
+    waiting heavy request, light requests wait until the heavy one is admitted.
+    ``_used`` is clamped to ``capacity`` for callers asking for more slots.
     """
 
-    def __init__(self, capacity: int) -> None:
+    def __init__(self, capacity: int, max_bypass: int = 3) -> None:
         self.capacity = max(1, int(capacity))
+        self.max_bypass = max(1, int(max_bypass))
         self._used = 0
-        self._wait_lock = asyncio.Lock()
         self._cond = asyncio.Condition()
+        self._heavy_waiters = 0
+        self._bypass_count = 0
 
     @contextlib.asynccontextmanager
     async def acquire(self, cost: int = 1):
         need = max(1, min(int(cost), self.capacity))
-        async with self._wait_lock:
-            async with self._cond:
-                while self._used + need > self.capacity:
+        is_heavy = need > 1
+        async with self._cond:
+            if is_heavy:
+                self._heavy_waiters += 1
+            try:
+                while True:
+                    can_fit = (self._used + need) <= self.capacity
+                    bypass = (
+                        not is_heavy
+                        and self._heavy_waiters > 0
+                        and self._bypass_count >= self.max_bypass
+                    )
+                    if can_fit and not bypass:
+                        self._used += need
+                        if is_heavy:
+                            self._bypass_count = 0
+                        elif self._heavy_waiters > 0:
+                            self._bypass_count += 1
+                        break
                     await self._cond.wait()
-                self._used += need
+            finally:
+                if is_heavy:
+                    self._heavy_waiters = max(0, self._heavy_waiters - 1)
+                    if self._heavy_waiters == 0:
+                        self._bypass_count = 0
         try:
             yield
         finally:
             async with self._cond:
                 self._used = max(0, self._used - need)
                 self._cond.notify_all()
+
+
+def _order_pending_segments(
+    pending: Sequence[ManifestSegment],
+    cost_fn: Callable[[ManifestSegment], int],
+    capacity: int,
+) -> list[ManifestSegment]:
+    """Order pending segments as capacity-aligned longest-processing-time rounds.
+
+    Each round fills the GPU with up to ``capacity // 2`` two-slot (dialogue)
+    segments, then tops the remaining slots up with one-slot narration so the
+    heavy requests and the light ones overlap instead of blocking each other.
+    """
+    if capacity < 2:
+        return sorted(pending, key=lambda segment: len(segment.ttsText), reverse=True)
+    heavy = sorted(
+        (segment for segment in pending if cost_fn(segment) >= 2),
+        key=lambda segment: len(segment.ttsText),
+        reverse=True,
+    )
+    light = sorted(
+        (segment for segment in pending if cost_fn(segment) < 2),
+        key=lambda segment: len(segment.ttsText),
+        reverse=True,
+    )
+    ordered: list[ManifestSegment] = []
+    while heavy:
+        used = 0
+        while heavy and used + 2 <= capacity:
+            ordered.append(heavy.pop(0))
+            used += 2
+        while light and used < capacity:
+            ordered.append(light.pop(0))
+            used += 1
+    ordered.extend(light)
+    return ordered
+
+
+def _speed_deviation(tts_text: str, duration_ms: int) -> float:
+    """Distance of a candidate from the accepted speech-speed window.
+
+    Short utterances are compared in seconds of duration, longer ones in
+    characters per second after subtracting the official-vocal-tag breathing
+    bonus.  ``0.0`` means the candidate already sits inside the window.
+    """
+    if duration_ms <= 0:
+        return float("inf")
+    effective_chars, tag_count = count_effective_chars(tts_text)
+    duration_sec = duration_ms / 1000.0
+    tag_bonus_sec = tag_count * 0.6
+    if effective_chars < 6:
+        min_sec = 0.15
+        max_sec = 3.5 + tag_bonus_sec
+        if duration_sec < min_sec:
+            return min_sec - duration_sec
+        if duration_sec > max_sec:
+            return duration_sec - max_sec
+        return 0.0
+    speech_sec = max(0.15, duration_sec - tag_bonus_sec)
+    cps = effective_chars / speech_sec
+    max_cps = 9.2 if effective_chars <= 12 else 7.5
+    if cps < 2.0:
+        return 2.0 - cps
+    if cps > max_cps:
+        return cps - max_cps
+    return 0.0
 
 
 def planned_segment_to_dict(segment: PlannedSegment) -> dict[str, Any]:
@@ -171,6 +270,8 @@ class StudioWorker:
         self.asr_transcriber = asr_transcriber
         self._wake = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
+        self._prefetch_task: asyncio.Task[None] | None = None
+        self._plan_lock = asyncio.Lock()
         self._stopping = False
         self._paused = False
 
@@ -200,11 +301,13 @@ class StudioWorker:
         self._stopping = True
         self._wake.set()
         task, self._task = self._task, None
-        if task is None:
-            return
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError, Exception):
-            await task
+        prefetch, self._prefetch_task = self._prefetch_task, None
+        pending_tasks = [item for item in (task, prefetch) if item is not None]
+        for item in pending_tasks:
+            item.cancel()
+        for item in pending_tasks:
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await item
 
     def notify(self) -> None:
         self._wake.set()
@@ -247,6 +350,8 @@ class StudioWorker:
     # -- chapter pipeline ----------------------------------------------
     async def process_chapter(self, book_hash: str, content_digest: str) -> None:
         """Direct, synthesise and publish one chapter (awaitable in tests)."""
+        chapter_start_ts = time.monotonic()
+        chapter_stats = {"retries": 0, "skipped_encodes": 0}
         source = self.pack_store.load_source(book_hash, content_digest)
         if source is None:
             raise ValueError(f"Missing source.json for {content_digest}")
@@ -256,10 +361,15 @@ class StudioWorker:
 
         plan = self.pack_store.load_plan(book_hash, content_digest)
         items: Any = plan.get("segments") if isinstance(plan, dict) else plan
-        if not isinstance(items, list) or not items:
-            plan = await self._build_plan(source)
-            self.pack_store.save_plan(book_hash, content_digest, plan)
-            items = plan.get("segments") or []
+        prefetch_hit = isinstance(items, list) and bool(items)
+        if not prefetch_hit:
+            async with self._plan_lock:
+                plan = self.pack_store.load_plan(book_hash, content_digest)
+                items = plan.get("segments") if isinstance(plan, dict) else plan
+                if not isinstance(items, list) or not items:
+                    plan = await self._build_plan(source)
+                    self.pack_store.save_plan(book_hash, content_digest, plan)
+                    items = plan.get("segments") or []
 
         segments = [
             _coerce_segment(item, index) for index, item in enumerate(items)
@@ -268,6 +378,13 @@ class StudioWorker:
         self.pack_store.update_chapter_progress(
             book_hash, content_digest, status="synthesizing", total_segments=total
         )
+        if (
+            int(getattr(self.config, "director_prefetch_chapters", 1) or 0) > 0
+            and str(getattr(self.config, "llm_base_url", "") or "").strip()
+            and not self._paused
+            and not self._stopping
+        ):
+            self._schedule_prefetch(book_hash, content_digest)
 
         results = self.pack_store.load_segment_results(book_hash, content_digest)
         completed = 0
@@ -282,21 +399,53 @@ class StudioWorker:
                 continue
             pending.append(segment)
 
+        dirty_since_flush = 0
+        last_flush_ts = time.monotonic()
+        flush_interval = max(
+            1, int(getattr(self.config, "segment_flush_interval", 5) or 5)
+        )
+
         if pending:
             capacity = max(
                 1, int(getattr(self.config, "tts_parallel_slots", 1) or 1)
             )
             slot_budget = _SlotBudget(capacity)
-            # One extra in-flight segment lets FFmpeg postprocessing and the
-            # disk write overlap the next GPU synthesis even at capacity == 1.
-            in_flight_sem = asyncio.Semaphore(capacity + 1)
+            # Extra in-flight segments let FFmpeg postprocessing and the disk
+            # write overlap the next GPU synthesis even at capacity == 1.
+            in_flight_sem = asyncio.Semaphore(capacity + 2)
             io_lock = asyncio.Lock()
+            flush_lock = asyncio.Lock()
+
+            async def _flush_progress() -> None:
+                nonlocal dirty_since_flush, last_flush_ts
+                async with flush_lock:
+                    async with io_lock:
+                        if dirty_since_flush <= 0:
+                            return
+                        snapshot = dict(results)
+                        done_count = completed
+                        dirty_since_flush = 0
+                        last_flush_ts = time.monotonic()
+                    await asyncio.to_thread(
+                        self.pack_store.save_segment_results,
+                        book_hash,
+                        content_digest,
+                        snapshot,
+                    )
+                    await asyncio.to_thread(
+                        self.pack_store.update_chapter_progress,
+                        book_hash,
+                        content_digest,
+                        completed_segments=done_count,
+                        total_segments=total,
+                        progress=self._progress(done_count, total),
+                    )
 
             async def _run_one(segment: ManifestSegment) -> None:
-                nonlocal completed
+                nonlocal completed, dirty_since_flush
                 async with in_flight_sem:
                     result = await self._synthesize_segment(
-                        segment, slot_budget=slot_budget
+                        segment, slot_budget=slot_budget, stats=chapter_stats
                     )
                     opus = result.pop("opus")
                     await asyncio.to_thread(
@@ -309,28 +458,22 @@ class StudioWorker:
                     async with io_lock:
                         results[segment.segmentId] = result
                         completed += 1
-                        snapshot = dict(results)
-                        done_count = completed
-                        await asyncio.to_thread(
-                            self.pack_store.save_segment_results,
-                            book_hash,
-                            content_digest,
-                            snapshot,
+                        dirty_since_flush += 1
+                        should_flush = (
+                            dirty_since_flush >= flush_interval
+                            or (time.monotonic() - last_flush_ts) >= 2.0
                         )
-                        await asyncio.to_thread(
-                            self.pack_store.update_chapter_progress,
-                            book_hash,
-                            content_digest,
-                            completed_segments=done_count,
-                            total_segments=total,
-                            progress=self._progress(done_count, total),
-                        )
+                    if should_flush:
+                        await _flush_progress()
 
+            ordered_pending = _order_pending_segments(
+                pending, self._segment_slot_cost, capacity
+            )
             tasks = [
                 asyncio.create_task(
                     _run_one(segment), name=f"segment-{segment.segmentId}"
                 )
-                for segment in pending
+                for segment in ordered_pending
             ]
             try:
                 await asyncio.gather(*tasks)
@@ -339,15 +482,21 @@ class StudioWorker:
                     if not task.done():
                         task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
+                if dirty_since_flush > 0:
+                    await asyncio.shield(_flush_progress())
                 raise
-
-        self.pack_store.update_chapter_progress(
-            book_hash,
-            content_digest,
-            completed_segments=completed,
-            total_segments=total,
-            progress=self._progress(completed, total),
-        )
+            if dirty_since_flush > 0:
+                await asyncio.shield(_flush_progress())
+        else:
+            # Cached-resume chapters never synthesise, so persist their final
+            # progress here; synthesised chapters are covered by the flush.
+            self.pack_store.update_chapter_progress(
+                book_hash,
+                content_digest,
+                completed_segments=completed,
+                total_segments=total,
+                progress=self._progress(completed, total),
+            )
         director_mode = (
             str(plan.get("directorMode") or "") if isinstance(plan, dict) else ""
         )
@@ -360,6 +509,222 @@ class StudioWorker:
             results,
             director_mode=director_mode,
         )
+
+        cfg1 = sum(1 for seg in segments if self._segment_slot_cost(seg) == 1)
+        cfg2 = len(segments) - cfg1
+        audio_s = (
+            sum(
+                int((results.get(seg.segmentId) or {}).get("durationMs") or 0)
+                for seg in segments
+            )
+            / 1000.0
+        )
+        wall_s = max(0.001, time.monotonic() - chapter_start_ts)
+        rtf = audio_s / wall_s
+        logger.info(
+            "Chapter ready: digest=%s segments=%d cfg1=%d cfg2=%d retries=%d "
+            "skipped_encodes=%d prefetch_hit=%s audio_s=%.1f wall_s=%.1f rtf=%.2fx",
+            content_digest,
+            total,
+            cfg1,
+            cfg2,
+            chapter_stats["retries"],
+            chapter_stats["skipped_encodes"],
+            prefetch_hit,
+            audio_s,
+            wall_s,
+            rtf,
+        )
+
+    # -- cross-chapter director prefetch --------------------------------
+    def _schedule_prefetch(
+        self, current_book_hash: str, current_digest: str
+    ) -> None:
+        if self._prefetch_task is not None and not self._prefetch_task.done():
+            return
+        if not hasattr(self.pack_store, "get_upcoming_pending_chapters"):
+            return
+        self._prefetch_task = asyncio.create_task(
+            self._prefetch_loop(current_book_hash, current_digest),
+            name="studio-prefetch",
+        )
+
+    async def _prefetch_loop(
+        self, current_book_hash: str, current_digest: str
+    ) -> None:
+        """Direct upcoming chapter plans while the current one is synthesising."""
+        try:
+            if not str(getattr(self.config, "llm_base_url", "") or "").strip():
+                return
+            limit = max(
+                0,
+                min(
+                    3,
+                    int(
+                        getattr(self.config, "director_prefetch_chapters", 1)
+                        or 0
+                    ),
+                ),
+            )
+            if limit <= 0:
+                return
+            candidates = self._prefetch_candidates(
+                current_book_hash, current_digest, limit
+            )
+            for book_hash, row in candidates:
+                if self._paused or self._stopping:
+                    return
+                digest = str(row.get("content_digest") or "")
+                if not digest:
+                    continue
+                async with self._plan_lock:
+                    if self._paused or self._stopping:
+                        return
+                    status = self._chapter_status(book_hash, digest)
+                    if not status or str(status.get("status") or "") != "pending":
+                        continue
+                    if self._plan_has_segments(book_hash, digest):
+                        continue
+                    next_source = self.pack_store.load_source(book_hash, digest)
+                    if next_source is None:
+                        continue
+                    try:
+                        plan = await self._build_plan(next_source)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        logger.warning(
+                            "Director prefetch failed for %s: %s", digest, exc
+                        )
+                        continue
+                    if self._stopping:
+                        continue
+                    # The book may have been deleted while the LLM was running.
+                    status = self._chapter_status(book_hash, digest)
+                    if not status or str(status.get("status") or "") != "pending":
+                        continue
+                    self.pack_store.save_plan(book_hash, digest, plan)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # never let prefetch break the worker loop
+            logger.warning("Director prefetch stopped: %s", exc)
+
+    def _prefetch_candidates(
+        self, current_book_hash: str, current_digest: str, limit: int
+    ) -> list[tuple[str, dict[str, Any]]]:
+        candidates: list[tuple[str, dict[str, Any]]] = []
+        rows = self._upcoming_pending_chapters(
+            book_hash=current_book_hash,
+            exclude_digests={current_digest},
+            limit=max(limit * 4, 4),
+        )
+        for row in rows:
+            digest = str(row.get("content_digest") or "")
+            if not digest or digest == current_digest:
+                continue
+            if self._plan_has_segments(current_book_hash, digest):
+                continue
+            if self._has_earlier_unplanned_chapter(current_book_hash, row):
+                continue
+            candidates.append((current_book_hash, row))
+            if len(candidates) >= limit:
+                return candidates
+        if candidates:
+            return candidates
+        # Fall back to the earliest eligible chapter of another book.  Each
+        # candidate is re-checked so CastStore chapter order is never skipped.
+        for row in self._upcoming_pending_chapters(
+            book_hash=None,
+            exclude_digests={current_digest},
+            limit=max(limit * 4, 8),
+        ):
+            book_hash = str(row.get("book_hash") or "")
+            digest = str(row.get("content_digest") or "")
+            if not book_hash or book_hash == current_book_hash or not digest:
+                continue
+            if self._plan_has_segments(book_hash, digest):
+                continue
+            if self._has_earlier_unplanned_chapter(book_hash, row):
+                continue
+            candidates.append((book_hash, row))
+            break
+        return candidates
+
+    def _upcoming_pending_chapters(
+        self,
+        *,
+        book_hash: str | None,
+        exclude_digests: set[str],
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        try:
+            rows = self.pack_store.get_upcoming_pending_chapters(
+                book_hash=book_hash,
+                exclude_digests=exclude_digests,
+                limit=limit,
+            )
+        except Exception as exc:
+            logger.warning("Unable to list chapters for prefetch: %s", exc)
+            return []
+        return [row for row in (rows or []) if isinstance(row, dict)]
+
+    def _chapter_status(
+        self, book_hash: str, content_digest: str
+    ) -> dict[str, Any] | None:
+        try:
+            row = self.pack_store.get_chapter_status(book_hash, content_digest)
+        except Exception as exc:
+            logger.warning("Unable to read chapter status for prefetch: %s", exc)
+            return None
+        return row if isinstance(row, dict) else None
+
+    def _plan_has_segments(self, book_hash: str, content_digest: str) -> bool:
+        try:
+            plan = self.pack_store.load_plan(book_hash, content_digest)
+        except Exception:
+            return False
+        items = plan.get("segments") if isinstance(plan, dict) else plan
+        return isinstance(items, list) and bool(items)
+
+    def _has_earlier_unplanned_chapter(
+        self, book_hash: str, candidate: dict[str, Any]
+    ) -> bool:
+        getter = getattr(self.pack_store, "get_book_chapters", None)
+        if getter is None:
+            return True
+        try:
+            rows = list(getter(book_hash))
+        except Exception as exc:
+            logger.warning(
+                "Unable to inspect chapter order for %s: %s", book_hash, exc
+            )
+            return True
+        candidate_index = int(candidate.get("chapter_index") or 0)
+        candidate_updated = float(candidate.get("updated_at") or 0.0)
+        candidate_digest = str(candidate.get("content_digest") or "")
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            row_index = int(row.get("chapter_index") or 0)
+            row_updated = float(row.get("updated_at") or 0.0)
+            earlier = row_index < candidate_index or (
+                row_index == candidate_index and row_updated < candidate_updated
+            )
+            if not earlier:
+                continue
+            digest = str(row.get("content_digest") or "")
+            if not digest or digest == candidate_digest:
+                continue
+            if str(row.get("status") or "") not in {
+                "pending",
+                "directing",
+                "failed",
+            }:
+                continue
+            if self._plan_has_segments(book_hash, digest):
+                continue
+            return True
+        return False
 
     @staticmethod
     def _progress(completed: int, total: int) -> float:
@@ -491,14 +856,12 @@ class StudioWorker:
             getattr(director, "last_director_mode", "") or "rule_only"
         )
         if book_hash:
-            # Refresh per-speaker counters first, then merge the director's
-            # richer cast (gender/persona/voice) without double counting lines.
-            self.cast_store.update_after_chapter(
-                book_hash,
-                chapter_index,
-                spans,
-                valid_voice_ids=valid_voice_ids,
-            )
+            for primary_name, alias_name in getattr(
+                director, "last_alias_merges", ()
+            ):
+                self.cast_store.merge_alias(
+                    book_hash, primary_name, alias_name
+                )
             self.cast_store.merge_cast(
                 book_hash, cast, valid_voice_ids=valid_voice_ids
             )
@@ -553,6 +916,7 @@ class StudioWorker:
         *,
         forced_seed: int | None = None,
         slot_budget: _SlotBudget | None = None,
+        stats: dict[str, int] | None = None,
     ) -> dict[str, Any]:
         retries = max(int(self.config.max_quality_retries or 0), 0)
         base_seed = (
@@ -562,7 +926,8 @@ class StudioWorker:
         )
         cost = self._segment_slot_cost(segment)
         best: dict[str, Any] | None = None
-        best_rank = len(_QUALITY_RANK) + 1
+        best_score = (len(_QUALITY_RANK) + 1, float("inf"))
+        attempts_done = 0
         for attempt in range(retries + 1):
             seed = base_seed + attempt
             await self.priority_gate.wait_for_idle()
@@ -586,17 +951,76 @@ class StudioWorker:
                     seed=seed,
                     split_chars=int(self.config.max_segment_chars or 150),
                 )
-            # The GPU slot is released above before the CPU/disk heavy encode.
+            # The GPU slot is released above; run the cheap in-memory PCM
+            # pre-check before paying for an Opus encode.
+            raw_pcm, rate = strip_wav_header_if_needed(pcm, SAMPLE_RATE)
+            preprocessed = preprocess_pcm_in_memory(raw_pcm, rate)
+            est_duration_ms = pcm_duration_ms(preprocessed, rate)
+            flag, note = evaluate_speech_speed(
+                segment.ttsText, est_duration_ms
+            )
+            attempts_done = attempt + 1
+            if flag != "ok":
+                if attempt < retries and stats is not None:
+                    stats["skipped_encodes"] = (
+                        stats.get("skipped_encodes", 0) + 1
+                    )
+                candidate = {
+                    "segmentId": segment.segmentId,
+                    "audioFile": f"{segment.segmentId}.opus",
+                    "durationMs": est_duration_ms,
+                    "qualityFlag": flag,
+                    "qualityNote": note,
+                    "seed": seed,
+                    "opus": None,
+                    "_pcm": pcm,
+                }
+                score = (
+                    _QUALITY_RANK.get(flag, 2),
+                    _speed_deviation(segment.ttsText, est_duration_ms),
+                )
+                if score < best_score:
+                    best, best_score = candidate, score
+                if attempt == retries:
+                    break
+                continue
+            asr_mode = self.config.resolved_asr_check_mode()
+            need_asr = should_run_asr_check(
+                asr_mode, segment.ttsText, est_duration_ms, quality_flag=flag
+            )
+            if not need_asr:
+                # No ASR gate: keep the PCM candidate and encode it once after
+                # the loop instead of encoding every attempt.
+                candidate = {
+                    "segmentId": segment.segmentId,
+                    "audioFile": f"{segment.segmentId}.opus",
+                    "durationMs": est_duration_ms,
+                    "qualityFlag": flag,
+                    "qualityNote": note,
+                    "seed": seed,
+                    "opus": None,
+                    "_pcm": pcm,
+                }
+                score = (
+                    _QUALITY_RANK.get(flag, 2),
+                    _speed_deviation(segment.ttsText, est_duration_ms),
+                )
+                if score < best_score:
+                    best, best_score = candidate, score
+                break
             opus = await asyncio.to_thread(
                 postprocess_pcm_to_opus,
                 pcm,
                 SAMPLE_RATE,
                 self.config.opus_bitrate,
                 self.config.ffmpeg_bin,
+                compression_level=self.config.opus_compression_level,
             )
             duration_ms = await self._measure_opus_duration_ms(opus)
             flag, note = evaluate_speech_speed(segment.ttsText, duration_ms)
-            if flag == "ok" and self.config.asr_check_enabled:
+            if flag == "ok" and should_run_asr_check(
+                asr_mode, segment.ttsText, duration_ms, quality_flag=flag
+            ):
                 asr_flag, asr_note = await asyncio.to_thread(
                     evaluate_asr_quality,
                     opus,
@@ -606,6 +1030,8 @@ class StudioWorker:
                     max_cer=self.config.asr_check_max_cer,
                     transcriber=self._asr_transcriber,
                     ffmpeg_bin=self.config.ffmpeg_bin,
+                    device=self.config.asr_check_device,
+                    compute_type=self.config.asr_check_compute_type,
                 )
                 if asr_flag == "warn_asr":
                     flag, note = "warn_asr", asr_note
@@ -617,14 +1043,38 @@ class StudioWorker:
                 "qualityNote": note,
                 "seed": seed,
                 "opus": opus,
+                "_pcm": pcm,
             }
-            rank = _QUALITY_RANK.get(flag, 2)
-            if rank < best_rank:
-                best, best_rank = candidate, rank
+            score = (
+                _QUALITY_RANK.get(flag, 2),
+                _speed_deviation(segment.ttsText, duration_ms),
+            )
+            if score < best_score:
+                best, best_score = candidate, score
             if flag == "ok":
                 break
         if best is None:  # pragma: no cover - retries >= 0 always runs once
             raise RuntimeError(f"Unable to synthesise {segment.segmentId}")
+        if stats is not None and attempts_done > 1:
+            stats["retries"] = stats.get("retries", 0) + attempts_done - 1
+        winning_pcm = best.pop("_pcm")
+        if best["opus"] is None:
+            opus = await asyncio.to_thread(
+                postprocess_pcm_to_opus,
+                winning_pcm,
+                SAMPLE_RATE,
+                self.config.opus_bitrate,
+                self.config.ffmpeg_bin,
+                compression_level=self.config.opus_compression_level,
+            )
+            duration_ms = await self._measure_opus_duration_ms(opus)
+            final_flag, final_note = evaluate_speech_speed(
+                segment.ttsText, duration_ms
+            )
+            best["opus"] = opus
+            best["durationMs"] = duration_ms
+            best["qualityFlag"] = final_flag
+            best["qualityNote"] = final_note
         return best
 
     @staticmethod

@@ -432,6 +432,58 @@ class PackStore:
             ).fetchone()
         return dict(row) if row is not None else None
 
+    def get_upcoming_pending_chapters(
+        self,
+        *,
+        book_hash: str | None = None,
+        exclude_digests: set[str] | None = None,
+        limit: int = 2,
+    ) -> list[dict[str, Any]]:
+        """Return the next pending chapters in queue order for prefetching."""
+        if limit <= 0:
+            return []
+        excluded = {
+            str(digest).strip().lower() for digest in (exclude_digests or set())
+        }
+        if book_hash:
+            sql = (
+                "SELECT * FROM chapters WHERE status = 'pending'"
+                " AND book_hash = ?"
+                " ORDER BY chapter_index ASC, updated_at ASC"
+            )
+            params: tuple[Any, ...] = (self.validate_book_hash(book_hash),)
+        else:
+            sql = (
+                "SELECT * FROM chapters WHERE status = 'pending'"
+                " ORDER BY chapter_index ASC, updated_at ASC"
+            )
+            params = ()
+        with self._connection() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        matched = [
+            row
+            for row in rows
+            if str(row["content_digest"]).strip().lower() not in excluded
+        ]
+        return [dict(row) for row in matched[:limit]]
+
+    def invalidate_pending_plans(self, book_hash: str) -> int:
+        """Delete cached plans for pending chapters; return how many were removed."""
+        book_hash = self.validate_book_hash(book_hash)
+        with self._connection() as conn:
+            rows = conn.execute(
+                "SELECT content_digest FROM chapters WHERE book_hash = ?"
+                " AND status = 'pending'",
+                (book_hash,),
+            ).fetchall()
+        removed = 0
+        for row in rows:
+            path = self.plan_path(book_hash, str(row["content_digest"]))
+            if path.is_file():
+                path.unlink()
+                removed += 1
+        return removed
+
     def update_chapter_progress(
         self,
         book_hash: str,

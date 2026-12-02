@@ -49,10 +49,23 @@ class StudioConfig:
     max_quality_retries: int = 3
     tts_parallel_slots: int = 1
 
+    # -- Tier 2 pipeline tuning -----------------------------------------
+    narration_cfg_gating: bool = True
+    filter_neutral_emotions: bool = True
+    opus_compression_level: int = 5
+    director_prefetch_chapters: int = 1
+    segment_flush_interval: int = 5
+
     # -- Stage 3 ASR quality check --------------------------------------
+    # ``asr_check_mode`` is the authoritative switch ("off" | "selective" |
+    # "all"); ``asr_check_enabled`` is the legacy boolean, still honoured for
+    # callers that build the dataclass directly.
+    asr_check_mode: str = "off"
     asr_check_enabled: bool = False
     asr_check_model: str = "tiny"
     asr_check_max_cer: float = 0.25
+    asr_check_device: str = "cpu"
+    asr_check_compute_type: str = "int8"
 
     # -- Stage 4 multi-engine TTS ---------------------------------------
     tts_provider: str = "breeze-cpp"
@@ -80,6 +93,15 @@ class StudioConfig:
             return Path(self.data_dir).expanduser()
         return (Path(root) if root is not None else BASE_DIR) / "data"
 
+    def resolved_asr_check_mode(self) -> str:
+        """Normalised ASR check mode, honouring the legacy ``enabled`` flag."""
+        mode = str(self.asr_check_mode or "").strip().lower()
+        if mode in {"selective", "all"}:
+            return mode
+        if self.asr_check_enabled:
+            return "all"
+        return "off"
+
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
 
@@ -95,9 +117,12 @@ class StudioConfig:
         nested = values.get("asr_check")
         if isinstance(nested, Mapping):
             for source, target in (
+                ("mode", "asr_check_mode"),
                 ("enabled", "asr_check_enabled"),
                 ("model", "asr_check_model"),
                 ("max_cer", "asr_check_max_cer"),
+                ("device", "asr_check_device"),
+                ("compute_type", "asr_check_compute_type"),
             ):
                 if nested.get(source) is not None:
                     normalized[target] = nested[source]
@@ -108,6 +133,12 @@ class StudioConfig:
             normalized[key] = value
         for key, value in normalized.items():
             setattr(cfg, key, _coerce(key, value))
+        # Legacy ``enabled: true`` without an explicit mode means "check all".
+        raw_mode = normalized.get("asr_check_mode")
+        if cfg.asr_check_enabled and (
+            raw_mode is None or not str(raw_mode).strip()
+        ):
+            cfg.asr_check_mode = "all"
         return cfg
 
 
@@ -117,6 +148,9 @@ _INT_DEFAULTS = {
     "max_quality_retries": 3,
     "tts_parallel_slots": 1,
     "llm_max_retries": 1,
+    "opus_compression_level": 5,
+    "director_prefetch_chapters": 1,
+    "segment_flush_interval": 5,
 }
 _FLOAT_DEFAULTS = {
     "default_dialogue_cfg": 2.5,
@@ -137,6 +171,12 @@ def _coerce(key: str, value: Any) -> Any:
             return max(1, parsed)
         if key == "llm_max_retries":
             return max(0, parsed)
+        if key == "opus_compression_level":
+            return max(0, min(10, parsed))
+        if key == "director_prefetch_chapters":
+            return max(0, min(3, parsed))
+        if key == "segment_flush_interval":
+            return max(1, parsed)
         return parsed
     if key in _FLOAT_DEFAULTS:
         try:
@@ -146,10 +186,22 @@ def _coerce(key: str, value: Any) -> Any:
         if key == "llm_timeout_sec":
             return parsed if parsed > 0 else _FLOAT_DEFAULTS[key]
         return parsed
-    if key in {"chapter_title_announce", "asr_check_enabled"}:
+    if key in {
+        "chapter_title_announce",
+        "asr_check_enabled",
+        "narration_cfg_gating",
+        "filter_neutral_emotions",
+    }:
         if isinstance(value, bool):
             return value
         return str(value).strip().lower() in _TRUE_TEXT
+    if key == "asr_check_mode":
+        mode = str(value or "").strip().lower()
+        return mode if mode in {"off", "selective", "all"} else "off"
+    if key == "asr_check_device":
+        return str(value).strip() or "cpu"
+    if key == "asr_check_compute_type":
+        return str(value).strip().lower() or "int8"
     return str(value)
 
 
@@ -200,9 +252,17 @@ def _apply_env_overrides(config: StudioConfig) -> None:
         "BREEZE_CHAPTER_TITLE_ANNOUNCE": "chapter_title_announce",
         "BREEZE_MAX_QUALITY_RETRIES": "max_quality_retries",
         "BREEZE_TTS_PARALLEL_SLOTS": "tts_parallel_slots",
+        "BREEZE_NARRATION_CFG_GATING": "narration_cfg_gating",
+        "BREEZE_FILTER_NEUTRAL_EMOTIONS": "filter_neutral_emotions",
+        "BREEZE_OPUS_COMPRESSION_LEVEL": "opus_compression_level",
+        "BREEZE_DIRECTOR_PREFETCH_CHAPTERS": "director_prefetch_chapters",
+        "BREEZE_SEGMENT_FLUSH_INTERVAL": "segment_flush_interval",
+        "BREEZE_ASR_CHECK_MODE": "asr_check_mode",
         "BREEZE_ASR_CHECK_ENABLED": "asr_check_enabled",
         "BREEZE_ASR_CHECK_MODEL": "asr_check_model",
         "BREEZE_ASR_CHECK_MAX_CER": "asr_check_max_cer",
+        "BREEZE_ASR_CHECK_DEVICE": "asr_check_device",
+        "BREEZE_ASR_CHECK_COMPUTE_TYPE": "asr_check_compute_type",
         "BREEZE_TTS_PROVIDER": "tts_provider",
         "BREEZE_COMPAT_TTS_BASE_URL": "compat_tts_base_url",
         "BREEZE_COMPAT_TTS_API_KEY": "compat_tts_api_key",

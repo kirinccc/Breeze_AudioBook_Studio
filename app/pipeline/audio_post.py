@@ -1,9 +1,10 @@
 """PCM postprocessing helpers built on FFmpeg.
 
 The upstream breeze-server returns raw 16-bit mono PCM at 24 kHz.  Android's
-Inkpaper client expects Ogg/Opus (48 kHz) or MP3.  The chain below trims edge
-silence, applies a *clamped* loudness gain (so whispers stay quieter than
-shouts), limits peaks, adds short fades, and resamples to 48 kHz.
+Inkpaper client expects Ogg/Opus (48 kHz) or MP3.  Edge silence and short fades
+are handled in memory on 10 ms blocks (no gain is ever applied there), while
+FFmpeg only applies a *clamped* loudness gain (so whispers stay quieter than
+shouts), limits peaks, and resamples to 48 kHz.
 """
 
 from __future__ import annotations
@@ -22,22 +23,12 @@ from pathlib import Path
 SAMPLE_RATE = 24000
 OPUS_SAMPLE_RATE = 48000
 
-_SILENCE_FRONT = (
-    "silenceremove=start_periods=1:start_duration=0.02:"
-    "start_threshold=-45dB:start_silence=0.03"
-)
-_SILENCE_BACK = (
-    "silenceremove=start_periods=1:start_duration=0.02:"
-    "start_threshold=-45dB:start_silence=0.05"
-)
 # ``level=0`` disables the limiter's automatic makeup gain: whispers must stay
 # quieter than shouts after postprocessing.
 _LIMITERS = (
     "alimiter=limit=-1.5dB:attack=5:release=50:level=0",
     "alimiter=limit=-1.5dB:attack=5:release=50",
 )
-_FADE_IN = "afade=t=in:st=0:d=0.008"
-_FADE_OUT = "areverse,afade=t=in:st=0:d=0.008,areverse"
 
 
 def resolve_ffmpeg_bin(configured: str = "") -> str:
@@ -154,6 +145,117 @@ def _pcm_samples(pcm: bytes) -> array:
     return samples
 
 
+def _samples_to_pcm(samples: array) -> bytes:
+    """Serialise ``array("h")`` back to little-endian s16 bytes."""
+    if sys.byteorder != "little":  # pragma: no cover - big-endian hosts
+        samples = array("h", samples)
+        samples.byteswap()
+    return samples.tobytes()
+
+
+def pcm_duration_ms(pcm: bytes, sample_rate: int = SAMPLE_RATE) -> int:
+    """Return the duration of raw mono s16le PCM in whole milliseconds."""
+    return int((len(pcm) // 2) * 1000 / max(1, int(sample_rate)))
+
+
+def preprocess_pcm_in_memory(
+    pcm: bytes,
+    sample_rate: int = SAMPLE_RATE,
+    *,
+    threshold_db: float = -45.0,
+    min_active_ms: int = 20,
+    pad_start_ms: int = 30,
+    pad_end_ms: int = 50,
+    fade_ms: int = 8,
+) -> bytes:
+    """Trim edge silence and fade head/tail of raw s16le PCM in memory.
+
+    FFmpeg's ``silenceremove``/``areverse``/``afade`` chain costs several full
+    audio passes; scanning 10 ms blocks here is much cheaper.  Only attenuation
+    fades are applied, so the result can never clip.
+    """
+    if not pcm or len(pcm) < 2:
+        return pcm
+    total_samples = len(pcm) // 2
+    if total_samples <= 0:
+        return pcm
+
+    rate = max(1, int(sample_rate))
+    block_samples = max(1, int(rate * 10 / 1000))
+    min_active_blocks = max(1, math.ceil(min_active_ms / 10))
+    threshold_amplitude = 32768.0 * (10.0 ** (threshold_db / 20.0))
+    threshold_square = threshold_amplitude * threshold_amplitude
+    samples = _pcm_samples(pcm)
+    block_count = (total_samples + block_samples - 1) // block_samples
+
+    def block_is_active(index: int) -> bool:
+        begin = index * block_samples
+        block = samples[begin : begin + block_samples]
+        if not block:
+            return False
+        mean_square = sum(map(operator.mul, block, block)) / len(block)
+        return mean_square > threshold_square
+
+    first_sample: int | None = None
+    run = 0
+    run_start = 0
+    for index in range(block_count):
+        if block_is_active(index):
+            if run == 0:
+                run_start = index
+            run += 1
+            if run >= min_active_blocks:
+                first_sample = run_start * block_samples
+                break
+        else:
+            run = 0
+    if first_sample is None:
+        return pcm
+
+    last_sample: int | None = None
+    run = 0
+    run_end = total_samples
+    for index in range(block_count - 1, -1, -1):
+        if block_is_active(index):
+            if run == 0:
+                run_end = (index + 1) * block_samples
+            run += 1
+            if run >= min_active_blocks:
+                last_sample = min(run_end, total_samples)
+                break
+        else:
+            run = 0
+    if last_sample is None:  # pragma: no cover - forward scan already matched
+        last_sample = total_samples
+
+    start = max(0, first_sample - int(rate * pad_start_ms / 1000))
+    end = min(total_samples, last_sample + int(rate * pad_end_ms / 1000))
+    if end <= start:
+        return pcm
+
+    start_byte = start * 2
+    end_byte = end * 2
+    length_samples = end - start
+    fade_samples = min(int(rate * fade_ms / 1000), length_samples // 2)
+    if fade_samples <= 0:
+        return pcm[start_byte:end_byte]
+
+    head = _pcm_samples(pcm[start_byte : start_byte + fade_samples * 2])
+    tail = _pcm_samples(pcm[end_byte - fade_samples * 2 : end_byte])
+    if len(head) != fade_samples or len(tail) != fade_samples:
+        return pcm[start_byte:end_byte]  # pragma: no cover - defensive
+    for index in range(fade_samples):
+        gain = index / fade_samples
+        head[index] = int(head[index] * gain)
+        reverse_index = fade_samples - 1 - index
+        tail[reverse_index] = int(tail[reverse_index] * gain)
+
+    trimmed = bytearray(pcm[start_byte:end_byte])
+    trimmed[: fade_samples * 2] = _samples_to_pcm(head)
+    trimmed[-fade_samples * 2 :] = _samples_to_pcm(tail)
+    return bytes(trimmed)
+
+
 def measure_rms_dbfs(pcm: bytes) -> float:
     """Measure RMS level of raw s16 PCM in dBFS (pure Python)."""
     samples = _pcm_samples(pcm)
@@ -217,33 +319,22 @@ def _run_ffmpeg(
     )
 
 
-def _filter_chain(gain_db: float, trim_silence: bool, limiter: str) -> str:
-    parts: list[str] = []
-    if trim_silence:
-        parts.extend([_SILENCE_FRONT, "areverse", _SILENCE_BACK, "areverse"])
-    parts.extend(
-        [
-            f"volume={gain_db:.2f}dB",
-            limiter,
-            _FADE_IN,
-            _FADE_OUT,
-            f"aresample={OPUS_SAMPLE_RATE}",
-        ]
-    )
-    return ",".join(parts)
+def _filter_chain(gain_db: float, limiter: str) -> str:
+    return f"volume={gain_db:.2f}dB,{limiter},aresample={OPUS_SAMPLE_RATE}"
 
 
 def _filter_candidates(gain_db: float) -> list[str]:
     """Ordered filter chains: preferred first, then compatibility fallbacks."""
-    chains: list[str] = []
-    for limiter in _LIMITERS:
-        for trim in (True, False):
-            chains.append(_filter_chain(gain_db, trim, limiter))
-    return chains
+    return [_filter_chain(gain_db, limiter) for limiter in _LIMITERS]
 
 
 def _encode_ogg_opus(
-    pcm: bytes, sample_rate: int, bitrate: str, ffmpeg_bin: str, filter_chain: str
+    pcm: bytes,
+    sample_rate: int,
+    bitrate: str,
+    ffmpeg_bin: str,
+    filter_chain: str,
+    compression_level: int = 5,
 ) -> bytes:
     base = [
         ffmpeg_bin,
@@ -268,8 +359,18 @@ def _encode_ogg_opus(
         "-ac",
         "1",
     ]
+    level = max(0, min(10, int(compression_level)))
     encoder_options = (
-        ["-c:a", "libopus", "-vbr", "on", "-application", "audio"],
+        [
+            "-c:a",
+            "libopus",
+            "-vbr",
+            "on",
+            "-application",
+            "audio",
+            "-compression_level",
+            str(level),
+        ],
         ["-c:a", "opus", "-strict", "-2"],
     )
     last_error = ""
@@ -330,20 +431,32 @@ def postprocess_pcm_to_opus(
     sample_rate: int = SAMPLE_RATE,
     bitrate: str = "40k",
     ffmpeg_bin: str = "",
+    compression_level: int = 5,
+    *,
+    already_preprocessed: bool = False,
 ) -> bytes:
-    """Trim, balance, limit, fade, resample, and encode PCM as Ogg/Opus."""
+    """Preprocess, balance, limit, resample, and encode PCM as Ogg/Opus."""
     if not pcm:
         raise ValueError("Cannot postprocess empty PCM data")
     audio, rate = strip_wav_header_if_needed(pcm, sample_rate)
     if not audio:
         raise ValueError("PCM payload contains no audio frames")
+    if not already_preprocessed:
+        audio = preprocess_pcm_in_memory(audio, rate)
     ffmpeg = resolve_ffmpeg_bin(ffmpeg_bin)
     gain_db = compute_clamped_gain_db(audio, rate)
 
     last_error: Exception | None = None
     for chain in _filter_candidates(gain_db):
         try:
-            return _encode_ogg_opus(audio, rate, bitrate, ffmpeg, chain)
+            return _encode_ogg_opus(
+                audio,
+                rate,
+                bitrate,
+                ffmpeg,
+                chain,
+                compression_level=compression_level,
+            )
         except RuntimeError as exc:
             last_error = exc
     raise RuntimeError(f"Unable to encode Ogg/Opus: {last_error}")
@@ -361,6 +474,7 @@ def encode_pcm_to_mp3(
     audio, rate = strip_wav_header_if_needed(pcm, sample_rate)
     if not audio:
         raise ValueError("PCM payload contains no audio frames")
+    audio = preprocess_pcm_in_memory(audio, rate)
     ffmpeg = resolve_ffmpeg_bin(ffmpeg_bin)
     gain_db = compute_clamped_gain_db(audio, rate)
 
@@ -465,8 +579,10 @@ __all__ = [
     "measure_rms_dbfs",
     "ogg_opus_duration_ms",
     "opus_duration_ms",
+    "pcm_duration_ms",
     "pcm_to_wav_bytes",
     "postprocess_pcm_to_opus",
+    "preprocess_pcm_in_memory",
     "resolve_ffmpeg_bin",
     "strip_wav_header_if_needed",
     "trim_pcm_silence_for_measurement",
