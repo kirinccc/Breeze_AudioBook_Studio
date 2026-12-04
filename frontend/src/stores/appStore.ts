@@ -1,13 +1,16 @@
 import { reactive } from "vue";
 
 import {
+  ApiError,
   api,
   initDesktopSecret,
+  type BookSummary,
   type DesktopConfigResponse,
   type DesktopConfigValues,
   type DesktopTask,
   type EngineStatus,
   type MetricsResponse,
+  type VoiceProfile,
 } from "../api/client";
 
 export type AppTab =
@@ -27,6 +30,7 @@ export interface AppToast {
 }
 
 export interface AppState {
+  ready: boolean;
   activeTab: AppTab;
   theme: ThemeMode;
   sidebarCollapsed: boolean;
@@ -35,6 +39,12 @@ export interface AppState {
   engineStatus: EngineStatus | null;
   metrics: MetricsResponse | null;
   tasks: DesktopTask[];
+  voices: VoiceProfile[];
+  books: BookSummary[];
+  backendOffline: boolean;
+  consecutivePollFailures: number;
+  needsEngineRestart: boolean;
+  needsAppRestart: boolean;
   configData: DesktopConfigResponse | null;
   toasts: AppToast[];
   showPairModal: boolean;
@@ -55,6 +65,7 @@ const APP_TABS: readonly AppTab[] = [
   "settings",
 ];
 const POLL_INTERVAL_MS = 3000;
+const HIDDEN_POLL_INTERVAL_MS = 15000;
 const TOAST_DURATION_MS = 3200;
 
 const prefersDark =
@@ -112,6 +123,7 @@ function readStoredSidebarCollapsed(): boolean {
 }
 
 export const appStore = reactive<AppState>({
+  ready: false,
   activeTab: readStoredTab(),
   theme: readStoredTheme(),
   sidebarCollapsed: readStoredSidebarCollapsed(),
@@ -120,6 +132,12 @@ export const appStore = reactive<AppState>({
   engineStatus: null,
   metrics: null,
   tasks: [],
+  voices: [],
+  books: [],
+  backendOffline: false,
+  consecutivePollFailures: 0,
+  needsEngineRestart: false,
+  needsAppRestart: false,
   configData: null,
   toasts: [],
   showPairModal: false,
@@ -223,6 +241,34 @@ export function jumpToCast(bookHash: string): void {
 // ---------------------------------------------------------------------------
 
 let pollTimer: number | null = null;
+let pollIntervalMs = POLL_INTERVAL_MS;
+let pollGeneration = 0;
+let activePollRound: Promise<void> | null = null;
+
+let voicesInflight: Promise<VoiceProfile[]> | null = null;
+let booksInflight: Promise<BookSummary[]> | null = null;
+let voicesLoadedOnce = false;
+let booksLoadedOnce = false;
+
+interface PollOutcome {
+  success: boolean;
+  offline: boolean;
+}
+
+let enginePollOutcome: PollOutcome = { success: false, offline: false };
+let metricsPollOutcome: PollOutcome = { success: false, offline: false };
+
+/**
+ * Distinguish a genuinely unreachable backend from an authenticated API error.
+ * Auth/permission failures (401/403) and other 4xx responses mean the backend
+ * is reachable, so they must never raise the offline banner.
+ */
+function isOfflineError(error: unknown): boolean {
+  if (error instanceof ApiError) {
+    return error.status === 0 || error.status >= 500;
+  }
+  return true;
+}
 
 function isLocalEngineUrl(raw: unknown): boolean {
   const value = String(raw ?? "").trim();
@@ -263,11 +309,74 @@ export async function refreshConfig(): Promise<DesktopConfigResponse | null> {
   return appStore.configData;
 }
 
+/**
+ * Load the shared voice catalogue, deduplicating concurrent requests and
+ * reusing the cached value unless `force` is set.
+ */
+export async function refreshVoices(force = false): Promise<VoiceProfile[]> {
+  if (voicesInflight) {
+    return voicesInflight;
+  }
+  if (!force && voicesLoadedOnce && appStore.voices.length > 0) {
+    return appStore.voices;
+  }
+  const pending = (async (): Promise<VoiceProfile[]> => {
+    try {
+      const response = await api.v1.listVoices({ page_size: 200 });
+      appStore.voices = response.voices;
+      voicesLoadedOnce = true;
+    } catch {
+      // Keep the previous catalogue when a refresh fails.
+    }
+    return appStore.voices;
+  })();
+  voicesInflight = pending;
+  try {
+    return await pending;
+  } finally {
+    if (voicesInflight === pending) {
+      voicesInflight = null;
+    }
+  }
+}
+
+/**
+ * Load the shared book catalogue, deduplicating concurrent requests and
+ * reusing the cached value unless `force` is set.
+ */
+export async function refreshBooks(force = false): Promise<BookSummary[]> {
+  if (booksInflight) {
+    return booksInflight;
+  }
+  if (!force && booksLoadedOnce && appStore.books.length > 0) {
+    return appStore.books;
+  }
+  const pending = (async (): Promise<BookSummary[]> => {
+    try {
+      const response = await api.studio.listBooks();
+      appStore.books = response.books;
+      booksLoadedOnce = true;
+    } catch {
+      // Keep the previous catalogue when a refresh fails.
+    }
+    return appStore.books;
+  })();
+  booksInflight = pending;
+  try {
+    return await pending;
+  } finally {
+    if (booksInflight === pending) {
+      booksInflight = null;
+    }
+  }
+}
+
 export async function refreshEngineStatus(): Promise<EngineStatus | null> {
   try {
     appStore.engineStatus = await api.desktop.engineStatus();
-  } catch {
-    // Polling failures leave the previous snapshot in place.
+    enginePollOutcome = { success: true, offline: false };
+  } catch (error) {
+    enginePollOutcome = { success: false, offline: isOfflineError(error) };
   }
   return appStore.engineStatus;
 }
@@ -275,8 +384,9 @@ export async function refreshEngineStatus(): Promise<EngineStatus | null> {
 export async function refreshMetrics(): Promise<MetricsResponse | null> {
   try {
     appStore.metrics = await api.desktop.metrics();
-  } catch {
-    // Polling failures leave the previous snapshot in place.
+    metricsPollOutcome = { success: true, offline: false };
+  } catch (error) {
+    metricsPollOutcome = { success: false, offline: isOfflineError(error) };
   }
   return appStore.metrics;
 }
@@ -291,23 +401,93 @@ export async function refreshTasks(): Promise<DesktopTask[]> {
   return appStore.tasks;
 }
 
-export function stopPolling(): void {
+function clearPollTimer(): void {
   if (pollTimer !== null) {
-    window.clearInterval(pollTimer);
+    window.clearTimeout(pollTimer);
     pollTimer = null;
   }
 }
 
-/** Start the single 3-second runtime poll, replacing any previous timer. */
+function schedulePoll(delayMs: number): void {
+  clearPollTimer();
+  pollTimer = window.setTimeout(() => {
+    pollTimer = null;
+    void runPollRound();
+  }, delayMs);
+}
+
+/**
+ * Run one polling round and only schedule the next one once every request has
+ * settled, so slow responses can never pile up behind a fixed interval.
+ */
+function runPollRound(): Promise<void> {
+  if (activePollRound) {
+    return activePollRound;
+  }
+  const generation = pollGeneration;
+  const round = (async (): Promise<void> => {
+    try {
+      await Promise.all([
+        refreshEngineStatus(),
+        refreshMetrics(),
+        refreshTasks(),
+      ]);
+      if (generation !== pollGeneration) {
+        return;
+      }
+      if (enginePollOutcome.success || metricsPollOutcome.success) {
+        appStore.consecutivePollFailures = 0;
+        appStore.backendOffline = false;
+      } else if (enginePollOutcome.offline && metricsPollOutcome.offline) {
+        appStore.consecutivePollFailures += 1;
+        if (appStore.consecutivePollFailures >= 3) {
+          appStore.backendOffline = true;
+        }
+      }
+    } finally {
+      activePollRound = null;
+      if (generation === pollGeneration) {
+        schedulePoll(pollIntervalMs);
+      }
+    }
+  })();
+  activePollRound = round;
+  return round;
+}
+
+function handleVisibilityChange(): void {
+  if (typeof document === "undefined") {
+    return;
+  }
+  if (document.hidden) {
+    pollIntervalMs = HIDDEN_POLL_INTERVAL_MS;
+    schedulePoll(pollIntervalMs);
+    return;
+  }
+  pollIntervalMs = POLL_INTERVAL_MS;
+  clearPollTimer();
+  void runPollRound();
+}
+
+export function stopPolling(): void {
+  pollGeneration += 1;
+  clearPollTimer();
+  if (typeof document !== "undefined") {
+    document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }
+}
+
+/** Start the single runtime poll, replacing any previous timer. */
 export function startPolling(intervalMs: number = POLL_INTERVAL_MS): void {
   stopPolling();
-  pollTimer = window.setInterval(() => {
-    void Promise.all([
-      refreshEngineStatus(),
-      refreshMetrics(),
-      refreshTasks(),
-    ]);
-  }, intervalMs);
+  pollIntervalMs =
+    typeof document !== "undefined" && document.hidden
+      ? HIDDEN_POLL_INTERVAL_MS
+      : intervalMs;
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+  }
+  schedulePoll(pollIntervalMs);
 }
 
 /**
@@ -315,16 +495,16 @@ export function startPolling(intervalMs: number = POLL_INTERVAL_MS): void {
  * detection and the shared polling loop.
  */
 export async function bootstrap(): Promise<void> {
-  applyTheme();
   try {
-    await initDesktopSecret();
-  } catch {
-    // Running in a plain browser without pywebview is supported.
+    applyTheme();
+    await initDesktopSecret().catch(() => "");
+    await refreshConfig();
+    await Promise.all([refreshEngineStatus(), refreshMetrics(), refreshTasks()]);
+    appStore.showFirstRunWizard = needsFirstRunWizard(
+      appStore.configData?.config,
+    );
+    startPolling();
+  } finally {
+    appStore.ready = true;
   }
-  await refreshConfig();
-  await Promise.all([refreshEngineStatus(), refreshMetrics(), refreshTasks()]);
-  appStore.showFirstRunWizard = needsFirstRunWizard(
-    appStore.configData?.config,
-  );
-  startPolling();
 }

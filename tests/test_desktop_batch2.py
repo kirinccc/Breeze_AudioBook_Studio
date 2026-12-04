@@ -1375,3 +1375,429 @@ def test_pair_info_metrics_and_logs(env: SimpleNamespace) -> None:
             assert logs_body["entries"][0]["channel"] == "engine"
 
     asyncio.run(scenario())
+
+
+# ---------------------------------------------------------------------------
+# 11. Worker dual-pause, slot drain and task dedupe (Slice 2A)
+# ---------------------------------------------------------------------------
+def test_user_pause_survives_exclusive_task(env: SimpleNamespace) -> None:
+    async def scenario() -> None:
+        worker, manager = env.worker, env.manager
+        started = asyncio.Event()
+        release = asyncio.Event()
+        observed: list[tuple[bool, bool]] = []
+
+        async def runner(ctx) -> dict:
+            observed.append((worker.is_paused, worker.is_system_held))
+            started.set()
+            await release.wait()
+            return {"done": True}
+
+        record = manager.submit(
+            "batch_regen", runner, exclusive_inference=True
+        )
+        await asyncio.wait_for(started.wait(), timeout=5)
+        assert observed == [(True, True)]
+        assert worker.is_user_paused is False
+
+        # The user pauses manually while the exclusive task is running.
+        worker.pause()
+        assert worker.is_user_paused is True
+
+        release.set()
+        done = await _wait_task_manager(manager, record["task_id"])
+        assert done["status"] == "completed"
+        assert worker.is_user_paused is True
+        assert worker.is_paused is True
+        assert worker.is_system_held is False
+
+        worker.resume()
+        assert worker.is_paused is False
+
+    asyncio.run(scenario())
+
+
+def test_system_hold_drains_active_slot_mid_chapter(
+    env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stub_worker_audio(monkeypatch)
+    book_hash = hashlib.md5(b"local://dual-pause-drain").hexdigest()
+    texts = ["第一句内容。", "第二句内容。", "第三句内容。"]
+    digest = compute_content_digest(texts, "第一章")[0]
+    segments = [
+        _segment(f"seg_{index:03d}", tts_text=text)
+        for index, text in enumerate(texts)
+    ]
+    _seed_pack(env, book_hash, digest, status="pending", segments=segments)
+    env.pack_store.save_plan(
+        book_hash,
+        digest,
+        {"schemaVersion": 2, "segments": segments},
+    )
+
+    async def scenario() -> None:
+        worker, provider = env.worker, env.provider
+        first_started = asyncio.Event()
+        release_first = asyncio.Event()
+        original = provider.synthesize_pcm
+        calls: list[str] = []
+
+        async def blocking_synthesize(text: str, **kwargs) -> bytes:
+            calls.append(text)
+            if len(calls) == 1:
+                first_started.set()
+                await release_first.wait()
+            return await original(text=text, **kwargs)
+
+        provider.synthesize_pcm = blocking_synthesize  # type: ignore[method-assign]
+        chapter_task = asyncio.create_task(
+            worker.process_chapter(book_hash, digest)
+        )
+        await asyncio.wait_for(first_started.wait(), timeout=5)
+        assert worker.active_slots == 1
+        assert len(calls) == 1
+
+        # A system hold arrives while the first segment is in flight; the
+        # chapter must not wait for the whole chapter to finish.
+        worker.acquire_system_hold()
+        assert worker.is_system_held is True
+        assert worker.is_paused is True
+
+        release_first.set()
+        assert await worker.wait_slots_idle(timeout=5) is True
+        assert worker.active_slots == 0
+        assert len(calls) == 1  # later segments have not started yet
+        assert chapter_task.done() is False
+
+        worker.release_system_hold()
+        await asyncio.wait_for(chapter_task, timeout=10)
+        assert len(calls) == 3
+
+    asyncio.run(scenario())
+
+
+def test_regenerate_segment_under_system_hold_does_not_deadlock(
+    env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stub_worker_audio(monkeypatch)
+    book_hash = hashlib.md5(b"local://hold-regen").hexdigest()
+    digest = compute_content_digest(["甲说话。"], "第一章")[0]
+    _seed_pack(
+        env,
+        book_hash,
+        digest,
+        segments=[_segment("seg_000", tts_text="甲说话。")],
+    )
+
+    async def scenario() -> None:
+        worker = env.worker
+        worker.pause()
+        worker.acquire_system_hold()
+        try:
+            result = await asyncio.wait_for(
+                worker.regenerate_segment(
+                    book_hash,
+                    digest,
+                    "seg_000",
+                    voice_id="voice_hold",
+                ),
+                timeout=5,
+            )
+        finally:
+            worker.release_system_hold()
+            worker.resume()
+        assert isinstance(result, dict)
+        assert worker.is_paused is False
+
+    asyncio.run(scenario())
+    manifest = env.pack_store.load_manifest(book_hash, digest)
+    assert manifest["segments"][0]["voiceId"] == "voice_hold"
+
+
+def test_graceful_restart_does_not_override_user_pause(
+    env: SimpleNamespace,
+) -> None:
+    restart_calls: list[bool] = []
+    env.supervisor.restart = lambda wait=False: restart_calls.append(wait)
+
+    async def scenario() -> None:
+        worker = env.worker
+        worker.pause()
+        assert worker.is_user_paused is True
+
+        async with _client(env.app) as client:
+            # Idle path: restart immediately, preserving the manual pause.
+            response = await client.post(
+                "/api/desktop/engine/graceful-restart", headers=env.headers
+            )
+            assert response.status_code == 200, response.text
+            body = response.json()
+            assert body["scheduled"] is False
+            assert body["restarted"] is True
+            assert restart_calls == [False]
+            assert worker.is_user_paused is True
+            assert worker.is_system_held is False
+
+            # Busy path: acquire a system hold and drain the active slot.
+            worker._active_slots = 1
+            response = await client.post(
+                "/api/desktop/engine/graceful-restart", headers=env.headers
+            )
+            assert response.status_code == 200, response.text
+            body = response.json()
+            assert body["scheduled"] is True
+            assert body["restarted"] is False
+            assert worker.is_user_paused is True
+            assert worker.is_system_held is True
+
+            worker._active_slots = 0
+            worker._slots_idle_event.set()
+            pending = env.app.state.graceful_restart_task
+            assert pending is not None
+            await asyncio.wait_for(pending, timeout=5)
+            assert restart_calls == [False, False]
+            assert worker.is_user_paused is True
+            assert worker.is_system_held is False
+
+        worker.resume()
+
+    asyncio.run(scenario())
+
+
+def test_submit_dedupe_key_is_idempotent_while_active(
+    env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stub_worker_audio(monkeypatch)
+    book_hash = hashlib.md5(b"local://dedupe-submit").hexdigest()
+    digest = compute_content_digest(["甲说话。"], "第一章")[0]
+    _seed_pack(
+        env,
+        book_hash,
+        digest,
+        segments=[_segment("seg_000", tts_text="甲说话。")],
+    )
+
+    async def scenario() -> None:
+        provider, manager = env.provider, env.manager
+        original = provider.synthesize_pcm
+        gate = asyncio.Event()
+
+        async def gated_synthesize(text: str, **kwargs) -> bytes:
+            await gate.wait()
+            return await original(text=text, **kwargs)
+
+        provider.synthesize_pcm = gated_synthesize  # type: ignore[method-assign]
+        url = f"/api/desktop/packs/{book_hash}/{digest}/batch-regen"
+        payload = {"segmentIds": ["seg_000"], "voiceId": "voice_dedupe"}
+
+        async with _client(env.app) as client:
+            first = await client.post(url, headers=env.headers, json=payload)
+            assert first.status_code == 200, first.text
+            second = await client.post(url, headers=env.headers, json=payload)
+            assert second.status_code == 200, second.text
+            first_id = first.json()["task_id"]
+            assert second.json()["task_id"] == first_id
+
+            gate.set()
+            done = await _wait_task_http(client, env.headers, first_id)
+            assert done["status"] == "completed", done
+
+            third = await client.post(url, headers=env.headers, json=payload)
+            assert third.status_code == 200, third.text
+            third_id = third.json()["task_id"]
+            assert third_id != first_id
+            done = await _wait_task_http(client, env.headers, third_id)
+            assert done["status"] == "completed", done
+
+        # Whitespace around a key is normalised before comparison.
+        block = asyncio.Event()
+
+        async def runner(ctx) -> None:
+            await block.wait()
+
+        first_record = manager.submit(
+            "export_audio", runner, dedupe_key="  export:key  "
+        )
+        duplicate = manager.submit(
+            "export_audio", runner, dedupe_key="export:key"
+        )
+        assert duplicate["task_id"] == first_record["task_id"]
+        block.set()
+        await _wait_task_manager(manager, first_record["task_id"])
+
+    asyncio.run(scenario())
+
+
+def test_get_metrics_exposes_pause_sources(env: SimpleNamespace) -> None:
+    worker = env.worker
+    metrics = worker.get_metrics()
+    assert metrics["user_paused"] is False
+    assert metrics["system_held"] is False
+    assert metrics["paused"] is False
+
+    worker.pause()
+    metrics = worker.get_metrics()
+    assert metrics["paused"] is True
+    assert metrics["user_paused"] is True
+    assert metrics["system_held"] is False
+    worker.resume()
+
+    worker.acquire_system_hold()
+    metrics = worker.get_metrics()
+    assert metrics["paused"] is True
+    assert metrics["user_paused"] is False
+    assert metrics["system_held"] is True
+    worker.release_system_hold()
+    assert env.worker.get_metrics()["paused"] is False
+
+
+# ---------------------------------------------------------------------------
+# Slice 2B: voice dirty marks and cast sample-line lookup
+# ---------------------------------------------------------------------------
+def test_voice_writes_mark_supervisor_dirty(env: SimpleNamespace) -> None:
+    async def scenario() -> None:
+        async with _client(env.app) as client:
+            preview_only = await client.post(
+                "/api/studio/voices/bake",
+                headers=env.headers,
+                json={
+                    "name": "试听音色",
+                    "description": "低沉男声",
+                    "sample_text": "这是样音。",
+                    "save": False,
+                },
+            )
+            assert preview_only.status_code == 200, preview_only.text
+            assert preview_only.json()["saved"] is False
+            assert env.supervisor.status()["needs_restart_for_voices"] is False
+
+            baked = await client.post(
+                "/api/studio/voices/bake",
+                headers=env.headers,
+                json={
+                    "voice_id": "char_baked01",
+                    "name": "烘焙音色",
+                    "description": "低沉的中文男声",
+                    "sample_text": "这是样音。",
+                    "save": True,
+                },
+            )
+            assert baked.status_code == 200, baked.text
+            assert baked.json()["saved"] is True
+            assert env.supervisor.status()["needs_restart_for_voices"] is True
+
+            # Reset to isolate the deprecated preview-save route.
+            env.supervisor.needs_restart_for_voices = False
+            design = await client.post(
+                "/v1/voice-previews/design/stream",
+                headers=env.headers,
+                json={
+                    "voice_description": "温柔的中文女声",
+                    "text": "你好，这是声音设计预览。",
+                    "seed": 5,
+                },
+            )
+            assert design.status_code == 200, design.text
+            generated_id = design.headers["generated-voice-id"]
+            saved = await client.post(
+                f"/v1/voice-previews/{generated_id}/save",
+                headers=env.headers,
+                json={"name": "预览音色", "description": "来自预览"},
+            )
+            assert saved.status_code == 200, saved.text
+            assert env.supervisor.status()["needs_restart_for_voices"] is True
+
+    asyncio.run(scenario())
+
+
+def test_cast_sample_line_matches_name_or_alias(env: SimpleNamespace) -> None:
+    book_hash = hashlib.md5(b"local://cast-sample-line").hexdigest()
+    lines = ["旁白内容。", "Hello, I am Alice."]
+    digest = compute_content_digest(lines, "第一章")[0]
+    _seed_pack(
+        env,
+        book_hash,
+        digest,
+        segments=[
+            _segment("seg_000", speaker="旁白", tts_text=lines[0]),
+            _segment("seg_001", speaker="Alice", tts_text=lines[1]),
+        ],
+    )
+    env.cast_store.save_cast(book_hash, [{"name": "Alice", "aliases": ["Ally"]}])
+
+    async def scenario() -> None:
+        async with _client(env.app) as client:
+            by_name = await client.get(
+                f"/api/desktop/books/{book_hash}/cast/Alice/sample-line",
+                headers=env.headers,
+            )
+            assert by_name.status_code == 200, by_name.text
+            assert by_name.json() == {"line": lines[1], "contentDigest": digest}
+
+            by_alias = await client.get(
+                f"/api/desktop/books/{book_hash}/cast/Ally/sample-line",
+                headers=env.headers,
+            )
+            assert by_alias.status_code == 200, by_alias.text
+            assert by_alias.json() == {"line": lines[1], "contentDigest": digest}
+
+            missing = await client.get(
+                f"/api/desktop/books/{book_hash}/cast/Nobody/sample-line",
+                headers=env.headers,
+            )
+            assert missing.status_code == 200, missing.text
+            assert missing.json() == {"line": "", "contentDigest": None}
+
+            invalid = await client.get(
+                "/api/desktop/books/not-a-hash/cast/Alice/sample-line",
+                headers=env.headers,
+            )
+            assert invalid.status_code == 400, invalid.text
+
+    asyncio.run(scenario())
+
+
+def test_cast_sample_line_skips_chapters_after_the_twentieth(
+    env: SimpleNamespace,
+) -> None:
+    book_hash = hashlib.md5(b"local://cast-sample-line-limit").hexdigest()
+    for index in range(21):
+        text = f"Chapter {index} line."
+        digest = compute_content_digest([text], f"第{index + 1}章")[0]
+        _seed_pack(
+            env,
+            book_hash,
+            digest,
+            chapter_index=index,
+            chapter_title=f"第{index + 1}章",
+            segments=[
+                _segment(
+                    "seg_000",
+                    speaker="Alice" if index == 20 else "旁白",
+                    tts_text=text,
+                )
+            ],
+        )
+    env.cast_store.save_cast(book_hash, [{"name": "Alice"}])
+
+    loaded: list[str] = []
+    original = env.pack_store.load_manifest
+
+    def counting(book: str, digest: str):
+        loaded.append(digest)
+        return original(book, digest)
+
+    env.pack_store.load_manifest = counting  # type: ignore[method-assign]
+
+    async def scenario() -> None:
+        async with _client(env.app) as client:
+            response = await client.get(
+                f"/api/desktop/books/{book_hash}/cast/Alice/sample-line",
+                headers=env.headers,
+            )
+            assert response.status_code == 200, response.text
+            # The only matching line lives in the 21st ready chapter.
+            assert response.json() == {"line": "", "contentDigest": None}
+
+    asyncio.run(scenario())
+    assert len(loaded) == 20

@@ -105,6 +105,7 @@ const form = reactive<SettingsForm>({
 const loading = ref(true);
 const loadError = ref("");
 const saving = ref(false);
+const formSnapshot = ref("");
 const configPath = ref("");
 const resolvedDataDir = ref("");
 const resolvedExportDir = ref("");
@@ -129,8 +130,8 @@ const autostartSupported = ref(false);
 const testingLlm = ref(false);
 const llmTestResult = ref<{ ok: boolean; text: string } | null>(null);
 
-const needsEngineRestart = ref(false);
-const needsAppRestart = ref(false);
+const needsEngineRestart = computed(() => appStore.needsEngineRestart);
+const needsAppRestart = computed(() => appStore.needsAppRestart);
 const restartingEngine = ref(false);
 
 const isCompat = computed(() => form.tts_provider === "openai-compat");
@@ -228,7 +229,25 @@ function applyConfig(config: DesktopConfigValues): void {
   clearCompatKey.value = false;
   clearStudioToken.value = false;
   llmTestResult.value = null;
+  formSnapshot.value = JSON.stringify(form);
 }
+
+const isDirty = computed(() => {
+  if (!formSnapshot.value) {
+    return false;
+  }
+  if (JSON.stringify(form) !== formSnapshot.value) {
+    return true;
+  }
+  return Boolean(
+    llmApiKey.value ||
+      compatApiKey.value ||
+      studioToken.value ||
+      clearLlmKey.value ||
+      clearCompatKey.value ||
+      clearStudioToken.value,
+  );
+});
 
 async function loadConfig(): Promise<void> {
   loading.value = true;
@@ -404,8 +423,6 @@ async function save(): Promise<void> {
     return;
   }
   saving.value = true;
-  needsEngineRestart.value = false;
-  needsAppRestart.value = false;
   try {
     const result = await api.desktop.saveConfig(buildPatch());
     applyConfig(result.config);
@@ -416,8 +433,10 @@ async function save(): Promise<void> {
         appStore.configData.resolvedExportDir ?? "",
       );
     }
-    needsEngineRestart.value = result.needs_engine_restart;
-    needsAppRestart.value = result.needs_app_restart;
+    appStore.needsEngineRestart =
+      appStore.needsEngineRestart || result.needs_engine_restart;
+    appStore.needsAppRestart =
+      appStore.needsAppRestart || result.needs_app_restart;
     pushToast("设置已保存", "ok");
   } catch (error) {
     pushToast(`保存失败：${errorText(error)}`, "err");
@@ -434,7 +453,7 @@ async function restartEngine(): Promise<void> {
   try {
     await api.desktop.engineAction("restart");
     await Promise.all([refreshEngineStatus(), refreshConfig()]);
-    needsEngineRestart.value = false;
+    appStore.needsEngineRestart = false;
     pushToast("本地引擎已重启", "ok");
   } catch (error) {
     pushToast(`重启引擎失败：${errorText(error)}`, "err");
@@ -492,6 +511,16 @@ onMounted(() => {
         <div class="ml-auto flex items-center gap-2">
           <span v-if="saving" class="text-[11px] text-ink-secondary">
             正在保存…
+          </span>
+          <span
+            v-if="isDirty && !saving"
+            class="inline-flex items-center gap-1.5 rounded-full border border-ink-line bg-ink-subtle px-2 py-0.5 text-[11px] text-ink-warn"
+          >
+            <span
+              class="h-1.5 w-1.5 rounded-full bg-ink-warn"
+              aria-hidden="true"
+            ></span>
+            有未保存更改
           </span>
           <button
             type="button"

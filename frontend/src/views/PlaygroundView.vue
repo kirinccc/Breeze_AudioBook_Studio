@@ -20,7 +20,9 @@ import {
 import {
   computed,
   nextTick,
+  onActivated,
   onBeforeUnmount,
+  onDeactivated,
   onMounted,
   reactive,
   ref,
@@ -36,7 +38,11 @@ import SpeakerBadge from "../components/studio/SpeakerBadge.vue";
 import StudioSlider from "../components/studio/StudioSlider.vue";
 import VoicePicker from "../components/studio/VoicePicker.vue";
 import WaveformCanvas from "../components/studio/WaveformCanvas.vue";
-import { pushToast } from "../stores/appStore";
+import {
+  appStore,
+  pushToast,
+  refreshVoices,
+} from "../stores/appStore";
 import * as audioHub from "../utils/audioHub";
 
 type PlaygroundMode = "solo" | "dialogue";
@@ -136,7 +142,7 @@ const SAMPLE_LINES: SampleLine[] = [
 ];
 
 const mode = ref<PlaygroundMode>("solo");
-const voices = ref<VoiceProfile[]>([]);
+const voices = computed<VoiceProfile[]>(() => appStore.voices);
 const voicesLoading = ref(false);
 const voicesError = ref("");
 const soloTextarea = ref<HTMLTextAreaElement | null>(null);
@@ -169,6 +175,7 @@ const activeDialogueIndex = ref(-1);
 
 let nextLineId = 0;
 let disposed = false;
+let activatedOnce = false;
 
 const soloVoice = computed<VoiceProfile | null>(
   () => voices.value.find((voice) => voice.voice_id === solo.voiceId) ?? null,
@@ -774,16 +781,16 @@ async function synthesizeDialogue(): Promise<void> {
   }
 }
 
-async function loadVoices(): Promise<void> {
+async function loadVoices(force = false): Promise<void> {
   voicesLoading.value = true;
   voicesError.value = "";
   try {
-    // The public bridge exposes the selectable voice list as GET /v1/voices.
-    const response = await api.v1.listVoices();
+    // The shared store dedupes in-flight requests and always asks for
+    // page_size=200, matching the voice catalogue used elsewhere.
+    await refreshVoices(force);
     if (disposed) {
       return;
     }
-    voices.value = Array.isArray(response.voices) ? response.voices : [];
     const preferred =
       voices.value.find((voice) => voice.is_narrator) ?? voices.value[0];
     if (!solo.voiceId && preferred) {
@@ -805,7 +812,20 @@ async function loadVoices(): Promise<void> {
 
 onMounted(() => {
   resetDialogueLines();
-  void loadVoices();
+  void loadVoices(false);
+});
+
+onActivated(() => {
+  if (!activatedOnce) {
+    activatedOnce = true;
+    return;
+  }
+  void loadVoices(false);
+});
+
+onDeactivated(() => {
+  audioHub.pauseOwner(SOLO_OWNER);
+  audioHub.pauseOwner(DIALOGUE_OWNER);
 });
 
 onBeforeUnmount(() => {

@@ -276,7 +276,12 @@ class StudioWorker:
         self._prefetch_task: asyncio.Task[None] | None = None
         self._plan_lock = asyncio.Lock()
         self._stopping = False
-        self._paused = False
+        self._user_paused = False
+        self._system_holds = 0
+        self._unpaused_event = asyncio.Event()
+        self._unpaused_event.set()
+        self._slots_idle_event = asyncio.Event()
+        self._slots_idle_event.set()
         self._active_chapter: dict[str, Any] | None = None
         self._active_slots: int = 0
         # (char_count, wall_sec, audio_sec) per synthesised segment.
@@ -291,14 +296,66 @@ class StudioWorker:
 
     @property
     def is_paused(self) -> bool:
-        return self._paused
+        return self._user_paused or self._system_holds > 0
+
+    @property
+    def is_user_paused(self) -> bool:
+        return self._user_paused
+
+    @property
+    def is_system_held(self) -> bool:
+        return self._system_holds > 0
 
     def pause(self) -> None:
-        self._paused = True
+        self._user_paused = True
 
     def resume(self) -> None:
-        self._paused = False
-        self._wake.set()
+        self._user_paused = False
+        if not self.is_paused:
+            self._wake.set()
+            self._unpaused_event.set()
+
+    def acquire_system_hold(self) -> None:
+        self._system_holds += 1
+
+    def release_system_hold(self) -> None:
+        self._system_holds = max(0, self._system_holds - 1)
+        if not self.is_paused:
+            self._wake.set()
+            self._unpaused_event.set()
+
+    async def wait_slots_idle(self, timeout: float = 30.0) -> bool:
+        """Wait until no synthesis slot is active, or ``timeout`` elapses."""
+        if self._active_slots <= 0:
+            return True
+        deadline = time.monotonic() + max(0.0, float(timeout))
+        while self._active_slots > 0:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            self._slots_idle_event.clear()
+            # Re-check after clear so a decrement racing with us is not lost.
+            if self._active_slots <= 0:
+                return True
+            try:
+                await asyncio.wait_for(
+                    self._slots_idle_event.wait(), timeout=min(remaining, 2.0)
+                )
+            except asyncio.TimeoutError:
+                continue
+        return True
+
+    async def _wait_until_unpaused(self) -> None:
+        """Block cooperatively while a user pause or system hold is active."""
+        while self.is_paused and not self._stopping:
+            self._unpaused_event.clear()
+            # Re-check after clear so a resume racing with us is not lost.
+            if not self.is_paused:
+                return
+            try:
+                await asyncio.wait_for(self._unpaused_event.wait(), timeout=2.0)
+            except asyncio.TimeoutError:
+                continue
 
     # -- metrics --------------------------------------------------------
     def get_metrics(self) -> dict[str, Any]:
@@ -325,6 +382,8 @@ class StudioWorker:
             )
         return {
             "paused": self.is_paused,
+            "user_paused": self._user_paused,
+            "system_held": self._system_holds > 0,
             "active_slots": self._active_slots,
             "max_slots": max(1, int(self.config.tts_parallel_slots)),
             "chars_per_sec": chars_per_sec,
@@ -350,6 +409,8 @@ class StudioWorker:
     async def stop(self) -> None:
         self._stopping = True
         self._wake.set()
+        self._unpaused_event.set()
+        self._slots_idle_event.set()
         task, self._task = self._task, None
         prefetch, self._prefetch_task = self._prefetch_task, None
         pending_tasks = [item for item in (task, prefetch) if item is not None]
@@ -372,7 +433,7 @@ class StudioWorker:
 
     async def _run(self) -> None:
         while not self._stopping:
-            if self._paused:
+            if self.is_paused:
                 self._wake.clear()
                 try:
                     await asyncio.wait_for(self._wake.wait(), timeout=2.0)
@@ -463,7 +524,7 @@ class StudioWorker:
             if (
                 int(getattr(self.config, "director_prefetch_chapters", 1) or 0) > 0
                 and str(getattr(self.config, "llm_base_url", "") or "").strip()
-                and not self._paused
+                and not self.is_paused
                 and not self._stopping
             ):
                 self._schedule_prefetch(book_hash, content_digest)
@@ -528,7 +589,13 @@ class StudioWorker:
 
                 async def _run_one(segment: ManifestSegment) -> None:
                     nonlocal completed, dirty_since_flush
+                    await self._wait_until_unpaused()
+                    if self._stopping:
+                        raise asyncio.CancelledError()
                     async with in_flight_sem:
+                        await self._wait_until_unpaused()
+                        if self._stopping:
+                            raise asyncio.CancelledError()
                         result = await self._synthesize_segment(
                             segment, slot_budget=slot_budget, stats=chapter_stats
                         )
@@ -661,13 +728,13 @@ class StudioWorker:
                 current_book_hash, current_digest, limit
             )
             for book_hash, row in candidates:
-                if self._paused or self._stopping:
+                if self.is_paused or self._stopping:
                     return
                 digest = str(row.get("content_digest") or "")
                 if not digest:
                     continue
                 async with self._plan_lock:
-                    if self._paused or self._stopping:
+                    if self.is_paused or self._stopping:
                         return
                     status = self._chapter_status(book_hash, digest)
                     if not status or str(status.get("status") or "") != "pending":
@@ -1036,6 +1103,8 @@ class StudioWorker:
                         )
                     finally:
                         self._active_slots = max(0, self._active_slots - 1)
+                        if self._active_slots == 0:
+                            self._slots_idle_event.set()
             else:
                 self._active_slots += 1
                 try:
@@ -1049,6 +1118,8 @@ class StudioWorker:
                     )
                 finally:
                     self._active_slots = max(0, self._active_slots - 1)
+                    if self._active_slots == 0:
+                        self._slots_idle_event.set()
             # The GPU slot is released above; run the cheap in-memory PCM
             # pre-check before paying for an Opus encode.
             raw_pcm, rate = strip_wav_header_if_needed(pcm, SAMPLE_RATE)

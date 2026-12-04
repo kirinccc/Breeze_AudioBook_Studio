@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import {
+  computed,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  onMounted,
+  ref,
+  watch,
+} from "vue";
 import {
   Clapperboard,
   LoaderCircle,
@@ -11,27 +19,26 @@ import {
 import {
   api,
   type BookCastPayload,
-  type BookSummary,
   type CastAuditResult,
   type CastEntry,
-  type ChapterManifest,
-  type VoiceProfile,
 } from "../api/client";
+import ConfirmModal from "../components/ConfirmModal.vue";
 import InkSwitch from "../components/InkSwitch.vue";
 import SpeakerBadge from "../components/studio/SpeakerBadge.vue";
 import StudioSelect from "../components/studio/StudioSelect.vue";
 import VoicePicker from "../components/studio/VoicePicker.vue";
-import { appStore, pushToast, refreshTasks } from "../stores/appStore";
+import {
+  appStore,
+  pushToast,
+  refreshBooks,
+  refreshTasks,
+  refreshVoices,
+} from "../stores/appStore";
 import { pauseOwner, playExclusive } from "../utils/audioHub";
 
 interface PronunciationRow {
   term: string;
   replacement: string;
-}
-
-interface ManifestBookCache {
-  manifests: ChapterManifest[];
-  pending: string[];
 }
 
 const AUDITION_OWNER = "cast-dict-audition";
@@ -48,8 +55,8 @@ const CONFIDENCE_LABELS: Record<string, string> = {
   low: "低",
 };
 
-const books = ref<BookSummary[]>([]);
-const voices = ref<VoiceProfile[]>([]);
+const books = computed(() => appStore.books);
+const voices = computed(() => appStore.voices);
 const bookHash = ref(appStore.selectedBookHash);
 const castPayload = ref<BookCastPayload | null>(null);
 const pronunciation = ref<PronunciationRow[]>([]);
@@ -62,6 +69,7 @@ const saving = ref(false);
 const auditing = ref(false);
 const cleaning = ref(false);
 const resetting = ref(false);
+const resetConfirmOpen = ref(false);
 const regenName = ref("");
 const mergeFor = ref("");
 const mergeAlias = ref("");
@@ -92,12 +100,12 @@ const auditionKey = ref("");
 const auditionBusy = ref(false);
 const auditionPlaying = ref(false);
 
-const manifestCache = new Map<string, ManifestBookCache>();
 const lineCache = new Map<string, string>();
 
 let auditionUrl = "";
 let auditionToken = 0;
 let disposed = false;
+let activatedOnce = false;
 
 function failureText(error: unknown): string {
   if (error instanceof Error) {
@@ -123,13 +131,8 @@ function applyPayload(next: BookCastPayload): void {
   appStore.selectedBookHash = next.bookHash || bookHash.value;
 }
 
-async function loadVoices(): Promise<void> {
-  try {
-    const response = await api.v1.listVoices({ page_size: 200 });
-    voices.value = response.voices ?? [];
-  } catch {
-    voices.value = [];
-  }
+async function loadVoices(force = false): Promise<void> {
+  await refreshVoices(force);
 }
 
 async function loadCast(): Promise<void> {
@@ -154,13 +157,10 @@ async function loadCast(): Promise<void> {
   }
 }
 
-async function loadBooks(): Promise<void> {
+async function loadBooks(force = false): Promise<void> {
   loadingBooks.value = true;
   try {
-    const response = await api.studio.listBooks();
-    books.value = response.books ?? [];
-  } catch (error) {
-    pushToast(`读取书目失败：${failureText(error)}`, "err");
+    await refreshBooks(force);
   } finally {
     loadingBooks.value = false;
   }
@@ -259,7 +259,7 @@ function defaultCastLine(entry: CastEntry): string {
   return `我是${entry.name}${describe ? `，${describe}` : ""}。这一句台词，先让我试给你听。`;
 }
 
-/** Find the first synthesized line of a role, caching manifests per book. */
+/** Resolve the role's first synthesized line with one backend request. */
 async function resolveCastLine(entry: CastEntry): Promise<string> {
   const hash = bookHash.value;
   if (!hash) {
@@ -271,54 +271,18 @@ async function resolveCastLine(entry: CastEntry): Promise<string> {
     return cached;
   }
 
-  let cache = manifestCache.get(hash);
-  if (!cache) {
-    const response = await api.studio.getBookChapters(hash);
-    cache = {
-      manifests: [],
-      pending: (response.chapters ?? [])
-        .filter((chapter) => chapter.status === "ready")
-        .map((chapter) => chapter.contentDigest),
-    };
-    manifestCache.set(hash, cache);
-  }
-  const bookCache = cache;
-
-  const scan = (): string => {
-    for (const manifest of bookCache.manifests) {
-      const segment = manifest.segments.find(
-        (item) =>
-          item.speaker === entry.name &&
-          Boolean((item.text || item.ttsText || "").trim()),
-      );
-      if (segment) {
-        return (segment.text || segment.ttsText).trim();
-      }
-    }
+  let line = "";
+  try {
+    const response = await api.desktop.castSampleLine(hash, entry.name);
+    line = (response.line ?? "").trim();
+  } catch {
     return "";
-  };
-
-  let found = scan();
-  while (!found && bookCache.pending.length > 0) {
-    const digest = bookCache.pending.shift();
-    if (!digest) {
-      break;
-    }
-    try {
-      bookCache.manifests.push(await api.studio.getManifest(hash, digest));
-    } catch {
-      // A missing pack should not block the fallback line.
-    }
-    if (bookHash.value !== hash || disposed) {
-      return "";
-    }
-    found = scan();
   }
-
-  if (found) {
-    lineCache.set(cacheKey, found);
+  if (!line) {
+    return "";
   }
-  return found;
+  lineCache.set(cacheKey, line);
+  return line;
 }
 
 function prepareAudition(key: string): number {
@@ -537,13 +501,15 @@ async function cleanAudit(): Promise<void> {
   }
 }
 
-async function resetUnlocked(): Promise<void> {
+function resetUnlocked(): void {
   if (!bookHash.value || resetting.value) {
     return;
   }
-  if (
-    !window.confirm("将清除所有未锁定角色的音色绑定，确定继续吗？")
-  ) {
+  resetConfirmOpen.value = true;
+}
+
+async function confirmResetUnlocked(): Promise<void> {
+  if (!bookHash.value || resetting.value) {
     return;
   }
   resetting.value = true;
@@ -554,6 +520,7 @@ async function resetUnlocked(): Promise<void> {
     pushToast(`重置失败：${failureText(error)}`, "err");
   } finally {
     resetting.value = false;
+    resetConfirmOpen.value = false;
   }
 }
 
@@ -628,11 +595,17 @@ watch(auditOpen, (open) => {
 
 watch(
   () => appStore.selectedBookHash,
-  (value) => {
+  async (value) => {
     if (!value || value === bookHash.value) {
       return;
     }
     if (!books.value.some((book) => book.bookHash === value)) {
+      await loadBooks(true);
+    }
+    if (!books.value.some((book) => book.bookHash === value)) {
+      return;
+    }
+    if (value === bookHash.value) {
       return;
     }
     bookHash.value = value;
@@ -641,9 +614,44 @@ watch(
   },
 );
 
+async function syncActiveBook(): Promise<void> {
+  const target = appStore.selectedBookHash;
+  if (!target) {
+    return;
+  }
+  if (!books.value.some((book) => book.bookHash === target)) {
+    await loadBooks(true);
+  }
+  if (!books.value.some((book) => book.bookHash === target)) {
+    return;
+  }
+  if (target !== bookHash.value) {
+    bookHash.value = target;
+    resetAudition();
+    await loadCast();
+  }
+}
+
 onMounted(() => {
   void loadVoices();
   void loadBooks();
+});
+
+onActivated(() => {
+  if (auditOpen.value) {
+    window.addEventListener("keydown", onAuditKeydown);
+  }
+  if (!activatedOnce) {
+    activatedOnce = true;
+    return;
+  }
+  void loadVoices();
+  void syncActiveBook();
+});
+
+onDeactivated(() => {
+  window.removeEventListener("keydown", onAuditKeydown);
+  pauseOwner(AUDITION_OWNER);
 });
 
 onBeforeUnmount(() => {
@@ -1170,6 +1178,17 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+
+    <ConfirmModal
+      :open="resetConfirmOpen"
+      title="重置未锁定角色"
+      message="将清除所有未锁定角色的音色绑定，确定继续吗？"
+      confirm-label="确定重置"
+      :danger="true"
+      :busy="resetting"
+      @confirm="confirmResetUnlocked"
+      @cancel="resetConfirmOpen = false"
+    />
   </section>
 </template>
 

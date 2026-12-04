@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import {
   computed,
+  onActivated,
   onBeforeUnmount,
+  onDeactivated,
   onMounted,
   reactive,
   ref,
   type Component,
+  watch,
 } from "vue";
 import {
   Check,
@@ -40,6 +43,7 @@ import {
   type PatchVoiceRequest,
   type VoiceProfile,
 } from "../api/client";
+import ConfirmModal from "../components/ConfirmModal.vue";
 import InkSwitch from "../components/InkSwitch.vue";
 import StudioSelect from "../components/studio/StudioSelect.vue";
 import StudioSlider from "../components/studio/StudioSlider.vue";
@@ -51,6 +55,7 @@ import {
   pushToast,
   refreshEngineStatus,
   refreshTasks,
+  refreshVoices,
 } from "../stores/appStore";
 import * as audioHub from "../utils/audioHub";
 
@@ -164,7 +169,7 @@ const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
 
 const activeTab = ref<WorkshopTab>("all");
 const defaultVoices = ref<DefaultVoicePreset[]>([]);
-const voices = ref<VoiceProfile[]>([]);
+const voices = computed(() => appStore.voices);
 const presetsLoading = ref(true);
 const voicesLoading = ref(false);
 const selectedPresetIds = ref<Set<string>>(new Set());
@@ -219,8 +224,20 @@ const bakeEditor = reactive({
   cfgScale: 3,
 });
 
-let bakeTimer: number | null = null;
+type ConfirmAction = "delete" | "bakeAll" | null;
+
+const confirmDialog = reactive({
+  open: false,
+  kind: null as ConfirmAction,
+  title: "",
+  message: "",
+  danger: false,
+  voice: null as VoiceProfile | null,
+});
+
 let disposed = false;
+let activatedOnce = false;
+const handledBakeTaskIds = new Set<string>();
 
 const presetsByGroup = computed(() =>
   PRESET_GROUPS.map((group) => ({
@@ -569,11 +586,10 @@ async function loadDefaultVoices(silent = false): Promise<void> {
   }
 }
 
-async function loadVoices(silent = false): Promise<void> {
+async function loadVoices(silent = false, force = false): Promise<void> {
   voicesLoading.value = true;
   try {
-    const response = await api.v1.listVoices({ page_size: 200 });
-    voices.value = response.voices ?? [];
+    await refreshVoices(force);
   } catch (error) {
     if (!silent) {
       pushToast(`读取音色库失败：${failureText(error)}`, "err");
@@ -766,6 +782,7 @@ async function toggleFavorite(voice: VoiceProfile): Promise<void> {
       favorite: !voice.favorite,
     });
     voice.favorite = Boolean(result.voice.favorite);
+    await loadVoices(true, true);
   } catch (error) {
     pushToast(`更新收藏失败：${failureText(error)}`, "err");
   } finally {
@@ -827,15 +844,9 @@ async function saveEdit(): Promise<void> {
       editDrawer.voiceId,
       payload,
     );
-    const index = voices.value.findIndex(
-      (voice) => voice.voice_id === editDrawer.voiceId,
-    );
-    if (index >= 0) {
-      voices.value[index] = result.voice;
-    }
     editDrawer.open = false;
     pushToast(`音色「${result.voice.name}」已更新`, "ok");
-    await Promise.all([loadVoices(true), loadDefaultVoices(true)]);
+    await Promise.all([loadVoices(true, true), loadDefaultVoices(true)]);
   } catch (error) {
     pushToast(`保存音色信息失败：${failureText(error)}`, "err");
   } finally {
@@ -843,15 +854,21 @@ async function saveEdit(): Promise<void> {
   }
 }
 
-async function deleteCustomVoice(voice: VoiceProfile): Promise<void> {
+function deleteCustomVoice(voice: VoiceProfile): void {
   if (deletingId.value || !canDeleteVoice(voice)) {
     return;
   }
-  if (
-    !window.confirm(
-      `确定删除音色「${voice.name || voice.voice_id}」吗？删除后需重启引擎生效。`,
-    )
-  ) {
+  confirmDialog.open = true;
+  confirmDialog.kind = "delete";
+  confirmDialog.title = "删除自定义音色";
+  confirmDialog.message = `确定删除音色「${voice.name || voice.voice_id}」吗？删除后需重启引擎生效。`;
+  confirmDialog.danger = true;
+  confirmDialog.voice = voice;
+}
+
+async function confirmDeleteCustomVoice(): Promise<void> {
+  const voice = confirmDialog.voice;
+  if (!voice || deletingId.value) {
     return;
   }
   deletingId.value = voice.voice_id;
@@ -862,7 +879,7 @@ async function deleteCustomVoice(voice: VoiceProfile): Promise<void> {
       (id) => id !== voice.voice_id,
     );
     removeAuditionResult(voice.voice_id);
-    await Promise.all([loadVoices(true), loadDefaultVoices(true)]);
+    await Promise.all([loadVoices(true, true), loadDefaultVoices(true)]);
     await refreshEngineStatus();
     pushToast(
       `已删除音色「${voice.name || voice.voice_id}」，重启引擎后生效`,
@@ -872,6 +889,8 @@ async function deleteCustomVoice(voice: VoiceProfile): Promise<void> {
     pushToast(`删除音色失败：${failureText(error)}`, "err");
   } finally {
     deletingId.value = "";
+    confirmDialog.open = false;
+    confirmDialog.voice = null;
   }
 }
 
@@ -902,34 +921,13 @@ function selectMissing(): void {
   }
 }
 
-function stopBakeWatch(): void {
-  if (bakeTimer !== null) {
-    window.clearInterval(bakeTimer);
-    bakeTimer = null;
-  }
-}
-
-function watchBakeTask(taskId: string): void {
-  stopBakeWatch();
-  bakeTimer = window.setInterval(() => {
-    void pollBakeTask(taskId);
-  }, 1500);
-}
-
-async function pollBakeTask(taskId: string): Promise<void> {
-  let task: DesktopTask;
-  try {
-    task = await api.desktop.getTask(taskId);
-  } catch {
+/** Finish a tracked bake task once it reaches a terminal status. */
+async function handleTerminalBakeTask(task: DesktopTask): Promise<void> {
+  if (handledBakeTaskIds.has(task.task_id)) {
     return;
   }
-  bakeTask.value = task;
-  if (!isTerminal(task.status)) {
-    return;
-  }
-  stopBakeWatch();
-  await refreshTasks();
-  await Promise.all([loadDefaultVoices(true), loadVoices(true)]);
+  handledBakeTaskIds.add(task.task_id);
+  await Promise.all([loadDefaultVoices(true), loadVoices(true, true)]);
   await refreshEngineStatus();
   if (task.status === "completed") {
     const result = task.result as {
@@ -947,6 +945,34 @@ async function pollBakeTask(taskId: string): Promise<void> {
   }
 }
 
+/** Track the current bake_voices task from the shared task snapshot. */
+async function handleTasksSnapshot(tasks: DesktopTask[]): Promise<void> {
+  const trackedId = bakeTask.value?.task_id;
+  const tracked = trackedId
+    ? (tasks.find((task) => task.task_id === trackedId) ?? bakeTask.value)
+    : null;
+  if (tracked && isTerminal(tracked.status)) {
+    await handleTerminalBakeTask(tracked);
+  }
+  const active =
+    tasks.find(
+      (task) => task.kind === "bake_voices" && !isTerminal(task.status),
+    ) ?? null;
+  if (active) {
+    bakeTask.value = active;
+  } else if (tracked && !isTerminal(tracked.status)) {
+    bakeTask.value = tracked;
+  }
+}
+
+watch(
+  () => appStore.tasks,
+  (tasks) => {
+    void handleTasksSnapshot(tasks);
+  },
+  { deep: true },
+);
+
 async function submitBake(
   payload: BakeDefaultVoicesRequest,
   successText: string,
@@ -960,7 +986,6 @@ async function submitBake(
     bakeTask.value = task;
     pushToast(successText, "ok");
     await refreshTasks();
-    watchBakeTask(task.task_id);
     return true;
   } catch (error) {
     pushToast(`提交烘焙失败：${failureText(error)}`, "err");
@@ -985,18 +1010,38 @@ async function bakeSelected(): Promise<void> {
   }
 }
 
-async function bakeAll(): Promise<void> {
-  if (
-    !window.confirm(
-      "全量重烘将重新生成全部 36 个标准音色，耗时较长，确定继续吗？",
-    )
-  ) {
+function bakeAll(): void {
+  if (submittingBake.value || runningBakeTask.value) {
+    return;
+  }
+  confirmDialog.open = true;
+  confirmDialog.kind = "bakeAll";
+  confirmDialog.title = "全量重烘标准音色";
+  confirmDialog.message =
+    "全量重烘将重新生成全部 36 个标准音色，耗时较长，确定继续吗？";
+  confirmDialog.danger = false;
+  confirmDialog.voice = null;
+}
+
+async function confirmBakeAll(): Promise<void> {
+  if (submittingBake.value) {
     return;
   }
   await submitBake(
     { force: true },
     "已提交全量标准音色烘焙任务",
   );
+  confirmDialog.open = false;
+}
+
+async function onConfirmDialog(): Promise<void> {
+  if (confirmDialog.kind === "delete") {
+    await confirmDeleteCustomVoice();
+  } else if (confirmDialog.kind === "bakeAll") {
+    await confirmBakeAll();
+  } else {
+    confirmDialog.open = false;
+  }
 }
 
 function openBakeEditor(preset: DefaultVoicePreset): void {
@@ -1061,7 +1106,6 @@ async function submitBakeOverride(): Promise<void> {
     bakeEditor.open = false;
     pushToast(`已提交「${bakeEditor.name}」重烘任务`, "ok");
     await refreshTasks();
-    watchBakeTask(task.task_id);
   } catch (error) {
     pushToast(`提交重烘失败：${failureText(error)}`, "err");
   } finally {
@@ -1301,7 +1345,7 @@ async function runAudition(): Promise<void> {
 }
 
 async function handleSubPanelSaved(): Promise<void> {
-  await Promise.all([loadVoices(true), loadDefaultVoices(true)]);
+  await Promise.all([loadVoices(true, true), loadDefaultVoices(true)]);
   await refreshEngineStatus();
 }
 
@@ -1317,14 +1361,30 @@ onMounted(() => {
     );
     if (active) {
       bakeTask.value = active;
-      watchBakeTask(active.task_id);
     }
   })();
 });
 
+onActivated(() => {
+  if (!activatedOnce) {
+    activatedOnce = true;
+    return;
+  }
+  void loadVoices(true, false);
+  void loadDefaultVoices(true);
+});
+
+onDeactivated(() => {
+  for (const voiceId of Object.keys(samples)) {
+    audioHub.pauseOwner(sampleOwner(voiceId));
+  }
+  for (const item of auditionResults.value) {
+    audioHub.pauseOwner(auditionOwner(item.voiceId));
+  }
+});
+
 onBeforeUnmount(() => {
   disposed = true;
-  stopBakeWatch();
   for (const voiceId of Object.keys(samples)) {
     revokeSample(voiceId);
   }
@@ -1420,7 +1480,7 @@ onBeforeUnmount(() => {
               type="button"
               class="ink-btn px-2.5 py-1.5 text-xs"
               :disabled="voicesLoading"
-              @click="loadVoices()"
+              @click="loadVoices(false, true)"
             >
               <RefreshCw
                 :size="14"
@@ -2018,14 +2078,13 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <!-- Voice design -->
-      <VoiceDesignPanel
-        v-else-if="activeTab === 'design'"
-        @saved="handleSubPanelSaved"
-      />
-
-      <!-- Voice cloning -->
-      <VoiceClonePanel v-else @saved="handleSubPanelSaved" />
+      <!-- Voice design / cloning kept alive across sub-tab switches -->
+      <KeepAlive v-else>
+        <component
+          :is="activeTab === 'design' ? VoiceDesignPanel : VoiceClonePanel"
+          @saved="handleSubPanelSaved"
+        />
+      </KeepAlive>
     </div>
 
     <!-- Floating A/B comparison tray -->
@@ -2617,5 +2676,18 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </Teleport>
+
+    <ConfirmModal
+      :open="confirmDialog.open"
+      :title="confirmDialog.title"
+      :message="confirmDialog.message"
+      :danger="confirmDialog.danger"
+      :busy="
+        confirmDialog.kind === 'delete' ? Boolean(deletingId) : submittingBake
+      "
+      :confirm-label="confirmDialog.kind === 'delete' ? '删除' : '开始重烘'"
+      @confirm="onConfirmDialog"
+      @cancel="confirmDialog.open = false"
+    />
   </section>
 </template>

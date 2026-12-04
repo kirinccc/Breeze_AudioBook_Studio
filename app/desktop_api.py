@@ -576,21 +576,14 @@ def create_desktop_router() -> APIRouter:
                 "status": supervisor.status(),
             }
         if worker is not None and int(worker.active_slots or 0) > 0:
-            was_paused = bool(worker.is_paused)
-            worker.pause()
+            worker.acquire_system_hold()
 
             async def _restart_when_idle() -> None:
-                deadline = time.monotonic() + 120.0
                 try:
-                    while (
-                        int(worker.active_slots or 0) > 0
-                        and time.monotonic() < deadline
-                    ):
-                        await asyncio.sleep(0.05)
+                    await worker.wait_slots_idle(timeout=120.0)
                     await asyncio.to_thread(supervisor.restart, wait=False)
                 finally:
-                    if not was_paused:
-                        worker.resume()
+                    worker.release_system_hold()
                     state.graceful_restart_task = None
 
             state.graceful_restart_task = asyncio.create_task(
@@ -601,7 +594,13 @@ def create_desktop_router() -> APIRouter:
                 "restarted": False,
                 "status": supervisor.status(),
             }
-        await asyncio.to_thread(supervisor.restart, wait=False)
+        if worker is not None:
+            worker.acquire_system_hold()
+        try:
+            await asyncio.to_thread(supervisor.restart, wait=False)
+        finally:
+            if worker is not None:
+                worker.release_system_hold()
         return {
             "scheduled": False,
             "restarted": True,
@@ -1115,6 +1114,7 @@ def create_desktop_router() -> APIRouter:
             runner,
             exclusive_inference=False,
             message=f"Exporting {fmt.upper()}",
+            dedupe_key=f"export:{book_hash}:{fmt}",
         )
 
     # ------------------------------------------------------------------
@@ -1205,6 +1205,7 @@ def create_desktop_router() -> APIRouter:
             exclusive_inference=True,
             total=len(segment_ids),
             message="Batch regenerating segments",
+            dedupe_key=f"batch_regen:{book_hash}:{content_digest}",
         )
 
     # ------------------------------------------------------------------
@@ -1415,7 +1416,60 @@ def create_desktop_router() -> APIRouter:
             exclusive_inference=True,
             total=len(targets),
             message=f"Regenerating cast: {character_name}",
+            dedupe_key=f"cast_regen_all:{book_hash}:{character_name}",
         )
+
+    # ------------------------------------------------------------------
+    # 12b. Cast sample line lookup
+    # ------------------------------------------------------------------
+    @router.get("/books/{book_hash}/cast/{character_name}/sample-line")
+    async def cast_sample_line(
+        request: Request, book_hash: str, character_name: str
+    ) -> dict[str, Any]:
+        state = request.app.state
+        pack_store: PackStore = state.pack_store
+        cast_store: CastStore = state.cast_store
+        try:
+            book_hash = pack_store.validate_book_hash(book_hash)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        char_name = _text(character_name)
+        if not char_name:
+            raise HTTPException(status_code=400, detail="character_name is required")
+
+        match_names: set[str] = {char_name}
+        for entry in cast_store.load_cast(book_hash):
+            if entry.name == char_name or char_name in (entry.aliases or []):
+                match_names.add(entry.name)
+                for alias in entry.aliases or []:
+                    clean = _text(alias)
+                    if clean:
+                        match_names.add(clean)
+
+        def scan() -> dict[str, Any]:
+            ready_rows = [
+                row
+                for row in pack_store.get_book_chapters(book_hash)
+                if str(row.get("status") or "") == "ready"
+            ][:20]
+            for row in ready_rows:
+                digest = _text(row.get("content_digest")).lower()
+                if not digest:
+                    continue
+                manifest = pack_store.load_manifest(book_hash, digest)
+                if not isinstance(manifest, dict):
+                    continue
+                for seg in manifest.get("segments") or []:
+                    if not isinstance(seg, dict):
+                        continue
+                    if str(seg.get("speaker") or "").strip() not in match_names:
+                        continue
+                    line = str(seg.get("text") or seg.get("ttsText") or "").strip()
+                    if line:
+                        return {"line": line, "contentDigest": digest}
+            return {"line": "", "contentDigest": None}
+
+        return await asyncio.to_thread(scan)
 
     # ------------------------------------------------------------------
     # 13. Cast dirty-data audit / clean
@@ -1637,6 +1691,7 @@ def create_desktop_router() -> APIRouter:
             exclusive_inference=True,
             total=len(selected),
             message="Baking default voices",
+            dedupe_key="bake_voices",
         )
 
     # ------------------------------------------------------------------

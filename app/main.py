@@ -592,6 +592,8 @@ def create_app(
             preview_id=generated_id,
             sample_text=ref_text,
         )
+        if supervisor is not None:
+            supervisor.mark_voices_changed()
         return {
             "voice_id": char_voice_id,
             "name": payload.name,
@@ -685,6 +687,8 @@ def create_app(
             tags=payload.tags,
             is_narrator=payload.is_narrator,
         )
+        if supervisor is not None:
+            supervisor.mark_voices_changed()
         result.update({"voice_id": voice_id, "saved": True})
         return result
 

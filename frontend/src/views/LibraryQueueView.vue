@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import {
+  computed,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  onMounted,
+  ref,
+  watch,
+} from "vue";
 import {
   Download,
   Image,
@@ -23,6 +31,7 @@ import {
   jumpToCast,
   jumpToProofing,
   pushToast,
+  refreshBooks,
   refreshMetrics,
   refreshTasks,
 } from "../stores/appStore";
@@ -62,9 +71,10 @@ const STATUS_META: Record<string, StatusMeta> = {
   failed: { label: "失败", dot: "bg-ink-err" },
 };
 
-const books = ref<BookSummary[]>([]);
+const books = computed<BookSummary[]>(() => appStore.books);
 const chaptersByBook = ref<Record<string, ChapterStatus[]>>({});
 const expandedBookHash = ref("");
+const isActive = ref(true);
 const searchQuery = ref("");
 const loading = ref(true);
 const refreshing = ref(false);
@@ -97,7 +107,10 @@ const pausingQueue = ref(false);
 const CONFLICT_TEXT =
   "当前存在正在导演/合成的活跃章节，需先暂停合成队列后再删除";
 
-const paused = computed(() => Boolean(appStore.metrics?.paused));
+const paused = computed(() =>
+  Boolean(appStore.metrics?.user_paused ?? appStore.metrics?.paused),
+);
+const systemHeld = computed(() => Boolean(appStore.metrics?.system_held));
 
 const filteredBooks = computed<BookSummary[]>(() => {
   const query = searchQuery.value.trim().toLowerCase();
@@ -252,10 +265,9 @@ function chaptersOf(book: BookSummary): ChapterStatus[] {
   return chaptersByBook.value[book.bookHash] ?? [];
 }
 
-async function loadBooks(silent = false): Promise<void> {
+async function loadBooks(silent = false, force = true): Promise<void> {
   try {
-    const response = await api.studio.listBooks();
-    books.value = response.books ?? [];
+    await refreshBooks(force);
     if (
       expandedBookHash.value &&
       !books.value.some((book) => book.bookHash === expandedBookHash.value)
@@ -270,7 +282,9 @@ async function loadBooks(silent = false): Promise<void> {
 }
 
 async function loadChapters(bookHash: string, silent = false): Promise<void> {
-  chaptersLoadingFor.value = bookHash;
+  if (!silent) {
+    chaptersLoadingFor.value = bookHash;
+  }
   try {
     const response = await api.studio.getBookChapters(bookHash);
     chaptersByBook.value = {
@@ -278,12 +292,12 @@ async function loadChapters(bookHash: string, silent = false): Promise<void> {
       [bookHash]: response.chapters ?? [],
     };
   } catch (error) {
-    chaptersByBook.value = { ...chaptersByBook.value, [bookHash]: [] };
     if (!silent) {
+      chaptersByBook.value = { ...chaptersByBook.value, [bookHash]: [] };
       pushToast(`读取章节失败：${failureText(error)}`, "err");
     }
   } finally {
-    if (chaptersLoadingFor.value === bookHash) {
+    if (!silent && chaptersLoadingFor.value === bookHash) {
       chaptersLoadingFor.value = "";
     }
   }
@@ -412,7 +426,7 @@ async function deleteBook(book: BookSummary, withCast: boolean): Promise<void> {
       )}`,
       "ok",
     );
-    await loadBooks(true);
+    await refreshBooks(true);
   } catch (error) {
     if (isConflict(error)) {
       showConflict(book.bookHash);
@@ -591,6 +605,57 @@ watch(exportTarget, (target) => {
   }
 });
 
+let autoRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearAutoRefreshTimer(): void {
+  if (autoRefreshTimer !== null) {
+    clearTimeout(autoRefreshTimer);
+    autoRefreshTimer = null;
+  }
+}
+
+function scheduleAutoRefresh(): void {
+  clearAutoRefreshTimer();
+  autoRefreshTimer = setTimeout(() => {
+    autoRefreshTimer = null;
+    if (!isActive.value) {
+      return;
+    }
+    void loadBooks(true);
+    if (expandedBookHash.value) {
+      void loadChapters(expandedBookHash.value, true);
+    }
+  }, 1600);
+}
+
+const metricsSignature = computed(() => {
+  const metrics = appStore.metrics;
+  if (!metrics) {
+    return "";
+  }
+  const chapter = metrics.active_chapter;
+  const chapterPart = chapter
+    ? [
+        chapter.bookHash,
+        chapter.contentDigest,
+        chapter.completedSegments,
+        chapter.status,
+      ].join("|")
+    : "";
+  const queuePart = Object.entries(metrics.queue ?? {})
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([key, value]) => `${key}:${value}`)
+    .join(",");
+  return `${chapterPart}::${metrics.active_slots}::${queuePart}`;
+});
+
+watch(metricsSignature, (next, previous) => {
+  if (!isActive.value || !previous || next === previous) {
+    return;
+  }
+  scheduleAutoRefresh();
+});
+
 function openProofing(book: BookSummary, chapter: ChapterStatus): void {
   jumpToProofing(book.bookHash, chapter.contentDigest);
 }
@@ -663,6 +728,27 @@ watch(
   },
 );
 
+onActivated(() => {
+  isActive.value = true;
+  if (exportTarget.value !== null) {
+    window.addEventListener("keydown", onExportKeydown);
+  }
+  void loadBooks(true);
+  if (expandedBookHash.value) {
+    void loadChapters(expandedBookHash.value, true);
+  }
+});
+
+onDeactivated(() => {
+  isActive.value = false;
+  clearAutoRefreshTimer();
+  if (exportBusy.value) {
+    window.removeEventListener("keydown", onExportKeydown);
+  } else {
+    closeExportDialog();
+  }
+});
+
 onMounted(() => {
   void (async () => {
     await Promise.all([loadBooks(), refreshMetrics()]);
@@ -672,6 +758,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  clearAutoRefreshTimer();
   window.removeEventListener("keydown", onExportKeydown);
 });
 </script>
@@ -715,6 +802,13 @@ onBeforeUnmount(() => {
             ></span>
             {{ paused ? "恢复队列" : "暂停队列" }}
           </button>
+          <span
+            v-if="systemHeld && !paused"
+            class="rounded-full border border-ink-line bg-ink-chip px-2 py-1 text-[10px] text-ink-secondary"
+            title="独占任务运行中，合成队列已自动挂起"
+          >
+            独占任务运行中，队列已自动挂起
+          </span>
           <button
             type="button"
             class="ink-btn px-2.5 py-1.5 text-xs"

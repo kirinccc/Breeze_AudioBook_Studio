@@ -43,6 +43,7 @@ import {
   bootstrap,
   dismissToast,
   pushToast,
+  refreshBooks,
   refreshEngineStatus,
   setActiveTab,
   setSidebarCollapsed,
@@ -167,8 +168,10 @@ const engineRunning = computed(
   () => engineState.value === "ready" || engineState.value === "external",
 );
 
-const needsVoicesRestart = computed(() =>
-  Boolean(appStore.engineStatus?.needs_restart_for_voices),
+const needsEngineOrVoicesRestart = computed(
+  () =>
+    Boolean(appStore.engineStatus?.needs_restart_for_voices) ||
+    appStore.needsEngineRestart,
 );
 
 const queueActive = computed(() => {
@@ -250,6 +253,9 @@ async function runEngineAction(
   try {
     await api.desktop.engineAction(action);
     await refreshEngineStatus();
+    if (action === "restart") {
+      appStore.needsEngineRestart = false;
+    }
     pushToast(`已${label}本地引擎`, "ok");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -273,6 +279,7 @@ async function runGracefulRestart(): Promise<void> {
       pushToast("已预约：当前句合成完成后将自动重启引擎", "info");
     } else if (result.restarted) {
       gracefulPending.value = false;
+      appStore.needsEngineRestart = false;
       await refreshEngineStatus();
       pushToast("引擎已重启，新音色已生效", "ok");
     }
@@ -317,18 +324,56 @@ watch(
   () => appStore.engineStatus?.needs_restart_for_voices,
   (needsRestart) => {
     if (!needsRestart) {
+      const wasPending = gracefulPending.value;
       gracefulPending.value = false;
+      if (wasPending) {
+        appStore.needsEngineRestart = false;
+      }
     }
   },
 );
+
+interface ActiveViewProps {
+  refreshTick?: number;
+  lastImportedBookHash?: string;
+  onOpenImport?: () => void;
+}
 
 function handleOpenImport(): void {
   showImportDrawer.value = true;
 }
 
+const activeViewComponent = computed<Component>(() => {
+  switch (appStore.activeTab) {
+    case "playground":
+      return PlaygroundView;
+    case "library":
+      return LibraryQueueView;
+    case "proofing":
+      return ProofingView;
+    case "cast":
+      return CastDictView;
+    case "voices":
+      return VoiceWorkshopView;
+    default:
+      return SettingsView;
+  }
+});
+
+const activeViewProps = computed<ActiveViewProps>(() =>
+  appStore.activeTab === "library"
+    ? {
+        refreshTick: libraryRefreshTick.value,
+        lastImportedBookHash: lastImportedBookHash.value,
+        onOpenImport: handleOpenImport,
+      }
+    : {},
+);
+
 function handleBookImported(bookHash: string): void {
   lastImportedBookHash.value = bookHash;
   libraryRefreshTick.value += 1;
+  void refreshBooks(true);
   setActiveTab("library");
 }
 
@@ -423,15 +468,30 @@ onBeforeUnmount(() => {
 
       <div class="flex min-w-0 flex-1 items-center justify-center gap-2 px-2">
         <div
-          v-if="needsVoicesRestart"
-          class="flex min-w-0 items-center gap-1.5 rounded-full border border-ink-line bg-ink-subtle px-2.5 py-1 text-[11px] text-ink-warn"
+          v-if="appStore.backendOffline"
+          class="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-ink-err/40 bg-ink-err/10 px-2 py-1 text-[11px] text-ink-err"
+          role="status"
+        >
+          <Plug :size="12" :stroke-width="1.75" class="shrink-0" />
+          本地服务未响应，正在重连…
+        </div>
+        <div
+          v-else-if="appStore.needsAppRestart"
+          class="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-ink-line bg-ink-subtle px-2 py-1 text-[11px] text-ink-warn"
+        >
+          <Monitor :size="12" :stroke-width="1.75" class="shrink-0" />
+          部分设置已保存，需重启桌面端生效
+        </div>
+        <div
+          v-else-if="needsEngineOrVoicesRestart"
+          class="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-ink-line bg-ink-subtle px-2 py-1 text-[11px] text-ink-warn"
         >
           <RotateCw :size="12" :stroke-width="1.75" class="shrink-0" />
-          <span class="truncate">
+          <span class="whitespace-nowrap">
             {{
               gracefulPending
-                ? "已预约重启，等待当前句合成完成"
-                : "新音色已写入，重启引擎后生效"
+                ? "已预约重启，待本句完成"
+                : "新音色/配置待重启生效"
             }}
           </span>
           <button
@@ -453,12 +513,12 @@ onBeforeUnmount(() => {
             "
             @click="runGracefulRestart"
           >
-            {{ gracefulPending ? "已预约" : "等本句完成后重启" }}
+            {{ gracefulPending ? "已预约" : "等本句完成" }}
           </button>
         </div>
         <p
-          v-if="queueActive && queueSummary"
-          class="font-mono-num truncate text-[11px] text-ink-secondary"
+          v-else-if="queueActive && queueSummary"
+          class="font-mono-num truncate whitespace-nowrap text-[11px] text-ink-secondary"
           title="当前队列速度、并行槽位与预计剩余时间"
         >
           {{ queueSummary }}
@@ -606,17 +666,6 @@ onBeforeUnmount(() => {
               端口 :{{ port }}
             </p>
             <p
-              class="inline-flex max-w-full items-center gap-1.5 rounded-full border border-ink-line bg-ink-bg px-2 py-0.5 text-[10px] text-ink-secondary"
-              :title="appStore.engineStatus?.last_error || engineLabel"
-            >
-              <span
-                class="h-1.5 w-1.5 shrink-0 rounded-full"
-                :class="engineDot"
-                aria-hidden="true"
-              ></span>
-              <span class="truncate">{{ engineLabel }}</span>
-            </p>
-            <p
               v-if="queueSummary"
               class="font-mono-num truncate text-[10px] text-ink-secondary"
               :title="queueSummary"
@@ -668,18 +717,40 @@ onBeforeUnmount(() => {
       <main
         class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden select-text"
       >
-        <PlaygroundView v-if="appStore.activeTab === 'playground'" />
+        <div
+          v-if="!appStore.ready"
+          class="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 bg-ink-bg px-6 text-center"
+          role="status"
+          aria-live="polite"
+        >
+          <div
+            class="h-10 w-10 animate-pulse rounded-full border border-ink-line bg-ink-surface"
+            aria-hidden="true"
+          ></div>
+          <div class="space-y-1.5">
+            <p class="text-sm font-medium text-ink-text">
+              正在初始化本地工作区…
+            </p>
+            <p class="text-xs text-ink-tertiary">
+              正在读取桌面密钥与运行状态，请稍候
+            </p>
+          </div>
+          <div
+            class="flex w-full max-w-sm flex-col gap-2"
+            aria-hidden="true"
+          >
+            <div class="h-2 animate-pulse rounded-full bg-ink-surface"></div>
+            <div
+              class="h-2 w-2/3 animate-pulse rounded-full bg-ink-surface"
+            ></div>
+          </div>
+        </div>
 
-        <LibraryQueueView
-          v-else-if="appStore.activeTab === 'library'"
-          :refresh-tick="libraryRefreshTick"
-          :last-imported-book-hash="lastImportedBookHash"
-          @open-import="handleOpenImport"
-        />
-        <ProofingView v-else-if="appStore.activeTab === 'proofing'" />
-        <CastDictView v-else-if="appStore.activeTab === 'cast'" />
-        <VoiceWorkshopView v-else-if="appStore.activeTab === 'voices'" />
-        <SettingsView v-else />
+        <template v-else>
+          <KeepAlive>
+            <component :is="activeViewComponent" v-bind="activeViewProps" />
+          </KeepAlive>
+        </template>
       </main>
     </div>
 

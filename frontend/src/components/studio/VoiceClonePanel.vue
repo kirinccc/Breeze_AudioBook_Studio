@@ -15,7 +15,13 @@ import {
   Upload,
   WandSparkles,
 } from "lucide-vue-next";
-import { computed, onBeforeUnmount, reactive, ref } from "vue";
+import {
+  computed,
+  onBeforeUnmount,
+  onDeactivated,
+  reactive,
+  ref,
+} from "vue";
 
 import {
   ApiError,
@@ -694,6 +700,14 @@ async function runVerify(): Promise<void> {
     verifying.value = false;
   }
 }
+
+onDeactivated(() => {
+  if (recording.value) {
+    stopRecording();
+  }
+  audioHub.pauseOwner(PREVIEW_OWNER);
+  audioHub.pauseOwner(VERIFY_OWNER);
+});
 
 onBeforeUnmount(() => {
   disposed = true;

@@ -19,7 +19,9 @@ import {
 import {
   computed,
   nextTick,
+  onActivated,
   onBeforeUnmount,
+  onDeactivated,
   onMounted,
   reactive,
   ref,
@@ -47,7 +49,13 @@ import SpeakerBadge from "../components/studio/SpeakerBadge.vue";
 import StudioSelect from "../components/studio/StudioSelect.vue";
 import StudioSlider from "../components/studio/StudioSlider.vue";
 import VoicePicker from "../components/studio/VoicePicker.vue";
-import { appStore, pushToast, refreshTasks } from "../stores/appStore";
+import {
+  appStore,
+  pushToast,
+  refreshBooks,
+  refreshTasks,
+  refreshVoices,
+} from "../stores/appStore";
 import * as audioHub from "../utils/audioHub";
 
 const PLAY_MODE_STORAGE_KEY = "inkpaper.proofing.playMode";
@@ -109,10 +117,10 @@ interface CastPopover {
   y: number;
 }
 
-const books = ref<BookSummary[]>([]);
+const books = computed<BookSummary[]>(() => appStore.books);
 const chapters = ref<ChapterStatus[]>([]);
 const manifest = ref<ChapterManifest | null>(null);
-const voices = ref<VoiceProfile[]>([]);
+const voices = computed<VoiceProfile[]>(() => appStore.voices);
 const castPayload = ref<BookCastPayload | null>(null);
 
 const bookHash = ref(appStore.selectedBookHash);
@@ -180,6 +188,11 @@ let takeToken = 0;
 let takePlayToken = 0;
 let castSampleToken = 0;
 let disposed = false;
+let activatedOnce = false;
+
+const isActive = ref(true);
+const draftBaseline = ref("");
+const pendingDraftAction = ref<(() => void) | null>(null);
 
 const segments = computed<ManifestSegment[]>(
   () => manifest.value?.segments ?? [],
@@ -197,6 +210,12 @@ const selectedSegment = computed<ManifestSegment | null>(() => {
 
 const selectedSegmentId = computed(
   () => selectedSegment.value?.segmentId ?? "",
+);
+
+const hasDraftChanges = computed(
+  () =>
+    selectedSegment.value !== null &&
+    JSON.stringify(draft) !== draftBaseline.value,
 );
 
 const isPlayingSelected = computed(() =>
@@ -419,15 +438,37 @@ function syncDraft(segment: ManifestSegment): void {
   draft.cfgAuto = segment.cfgScale === null || segment.cfgScale === undefined;
   draft.cfgScale = Number.isFinite(cfg) ? cfg : 2.5;
   draft.pauseAfterMs = clampPause(Number(segment.pauseAfterMs) || 0);
+  draftBaseline.value = JSON.stringify(draft);
 }
 
-async function loadVoices(): Promise<void> {
-  try {
-    const response = await api.v1.listVoices({ page_size: 200 });
-    voices.value = response.voices ?? [];
-  } catch {
-    voices.value = [];
+function discardDraft(): void {
+  const segment = selectedSegment.value;
+  if (segment) {
+    syncDraft(segment);
   }
+}
+
+function cancelDraftChange(): void {
+  pendingDraftAction.value = null;
+}
+
+function confirmDiscardAndSwitch(): void {
+  const action = pendingDraftAction.value;
+  pendingDraftAction.value = null;
+  discardDraft();
+  action?.();
+}
+
+function guardDraftSwitch(action: () => void): void {
+  if (hasDraftChanges.value) {
+    pendingDraftAction.value = action;
+    return;
+  }
+  action();
+}
+
+async function loadVoices(force = false): Promise<void> {
+  await refreshVoices(force);
 }
 
 async function loadCast(): Promise<void> {
@@ -442,13 +483,10 @@ async function loadCast(): Promise<void> {
   }
 }
 
-async function loadBooks(): Promise<void> {
+async function loadBooks(force = false): Promise<void> {
   booksLoading.value = true;
   try {
-    const response = await api.studio.listBooks();
-    books.value = response.books ?? [];
-  } catch (error) {
-    pushToast(`读取书目失败：${failureText(error)}`, "err");
+    await refreshBooks(force);
   } finally {
     booksLoading.value = false;
   }
@@ -584,8 +622,15 @@ function onChapterSelect(value: string): void {
 }
 
 function selectRow(index: number): void {
-  selectedIndex.value = index;
-  currentIndex.value = index;
+  const apply = () => {
+    selectedIndex.value = index;
+    currentIndex.value = index;
+  };
+  if (index !== selectedIndex.value) {
+    guardDraftSwitch(apply);
+    return;
+  }
+  apply();
 }
 
 function playRow(index: number): void {
@@ -593,13 +638,20 @@ function playRow(index: number): void {
   if (!segment) {
     return;
   }
-  selectedIndex.value = index;
-  currentIndex.value = index;
-  if (playingSegmentId.value === segment.segmentId) {
-    audioBarRef.value?.pause();
+  const apply = () => {
+    selectedIndex.value = index;
+    currentIndex.value = index;
+    if (playingSegmentId.value === segment.segmentId) {
+      audioBarRef.value?.pause();
+      return;
+    }
+    audioBarRef.value?.playIndex(index);
+  };
+  if (index !== selectedIndex.value) {
+    guardDraftSwitch(apply);
     return;
   }
-  audioBarRef.value?.playIndex(index);
+  apply();
 }
 
 function setPlayMode(mode: AudioPlayMode): void {
@@ -625,7 +677,9 @@ function togglePlaySelected(): void {
 }
 
 function closeInspector(): void {
-  selectedIndex.value = null;
+  guardDraftSwitch(() => {
+    selectedIndex.value = null;
+  });
 }
 
 function setRowRef(index: number, element: unknown): void {
@@ -871,12 +925,22 @@ function jumpToIndex(index: number): void {
   if (index < 0) {
     return;
   }
-  selectedIndex.value = index;
-  currentIndex.value = index;
-  audioBarRef.value?.playIndex(index);
+  const apply = () => {
+    selectedIndex.value = index;
+    currentIndex.value = index;
+    audioBarRef.value?.playIndex(index);
+  };
+  if (index !== selectedIndex.value) {
+    guardDraftSwitch(apply);
+    return;
+  }
+  apply();
 }
 
 function onKeydown(event: KeyboardEvent): void {
+  if (!isActive.value) {
+    return;
+  }
   const target = event.target as HTMLElement | null;
   if (target) {
     const tag = target.tagName;
@@ -897,12 +961,32 @@ function onKeydown(event: KeyboardEvent): void {
   }
   if (event.key === "ArrowUp") {
     event.preventDefault();
-    audioBarRef.value?.prev();
+    const targetIndex = Math.max(
+      (selectedIndex.value ?? currentIndex.value) - 1,
+      0,
+    );
+    if (
+      selectedSegment.value !== null &&
+      targetIndex !== selectedIndex.value
+    ) {
+      guardDraftSwitch(() => audioBarRef.value?.prev());
+    } else {
+      audioBarRef.value?.prev();
+    }
     return;
   }
   if (event.key === "ArrowDown") {
     event.preventDefault();
-    audioBarRef.value?.next();
+    const base = selectedIndex.value ?? currentIndex.value;
+    const targetIndex = Math.min(base + 1, segments.value.length - 1);
+    if (
+      selectedSegment.value !== null &&
+      targetIndex !== selectedIndex.value
+    ) {
+      guardDraftSwitch(() => audioBarRef.value?.next());
+    } else {
+      audioBarRef.value?.next();
+    }
     return;
   }
   if (event.key === "n" || event.key === "N") {
@@ -1273,11 +1357,17 @@ watch(currentIndex, (index) => {
 
 watch(
   () => appStore.selectedBookHash,
-  (value) => {
+  async (value) => {
     if (!value || value === bookHash.value) {
       return;
     }
     if (!books.value.some((book) => book.bookHash === value)) {
+      await loadBooks(true);
+    }
+    if (!books.value.some((book) => book.bookHash === value)) {
+      return;
+    }
+    if (value === bookHash.value) {
       return;
     }
     onBookSelect(value);
@@ -1297,13 +1387,67 @@ watch(
   },
 );
 
+async function syncActiveTargets(): Promise<void> {
+  const target = appStore.selectedBookHash;
+  if (!target) {
+    return;
+  }
+  if (!books.value.some((book) => book.bookHash === target)) {
+    await loadBooks(true);
+  }
+  if (!books.value.some((book) => book.bookHash === target)) {
+    return;
+  }
+  if (target !== bookHash.value) {
+    bookHash.value = target;
+    appStore.selectedBookHash = target;
+    contentDigest.value = "";
+    manifest.value = null;
+    castPayload.value = null;
+    revokeTakeUrls();
+    revokeCastSampleUrls();
+    closeCastPopover();
+    await loadChapters();
+    await loadCast();
+  }
+  const digest = appStore.selectedContentDigest;
+  if (digest && digest !== contentDigest.value) {
+    if (chapters.value.some((chapter) => chapter.contentDigest === digest)) {
+      onChapterSelect(digest);
+    }
+  }
+}
+
 onMounted(() => {
-  window.addEventListener("keydown", onKeydown);
   void (async () => {
-    await loadVoices();
-    await loadBooks();
+    await loadVoices(false);
+    await loadBooks(false);
     await loadCast();
   })();
+});
+
+onActivated(async () => {
+  isActive.value = true;
+  window.addEventListener("keydown", onKeydown);
+  if (!activatedOnce) {
+    activatedOnce = true;
+    return;
+  }
+  void loadVoices(false);
+  const target = appStore.selectedBookHash;
+  if (target && !books.value.some((book) => book.bookHash === target)) {
+    await loadBooks(true);
+  }
+  await syncActiveTargets();
+});
+
+onDeactivated(() => {
+  isActive.value = false;
+  window.removeEventListener("keydown", onKeydown);
+  audioHub.pauseOwner(TAKE_PREVIEW_OWNER);
+  audioHub.pauseOwner(CAST_SAMPLE_OWNER);
+  audioHub.pauseOwner("proofing-audiobar");
+  closeCastPopover();
 });
 
 onBeforeUnmount(() => {
@@ -1699,6 +1843,45 @@ onBeforeUnmount(() => {
             @click="closeInspector"
           >
             <X :size="14" :stroke-width="1.75" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div
+          v-if="pendingDraftAction"
+          class="flex flex-wrap items-center gap-2 border-b border-ink-line bg-ink-subtle px-3 py-2"
+        >
+          <span class="text-[11px] text-ink-secondary">
+            当前句草稿未重算，切换将丢弃修改。
+          </span>
+          <div class="ml-auto flex items-center gap-1">
+            <button
+              type="button"
+              class="ink-btn px-2 py-0.5 text-[11px]"
+              @click="confirmDiscardAndSwitch"
+            >
+              放弃草稿并切换
+            </button>
+            <button
+              type="button"
+              class="ink-btn ink-btn-solid px-2 py-0.5 text-[11px]"
+              @click="cancelDraftChange"
+            >
+              留在此句
+            </button>
+          </div>
+        </div>
+
+        <div
+          v-if="hasDraftChanges"
+          class="flex items-center justify-between gap-2 border-b border-ink-line bg-ink-subtle px-3 py-1.5"
+        >
+          <span class="text-[11px] text-ink-secondary">草稿未重算</span>
+          <button
+            type="button"
+            class="ink-btn px-2 py-0.5 text-[11px]"
+            @click="discardDraft"
+          >
+            放弃草稿
           </button>
         </div>
 

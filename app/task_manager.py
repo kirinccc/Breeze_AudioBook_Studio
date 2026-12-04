@@ -95,7 +95,16 @@ class DesktopTaskManager:
         exclusive_inference: bool = False,
         total: int = 0,
         message: str = "",
+        dedupe_key: str | None = None,
     ) -> dict[str, Any]:
+        norm_key = (dedupe_key or "").strip()
+        if norm_key:
+            for record in self._tasks.values():
+                if (
+                    record.get("dedupe_key") == norm_key
+                    and record.get("status") in {"queued", "running"}
+                ):
+                    return dict(record)
         loop = asyncio.get_running_loop()
         task_id = f"task_{int(time.time())}_{secrets.token_hex(4)}"
         while task_id in self._tasks:
@@ -116,6 +125,7 @@ class DesktopTaskManager:
             "exclusive_inference": bool(exclusive_inference),
             "error": None,
             "result": None,
+            "dedupe_key": norm_key or None,
         }
         cancel_event = asyncio.Event()
         ctx = TaskContext(task_id, record=record, cancel_event=cancel_event)
@@ -194,17 +204,17 @@ class DesktopTaskManager:
                     if ctx.is_cancelled():
                         self._mark_cancelled(record)
                         return
-                    was_paused = bool(
-                        self._worker and self._worker.is_paused
-                    )
-                    if self._worker and not was_paused:
-                        self._worker.pause()
+                    worker = self._worker
+                    if worker is not None:
+                        worker.acquire_system_hold()
                     try:
+                        if worker is not None:
+                            await worker.wait_slots_idle(timeout=30.0)
                         self._start(record)
                         await self._execute(record, ctx, runner)
                     finally:
-                        if self._worker and not was_paused:
-                            self._worker.resume()
+                        if worker is not None:
+                            worker.release_system_hold()
             else:
                 if ctx.is_cancelled():
                     self._mark_cancelled(record)

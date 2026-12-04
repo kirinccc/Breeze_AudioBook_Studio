@@ -250,6 +250,8 @@ export interface MetricsActiveChapter {
 
 export interface MetricsResponse {
   paused: boolean;
+  user_paused?: boolean;
+  system_held?: boolean;
   active_slots: number;
   max_slots: number;
   chars_per_sec: number;
@@ -793,6 +795,22 @@ const PYWEBVIEW_READY_TIMEOUT_MS = 1500;
 let cachedDesktopSecret = "";
 let desktopSecretPromise: Promise<string> | null = null;
 
+// ``pywebviewready`` may fire after the first init timed out; re-read the
+// bridge secret once it does so later requests carry a valid header.
+if (typeof window !== "undefined") {
+  window.addEventListener(
+    "pywebviewready",
+    () => {
+      void readBridgeDesktopSecret().then((secret) => {
+        if (secret) {
+          cachedDesktopSecret = secret;
+        }
+      });
+    },
+    { once: true },
+  );
+}
+
 /** The desktop secret currently cached in memory (empty outside pywebview). */
 export function getDesktopSecret(): string {
   return cachedDesktopSecret;
@@ -850,7 +868,9 @@ async function resolveDesktopSecret(): Promise<string> {
   if (!secret) {
     secret = readDevDesktopSecret();
   }
-  cachedDesktopSecret = secret;
+  if (secret) {
+    cachedDesktopSecret = secret;
+  }
   return cachedDesktopSecret;
 }
 
@@ -919,6 +939,9 @@ async function requestWithSecret(
   url: string,
   options: RequestInit = {},
 ): Promise<Response> {
+  if (!cachedDesktopSecret) {
+    await initDesktopSecret();
+  }
   const response = await fetch(url, {
     ...options,
     headers: buildHeaders(options),
@@ -1465,6 +1488,17 @@ export const api = {
           takeId,
         )}/activate`,
         { method: "POST" },
+      );
+    },
+
+    castSampleLine(
+      bookHash: string,
+      characterName: string,
+    ): Promise<{ line: string; contentDigest: string | null }> {
+      return apiJson<{ line: string; contentDigest: string | null }>(
+        `/api/desktop/books/${enc(bookHash)}/cast/${enc(
+          characterName,
+        )}/sample-line`,
       );
     },
 

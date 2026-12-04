@@ -21,7 +21,13 @@ interface WebAudioWindow extends Window {
 
 const PEAK_CACHE_LIMIT = 128;
 const DEFAULT_PEAK_BARS = 48;
+const DECODE_CONCURRENCY = 2;
 const peakCache = new Map<string, number[]>();
+const inFlightPeaks = new Map<string, Promise<number[]>>();
+
+let sharedDecodeContext: AudioContext | null = null;
+let activeDecodes = 0;
+const decodeWaiters: (() => void)[] = [];
 
 let active: ActivePlayback | null = null;
 
@@ -309,38 +315,59 @@ function computePeaks(audioBuffer: AudioBuffer, bars: number): number[] {
   return values.map((value) => clampPeak(value / loudest));
 }
 
+function acquireDecodeSlot(): Promise<void> {
+  if (activeDecodes < DECODE_CONCURRENCY) {
+    activeDecodes += 1;
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => {
+    decodeWaiters.push(resolve);
+  });
+}
+
+function releaseDecodeSlot(): void {
+  const next = decodeWaiters.shift();
+  if (next) {
+    // Hand the released slot straight to the next waiter.
+    next();
+    return;
+  }
+  activeDecodes = Math.max(0, activeDecodes - 1);
+}
+
 async function decodePeaks(audioUrl: string, bars: number): Promise<number[]> {
-  const response = await fetch(audioUrl);
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
-  }
-  const buffer = await response.arrayBuffer();
-
-  const audioWindow = window as WebAudioWindow;
-  const ContextCtor = audioWindow.AudioContext || audioWindow.webkitAudioContext;
-  if (!ContextCtor) {
-    throw new Error("当前环境不支持 Web Audio");
-  }
-
-  const context = new ContextCtor();
+  await acquireDecodeSlot();
   try {
-    const audioBuffer = await context.decodeAudioData(buffer);
+    const response = await fetch(audioUrl);
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    const buffer = await response.arrayBuffer();
+
+    const audioWindow = window as WebAudioWindow;
+    const ContextCtor =
+      audioWindow.AudioContext || audioWindow.webkitAudioContext;
+    if (!ContextCtor) {
+      throw new Error("当前环境不支持 Web Audio");
+    }
+
+    // One context is reused for every decode; only a context that the platform
+    // closed behind our back is recreated. It is never closed by us.
+    if (!sharedDecodeContext || sharedDecodeContext.state === "closed") {
+      sharedDecodeContext = new ContextCtor();
+    }
+    const audioBuffer = await sharedDecodeContext.decodeAudioData(buffer);
     return computePeaks(audioBuffer, bars);
   } finally {
-    try {
-      const closing = context.close() as Promise<void> | undefined;
-      if (closing && typeof closing.then === "function") {
-        void closing.catch(() => undefined);
-      }
-    } catch {
-      // Closing a context twice is harmless.
-    }
+    releaseDecodeSlot();
   }
 }
 
 /**
  * Decode an audio URL into `bars` normalised peaks, cached in a 128 entry LRU.
  * Unsupported environments and decode failures fall back to a smooth shape.
+ * Fallback peaks are never cached: they would otherwise mask a transient
+ * failure for the lifetime of the cache entry.
  */
 export async function extractWaveformPeaks(
   cacheKey: string,
@@ -356,22 +383,33 @@ export async function extractWaveformPeaks(
     return cached;
   }
 
-  let peaks: number[];
   if (
     !audioUrl ||
     typeof fetch !== "function" ||
     typeof window === "undefined"
   ) {
-    peaks = fallbackPeaks(barCount);
-  } else {
-    try {
-      peaks = await decodePeaks(audioUrl, barCount);
-      if (peaks.length !== barCount) {
-        peaks = fallbackPeaks(barCount);
-      }
-    } catch {
-      peaks = fallbackPeaks(barCount);
-    }
+    return fallbackPeaks(barCount);
   }
-  return writeCachedPeaks(cacheKey, peaks);
+
+  let pending = inFlightPeaks.get(cacheKey);
+  if (!pending) {
+    pending = (async (): Promise<number[]> => {
+      try {
+        return await decodePeaks(audioUrl, barCount);
+      } finally {
+        inFlightPeaks.delete(cacheKey);
+      }
+    })();
+    inFlightPeaks.set(cacheKey, pending);
+  }
+
+  try {
+    const peaks = await pending;
+    if (peaks.length === barCount) {
+      return writeCachedPeaks(cacheKey, peaks);
+    }
+  } catch {
+    // Decode failures fall through to the deterministic fallback below.
+  }
+  return fallbackPeaks(barCount);
 }

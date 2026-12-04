@@ -380,7 +380,9 @@ class DesktopApplication:
         worker = getattr(getattr(self.app, "state", None), "worker", None)
         if worker is None:
             return False
-        value = getattr(worker, "is_paused", False)
+        value = getattr(worker, "is_user_paused", None)
+        if value is None:
+            value = getattr(worker, "is_paused", False)
         if callable(value):
             try:
                 value = value()
