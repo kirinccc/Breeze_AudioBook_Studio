@@ -60,10 +60,27 @@ def _normalise_tags(value: Any) -> list[str]:
     return tags
 
 
-def _normalise_narrator(value: Any) -> bool:
+def _normalise_bool(value: Any, default: bool = False) -> bool:
     if isinstance(value, bool):
         return value
+    if value is None:
+        return default
     return str(value).strip().lower() in {"true", "1", "yes", "y", "是"}
+
+
+def _normalise_narrator(value: Any) -> bool:
+    return _normalise_bool(value)
+
+
+def _valid_default_cfg(value: Any) -> float | None:
+    """Return a legal guidance scale, or ``None`` when absent/out of range."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        cfg = float(value)
+    except (TypeError, ValueError):
+        return None
+    return cfg if 1.0 <= cfg <= 4.5 else None
 
 
 def _matches_search(entry: dict[str, Any], search: str) -> bool:
@@ -105,10 +122,49 @@ class VoiceStore:
         self.seed_wavs_dir = Path(seed_wavs_dir)
         self._lock = threading.RLock()
 
+    def update_dirs(
+        self, voices_dir: Path | str, seed_wavs_dir: Path | str
+    ) -> None:
+        """Hot-update voice and seed WAV directories after config changes."""
+        with self._lock:
+            self.voices_dir = Path(voices_dir)
+            self.seed_wavs_dir = Path(seed_wavs_dir)
+
     # -- catalog --------------------------------------------------------
     @property
     def catalog_path(self) -> Path:
         return self.voices_dir / CATALOG_FILENAME
+
+    @property
+    def samples_dir(self) -> Path:
+        return self.voices_dir / "samples"
+
+    def sample_opus_path(self, voice_id: str) -> Path:
+        if not self.is_safe_voice_id(voice_id):
+            raise ValueError("Invalid voice_id")
+        return self.samples_dir / f"{voice_id}.opus"
+
+    def has_sample(self, voice_id: str) -> bool:
+        if not self.is_safe_voice_id(voice_id):
+            return False
+        return self.sample_opus_path(voice_id).is_file()
+
+    def write_sample_opus(self, voice_id: str, opus_bytes: bytes) -> Path:
+        path = self.sample_opus_path(voice_id)
+        self._atomic_write_bytes(path, opus_bytes)
+        return path
+
+    def delete_sample_opus(self, voice_id: str) -> bool:
+        if not self.is_safe_voice_id(voice_id):
+            return False
+        path = self.sample_opus_path(voice_id)
+        if not path.is_file():
+            return False
+        try:
+            path.unlink()
+        except OSError:
+            return False
+        return True
 
     def load_catalog(self) -> list[dict[str, Any]]:
         """Read catalog entries, tolerating a missing or malformed file."""
@@ -197,6 +253,7 @@ class VoiceStore:
             for path in (
                 self.voices_dir / f"{voice_id}.breeze",
                 self.voices_dir / f"{voice_id}.wav",
+                self.sample_opus_path(voice_id),
             ):
                 if not path.is_file():
                     continue
@@ -206,6 +263,62 @@ class VoiceStore:
                     continue
                 removed = True
         return removed
+
+    def update_voice_metadata(
+        self, voice_id: str, updates: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Apply an allow-listed metadata patch to an existing catalog voice."""
+        target = _as_text(voice_id)
+        allowed = {
+            "name",
+            "description",
+            "gender",
+            "age",
+            "language",
+            "category",
+            "source",
+            "tags",
+            "is_narrator",
+            "favorite",
+            "default_cfg",
+            "sample_text",
+        }
+        with self._lock:
+            entries = self.load_catalog()
+            for index, entry in enumerate(entries):
+                if _as_text(entry.get("voice_id")) != target:
+                    continue
+                updated = dict(entry)
+                for key, value in (updates or {}).items():
+                    if key not in allowed:
+                        continue
+                    if key == "gender":
+                        gender = _as_text(value).upper()
+                        if gender not in {"M", "F", "U"}:
+                            raise ValueError("Invalid gender")
+                        updated["gender"] = gender
+                    elif key == "tags":
+                        updated["tags"] = _normalise_tags(value)
+                    elif key == "is_narrator":
+                        updated["is_narrator"] = _normalise_narrator(value)
+                    elif key == "favorite":
+                        updated["favorite"] = _normalise_bool(value)
+                    elif key == "default_cfg":
+                        if value is None:
+                            updated["default_cfg"] = None
+                        else:
+                            cfg = _valid_default_cfg(value)
+                            if cfg is None:
+                                raise ValueError(
+                                    "default_cfg must be between 1.0 and 4.5"
+                                )
+                            updated["default_cfg"] = cfg
+                    else:
+                        updated[key] = _as_text(value)
+                entries[index] = updated
+                self.save_catalog(entries)
+                return dict(updated)
+        return None
 
     # -- merging --------------------------------------------------------
     def merge_with_server_voices(
@@ -257,10 +370,11 @@ class VoiceStore:
             preview_url = entry.get("preview_url")
             tags = _normalise_tags(entry.get("tags"))
             is_narrator = _normalise_narrator(entry.get("is_narrator"))
+            voice_id_text = _as_text(entry.get("voice_id"))
             profiles.append(
                 VoiceProfile(
-                    voice_id=_as_text(entry.get("voice_id")),
-                    name=_as_text(entry.get("name"), _as_text(entry.get("voice_id"))),
+                    voice_id=voice_id_text,
+                    name=_as_text(entry.get("name"), voice_id_text),
                     description=_as_text(entry.get("description")),
                     voice_type=_as_text(entry.get("voice_type"), "personal"),
                     preview_url=preview_url if isinstance(preview_url, str) and preview_url else None,
@@ -272,6 +386,14 @@ class VoiceStore:
                     ),
                     tags=tags,
                     is_narrator=is_narrator,
+                    language=_as_text(entry.get("language"), "zh"),
+                    category=_as_text(entry.get("category"))
+                    or ("narrator" if is_narrator else "character"),
+                    source=_as_text(entry.get("source"), "custom"),
+                    favorite=_normalise_bool(entry.get("favorite")),
+                    default_cfg=_valid_default_cfg(entry.get("default_cfg")),
+                    sample_text=_as_text(entry.get("sample_text")),
+                    has_sample=self.has_sample(voice_id_text),
                 )
             )
 

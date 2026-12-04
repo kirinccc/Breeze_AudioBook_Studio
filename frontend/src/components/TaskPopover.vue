@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { FolderOpen, ListChecks, LoaderCircle, X } from "lucide-vue-next";
 
 import { api, bridge, type DesktopTask } from "../api/client";
 import { appStore, pushToast, refreshTasks } from "../stores/appStore";
@@ -183,7 +184,7 @@ onBeforeUnmount(() => {
     <button
       v-if="activeTasks.length"
       type="button"
-      class="flex items-center gap-1.5 rounded-full border border-ink-line bg-ink-chip px-2 py-0.5 text-[11px] text-ink-text"
+      class="flex items-center gap-1.5 rounded-full border border-ink-line bg-ink-chip px-2.5 py-1 text-[11px] text-ink-text transition-colors hover:border-ink-tertiary"
       :title="`${activeTasks.length} 项任务进行中`"
       :aria-expanded="open"
       @click="toggle"
@@ -206,28 +207,48 @@ onBeforeUnmount(() => {
     <button
       v-else
       type="button"
-      class="ink-btn px-2 py-0.5 text-[11px]"
+      class="flex h-7 items-center gap-1.5 rounded-full border border-ink-line px-2.5 text-[11px] text-ink-secondary transition-colors hover:bg-ink-subtle hover:text-ink-text"
       :title="totalRecent ? `最近 ${totalRecent} 项任务` : '任务'"
       :aria-expanded="open"
       @click="toggle"
     >
-      任务
-      <span v-if="totalRecent" class="font-mono-num text-[10px] text-ink-secondary">
+      <ListChecks :size="14" :stroke-width="1.75" />
+      <span>任务</span>
+      <span v-if="totalRecent" class="font-mono-num text-[10px]">
         {{ totalRecent }}
       </span>
     </button>
 
     <div
       v-if="open"
-      class="absolute right-0 top-full z-50 mt-1 w-[360px] max-h-[420px] overflow-y-auto bg-ink-surface border border-ink-line"
+      class="studio-modal-card absolute right-0 top-full z-50 mt-2 max-h-[420px] w-[360px] overflow-y-auto rounded-2xl"
       role="dialog"
       aria-label="异步任务列表"
     >
       <div
-        class="sticky top-0 flex items-center justify-between gap-2 border-b border-ink-line bg-ink-surface px-3 py-2 text-[11px]"
+        class="sticky top-0 flex items-center justify-between gap-2 border-b border-ink-line bg-ink-surface px-3.5 py-2.5 text-[11px]"
       >
-        <span class="font-serif-book">异步任务</span>
-        <span class="font-mono-num text-ink-secondary">最近 {{ totalRecent }} 项</span>
+        <span class="flex items-center gap-1.5 font-medium text-ink-text">
+          <ListChecks
+            :size="14"
+            :stroke-width="1.75"
+            class="text-ink-secondary"
+          />
+          异步任务
+        </span>
+        <span class="flex items-center gap-1.5">
+          <span class="font-mono-num text-ink-secondary">
+            最近 {{ totalRecent }} 项
+          </span>
+          <button
+            type="button"
+            class="flex h-5 w-5 items-center justify-center rounded-full text-ink-tertiary transition-colors hover:bg-ink-chip hover:text-ink-text"
+            aria-label="关闭任务列表"
+            @click="open = false"
+          >
+            <X :size="13" :stroke-width="1.75" />
+          </button>
+        </span>
       </div>
 
       <p
@@ -241,10 +262,10 @@ onBeforeUnmount(() => {
         <li
           v-for="task in appStore.tasks"
           :key="task.task_id"
-          class="px-3 py-2"
+          class="px-3.5 py-2.5"
         >
           <div class="flex items-center justify-between gap-2">
-            <span class="font-serif-book min-w-0 truncate text-xs">
+            <span class="min-w-0 truncate text-xs font-medium">
               {{ kindLabel(task) }}
             </span>
             <span
@@ -255,16 +276,16 @@ onBeforeUnmount(() => {
             </span>
           </div>
 
-          <div class="mt-1.5 flex items-center gap-2">
+          <div class="mt-2 flex items-center gap-2">
             <div
-              class="h-[2px] min-w-0 flex-1 overflow-hidden bg-ink-line"
+              class="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-ink-line"
               role="progressbar"
               :aria-valuenow="progressPercent(task)"
               aria-valuemin="0"
               aria-valuemax="100"
             >
               <div
-                class="h-full bg-ink-text transition-[width] duration-300"
+                class="h-full rounded-full bg-[var(--studio-accent)] transition-[width] duration-300"
                 :style="{ width: progressWidth(task) }"
               ></div>
             </div>
@@ -277,28 +298,32 @@ onBeforeUnmount(() => {
 
           <p
             v-if="task.status === 'failed' && (task.error || task.message)"
-            class="mt-1 whitespace-pre-wrap break-all text-[11px] leading-relaxed text-ink-err"
+            class="mt-1.5 whitespace-pre-wrap break-all text-[11px] leading-relaxed text-ink-err"
           >
             {{ task.error || task.message }}
           </p>
           <p
             v-else-if="task.message"
-            class="mt-1 truncate text-[11px] leading-relaxed text-ink-secondary"
+            class="mt-1.5 truncate text-[11px] leading-relaxed text-ink-secondary"
             :title="task.message"
           >
             {{ task.message }}
           </p>
 
-          <div
-            v-if="isCancellable(task)"
-            class="mt-1.5 flex justify-end"
-          >
+          <div v-if="isCancellable(task)" class="mt-2 flex justify-end">
             <button
               type="button"
-              class="ink-btn px-2 py-0.5 text-[10px]"
+              class="ink-btn rounded-[10px] px-2.5 py-1 text-[10px]"
               :disabled="Boolean(cancellingId)"
               @click="cancelTask(task)"
             >
+              <LoaderCircle
+                v-if="cancellingId === task.task_id"
+                :size="12"
+                :stroke-width="1.75"
+                class="animate-spin"
+              />
+              <X v-else :size="12" :stroke-width="1.75" />
               {{ cancellingId === task.task_id ? "取消中…" : "取消" }}
             </button>
           </div>
@@ -309,16 +334,17 @@ onBeforeUnmount(() => {
               task.kind === 'export_audio' &&
               exportPath(task)
             "
-            class="mt-1.5 flex items-center justify-between gap-2"
+            class="mt-2 flex items-center justify-between gap-2"
           >
             <span class="font-mono-num text-[10px] text-ink-secondary">
               {{ formatBytes(exportSize(task)) }}
             </span>
             <button
               type="button"
-              class="ink-btn px-2 py-0.5 text-[10px]"
+              class="ink-btn rounded-[10px] px-2.5 py-1 text-[10px]"
               @click="openFolder(task)"
             >
+              <FolderOpen :size="12" :stroke-width="1.75" />
               打开所在文件夹
             </button>
           </div>

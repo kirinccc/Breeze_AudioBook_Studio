@@ -1,5 +1,22 @@
 <script setup lang="ts">
 import {
+  AudioLines,
+  Clock3,
+  History,
+  Layers,
+  LoaderCircle,
+  Pause,
+  Play,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+  SquareCheck,
+  TriangleAlert,
+  UserRound,
+  Users,
+  X,
+} from "lucide-vue-next";
+import {
   computed,
   nextTick,
   onBeforeUnmount,
@@ -12,22 +29,53 @@ import {
 import {
   ApiError,
   api,
+  type BatchRegenRequest,
+  type BookCastPayload,
   type BookSummary,
+  type CastEntry,
   type ChapterManifest,
   type ChapterStatus,
   type ManifestSegment,
   type SegmentRegenRequest,
+  type SegmentRegenResponse,
+  type SegmentTakeItem,
+  type UpdateSegmentTimingResponse,
   type VoiceProfile,
 } from "../api/client";
-import AudioBar from "../components/AudioBar.vue";
+import AudioBar, { type AudioPlayMode } from "../components/AudioBar.vue";
+import SpeakerBadge from "../components/studio/SpeakerBadge.vue";
+import StudioSelect from "../components/studio/StudioSelect.vue";
+import StudioSlider from "../components/studio/StudioSlider.vue";
+import VoicePicker from "../components/studio/VoicePicker.vue";
 import { appStore, pushToast, refreshTasks } from "../stores/appStore";
+import * as audioHub from "../utils/audioHub";
 
-type FilterMode = "all" | "warn" | "dialogue";
+const PLAY_MODE_STORAGE_KEY = "inkpaper.proofing.playMode";
+const TAKE_PREVIEW_OWNER = "proofing-take-preview";
+const CAST_SAMPLE_OWNER = "proofing-cast-sample";
+const EMOTION_PRESETS: readonly string[] = [
+  "平静",
+  "轻快",
+  "低沉",
+  "愤怒",
+  "悲伤",
+  "惊讶",
+  "耳语",
+  "紧张",
+];
+const VOCAL_TAGS: readonly string[] = ["[笑]", "[叹气]", "[咳嗽]", "[清嗓子]"];
+const VOCAL_TAG_SPLIT_RE = /(\[笑\]|\[叹气\]|\[咳嗽\]|\[清嗓子\])/g;
 
-interface FilterChip {
-  value: FilterMode;
-  label: string;
-  count: number;
+function loadInitialPlayMode(): AudioPlayMode {
+  try {
+    const raw = window.localStorage.getItem(PLAY_MODE_STORAGE_KEY);
+    if (raw === "single" || raw === "continuous") {
+      return raw;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return "continuous";
 }
 
 interface SegmentRow {
@@ -49,27 +97,46 @@ interface AudioBarHandle {
   invalidateSegment: (segmentId: string) => void;
 }
 
-const VOCAL_TAGS: readonly string[] = ["[笑]", "[叹气]", "[咳嗽]", "[清嗓子]"];
-const VOCAL_TAG_SPLIT_RE = /(\[笑\]|\[叹气\]|\[咳嗽\]|\[清嗓子\])/g;
+interface SelectOption {
+  value: string;
+  label: string;
+  hint?: string;
+}
+
+interface CastPopover {
+  name: string;
+  x: number;
+  y: number;
+}
 
 const books = ref<BookSummary[]>([]);
 const chapters = ref<ChapterStatus[]>([]);
 const manifest = ref<ChapterManifest | null>(null);
 const voices = ref<VoiceProfile[]>([]);
+const castPayload = ref<BookCastPayload | null>(null);
 
 const bookHash = ref(appStore.selectedBookHash);
 const contentDigest = ref(appStore.selectedContentDigest);
 
-const filter = ref<FilterMode>("all");
+const roleFilter = ref("all");
+const warnOnly = ref(false);
+const keyword = ref("");
 const batchMode = ref(false);
-const batchSpeaker = ref("");
 const batchVoiceId = ref("");
+const batchEmotion = ref("");
+const batchCfgEnabled = ref(false);
+const batchCfgScale = ref(2.5);
+const batchPauseEnabled = ref(false);
+const batchPauseMs = ref(350);
 const batchBusy = ref(false);
 const selectedIds = ref<Set<string>>(new Set());
 
 const currentIndex = ref(0);
 const selectedIndex = ref<number | null>(null);
+const playMode = ref<AudioPlayMode>(loadInitialPlayMode());
+const playingSegmentId = ref<string | null>(null);
 const regenerating = ref(false);
+const savingTiming = ref(false);
 
 const booksLoading = ref(true);
 const chaptersLoading = ref(false);
@@ -85,10 +152,34 @@ const draft = reactive({
   voiceId: "",
   emotion: "",
   seed: 0,
+  cfgAuto: true,
+  cfgScale: 2.5,
+  pauseAfterMs: 0,
 });
+
+const castPopover = ref<CastPopover | null>(null);
+const castDraftVoiceId = ref("");
+const castSaving = ref(false);
+const castRegenName = ref("");
+const castSampleName = ref("");
+
+const takes = ref<SegmentTakeItem[]>([]);
+const activeTakeId = ref("");
+const takesLoading = ref(false);
+const takePlayingId = ref("");
+const activatingTakeId = ref("");
+
+const castSampleUrls = new Map<string, string>();
+const castSamplePending = new Map<string, Promise<string>>();
+const takeUrls = new Map<string, string>();
+const takePending = new Map<string, Promise<string>>();
 
 let chapterToken = 0;
 let manifestToken = 0;
+let takeToken = 0;
+let takePlayToken = 0;
+let castSampleToken = 0;
+let disposed = false;
 
 const segments = computed<ManifestSegment[]>(
   () => manifest.value?.segments ?? [],
@@ -104,33 +195,91 @@ const selectedSegment = computed<ManifestSegment | null>(() => {
   return segments.value[index] ?? null;
 });
 
-const filterChips = computed<FilterChip[]>(() => [
-  { value: "all", label: "全部", count: segments.value.length },
-  {
-    value: "warn",
-    label: "仅看告警",
-    count: segments.value.filter((segment) => hasWarning(segment)).length,
-  },
-  {
-    value: "dialogue",
-    label: "仅看对白",
-    count: segments.value.filter((segment) => segment.isDialogue).length,
-  },
-]);
+const selectedSegmentId = computed(
+  () => selectedSegment.value?.segmentId ?? "",
+);
 
-const visibleSegments = computed<SegmentRow[]>(() =>
-  segments.value
+const isPlayingSelected = computed(() =>
+  Boolean(
+    selectedSegment.value &&
+      playingSegmentId.value === selectedSegment.value.segmentId,
+  ),
+);
+
+const bookOptions = computed<SelectOption[]>(() =>
+  books.value.map((book) => ({
+    value: book.bookHash,
+    label: book.bookTitle || book.bookUrl || book.bookHash,
+    hint: `${book.ready}/${book.total} 已生成`,
+  })),
+);
+
+const chapterOptions = computed<SelectOption[]>(() =>
+  chapters.value.map((chapter) => ({
+    value: chapter.contentDigest,
+    label: chapterLabel(chapter),
+    hint: `${chapter.completedSegments}/${chapter.totalSegments} 句`,
+  })),
+);
+
+const roleOptions = computed<SelectOption[]>(() => {
+  const counts = new Map<string, number>();
+  for (const segment of segments.value) {
+    const name = speakerLabel(segment);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const options: SelectOption[] = [{ value: "all", label: "全部角色" }];
+  for (const [name, count] of counts) {
+    options.push({ value: name, label: name, hint: `${count} 句` });
+  }
+  return options;
+});
+
+const stats = computed(() => {
+  const list = segments.value;
+  let totalMs = 0;
+  let warns = 0;
+  const castNames = new Set<string>();
+  for (const segment of list) {
+    totalMs +=
+      Math.max(0, Number(segment.durationMs) || 0) +
+      Math.max(0, Number(segment.pauseAfterMs) || 0);
+    if (hasWarning(segment)) {
+      warns += 1;
+    }
+    if (!isNarrator(segment)) {
+      castNames.add(speakerLabel(segment));
+    }
+  }
+  return {
+    total: list.length,
+    totalMs,
+    warns,
+    cast: castNames.size,
+  };
+});
+
+const visibleSegments = computed<SegmentRow[]>(() => {
+  const keywordText = keyword.value.trim().toLocaleLowerCase();
+  return segments.value
     .map((segment, index) => ({ segment, index }))
     .filter(({ segment }) => {
-      if (filter.value === "warn") {
-        return hasWarning(segment);
+      if (roleFilter.value !== "all" && speakerLabel(segment) !== roleFilter.value) {
+        return false;
       }
-      if (filter.value === "dialogue") {
-        return Boolean(segment.isDialogue);
+      if (warnOnly.value && !hasWarning(segment)) {
+        return false;
+      }
+      if (keywordText) {
+        const haystack = `${segment.text ?? ""}\n${segment.ttsText ?? ""}`
+          .toLocaleLowerCase();
+        if (!haystack.includes(keywordText)) {
+          return false;
+        }
       }
       return true;
-    }),
-);
+    });
+});
 
 const currentChapter = computed<ChapterStatus | null>(
   () =>
@@ -138,6 +287,20 @@ const currentChapter = computed<ChapterStatus | null>(
       (chapter) => chapter.contentDigest === contentDigest.value,
     ) ?? null,
 );
+
+const castEntry = computed<CastEntry | null>(() => {
+  const name = castPopover.value?.name;
+  if (!name) {
+    return null;
+  }
+  return castPayload.value?.cast.find((entry) => entry.name === name) ?? null;
+});
+
+const castVoiceName = computed(() => {
+  const voiceId = castDraftVoiceId.value || castEntry.value?.voice_id || "";
+  const voice = voices.value.find((item) => item.voice_id === voiceId);
+  return voice?.name || castEntry.value?.voiceName || voiceId || "沿用默认";
+});
 
 function failureText(error: unknown): string {
   if (error instanceof ApiError || error instanceof Error) {
@@ -202,10 +365,47 @@ function formatDuration(durationMs: number): string {
   return `${(Number.isFinite(value) && value > 0 ? value / 1000 : 0).toFixed(1)}s`;
 }
 
+function formatClock(totalMs: number): string {
+  const total = Math.max(0, Math.round(Number(totalMs) / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  if (hours > 0) {
+    return `${hours}:${String(minutes).padStart(2, "0")}:${String(
+      seconds,
+    ).padStart(2, "0")}`;
+  }
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
+function formatTakeTime(createdAt: number): string {
+  const value = Number(createdAt);
+  if (!Number.isFinite(value) || value <= 0) {
+    return "—";
+  }
+  try {
+    return new Date(value * 1000).toLocaleString("zh-CN", {
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return "—";
+  }
+}
+
 function chapterLabel(chapter: ChapterStatus): string {
   const prefix = `第 ${chapter.chapterIndex} 章`;
   const title = chapter.chapterTitle || chapter.chapterUrl || "未命名章节";
   return `${prefix} · ${title}`;
+}
+
+function clampPause(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.min(3000, Math.max(0, Math.round(value / 50) * 50));
 }
 
 function syncDraft(segment: ManifestSegment): void {
@@ -215,6 +415,10 @@ function syncDraft(segment: ManifestSegment): void {
   draft.emotion = String(segment.emotion ?? "");
   const seed = Number(segment.seed);
   draft.seed = Number.isFinite(seed) ? seed : 0;
+  const cfg = Number(segment.cfgScale);
+  draft.cfgAuto = segment.cfgScale === null || segment.cfgScale === undefined;
+  draft.cfgScale = Number.isFinite(cfg) ? cfg : 2.5;
+  draft.pauseAfterMs = clampPause(Number(segment.pauseAfterMs) || 0);
 }
 
 async function loadVoices(): Promise<void> {
@@ -223,6 +427,18 @@ async function loadVoices(): Promise<void> {
     voices.value = response.voices ?? [];
   } catch {
     voices.value = [];
+  }
+}
+
+async function loadCast(): Promise<void> {
+  if (!bookHash.value) {
+    castPayload.value = null;
+    return;
+  }
+  try {
+    castPayload.value = await api.studio.getBookCast(bookHash.value);
+  } catch {
+    castPayload.value = null;
   }
 }
 
@@ -242,6 +458,7 @@ async function loadBooks(): Promise<void> {
     contentDigest.value = "";
     chapters.value = [];
     manifest.value = null;
+    castPayload.value = null;
     return;
   }
 
@@ -300,6 +517,8 @@ async function loadChapters(): Promise<void> {
 
 async function loadManifest(): Promise<void> {
   selectedIds.value = new Set();
+  revokeTakeUrls();
+  closeCastPopover();
   if (!bookHash.value || !contentDigest.value) {
     manifest.value = null;
     return;
@@ -334,16 +553,33 @@ async function loadManifest(): Promise<void> {
   }
 }
 
-function onBookChange(): void {
-  appStore.selectedBookHash = bookHash.value;
+function onBookSelect(value: string): void {
+  if (!value || value === bookHash.value) {
+    return;
+  }
+  bookHash.value = value;
+  appStore.selectedBookHash = value;
   appStore.selectedContentDigest = "";
   contentDigest.value = "";
   manifest.value = null;
-  void loadChapters();
+  castPayload.value = null;
+  revokeTakeUrls();
+  revokeCastSampleUrls();
+  closeCastPopover();
+  void (async () => {
+    await loadChapters();
+    await loadCast();
+  })();
 }
 
-function onChapterChange(): void {
-  appStore.selectedContentDigest = contentDigest.value;
+function onChapterSelect(value: string): void {
+  if (!value) {
+    return;
+  }
+  contentDigest.value = value;
+  appStore.selectedContentDigest = value;
+  revokeTakeUrls();
+  closeCastPopover();
   void loadManifest();
 }
 
@@ -353,7 +589,37 @@ function selectRow(index: number): void {
 }
 
 function playRow(index: number): void {
+  const segment = segments.value[index];
+  if (!segment) {
+    return;
+  }
   selectedIndex.value = index;
+  currentIndex.value = index;
+  if (playingSegmentId.value === segment.segmentId) {
+    audioBarRef.value?.pause();
+    return;
+  }
+  audioBarRef.value?.playIndex(index);
+}
+
+function setPlayMode(mode: AudioPlayMode): void {
+  playMode.value = mode;
+  try {
+    window.localStorage.setItem(PLAY_MODE_STORAGE_KEY, mode);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function togglePlaySelected(): void {
+  const index = selectedIndex.value;
+  if (index === null) {
+    return;
+  }
+  if (isPlayingSelected.value) {
+    audioBarRef.value?.pause();
+    return;
+  }
   currentIndex.value = index;
   audioBarRef.value?.playIndex(index);
 }
@@ -391,6 +657,24 @@ function toggleSelect(segmentId: string): void {
   selectedIds.value = next;
 }
 
+function selectAllFiltered(): void {
+  selectedIds.value = new Set(
+    visibleSegments.value.map((row) => row.segment.segmentId),
+  );
+}
+
+function selectAllWarnings(): void {
+  selectedIds.value = new Set(
+    segments.value
+      .filter((segment) => hasWarning(segment))
+      .map((segment) => segment.segmentId),
+  );
+}
+
+function clearSelection(): void {
+  selectedIds.value = new Set();
+}
+
 function randomSeed(): void {
   draft.seed = Math.floor(Math.random() * 2_147_483_647);
 }
@@ -412,6 +696,58 @@ function insertTag(tag: string): void {
   });
 }
 
+function applySegmentResponse(
+  response: SegmentRegenResponse | UpdateSegmentTimingResponse,
+  syncAll: boolean,
+): number {
+  const current = manifest.value;
+  if (current) {
+    current.packVersion = response.packVersion;
+    current.warnCount = response.warnCount;
+    const index = current.segments.findIndex(
+      (item) => item.segmentId === response.segment.segmentId,
+    );
+    if (index >= 0) {
+      Object.assign(current.segments[index], response.segment);
+    }
+    if (selectedSegment.value?.segmentId === response.segment.segmentId) {
+      if (syncAll) {
+        syncDraft(response.segment);
+      } else {
+        draft.pauseAfterMs = clampPause(
+          Number(response.segment.pauseAfterMs) || 0,
+        );
+      }
+    }
+    return index;
+  }
+  return -1;
+}
+
+async function saveTiming(): Promise<void> {
+  const segment = selectedSegment.value;
+  if (!segment || !bookHash.value || !contentDigest.value || savingTiming.value) {
+    return;
+  }
+  const pauseAfterMs = clampPause(draft.pauseAfterMs);
+  savingTiming.value = true;
+  try {
+    const response = await api.desktop.updateSegmentTiming(
+      bookHash.value,
+      contentDigest.value,
+      segment.segmentId,
+      pauseAfterMs,
+    );
+    applySegmentResponse(response, false);
+    draft.pauseAfterMs = pauseAfterMs;
+    pushToast(`已保存停顿 ${pauseAfterMs} ms（未重算）`, "ok");
+  } catch (error) {
+    pushToast(`保存停顿失败：${failureText(error)}`, "err");
+  } finally {
+    savingTiming.value = false;
+  }
+}
+
 async function batchRegenerate(): Promise<void> {
   if (
     !bookHash.value ||
@@ -421,18 +757,33 @@ async function batchRegenerate(): Promise<void> {
   ) {
     return;
   }
+  const payload: BatchRegenRequest = {
+    segmentIds: Array.from(selectedIds.value),
+  };
+  if (batchVoiceId.value) {
+    payload.voiceId = batchVoiceId.value;
+  }
+  const emotion = batchEmotion.value.trim();
+  if (emotion) {
+    payload.emotion = emotion;
+  }
+  if (batchCfgEnabled.value) {
+    payload.cfgScale = Number(batchCfgScale.value.toFixed(2));
+  }
+  if (batchPauseEnabled.value) {
+    payload.pauseAfterMs = clampPause(batchPauseMs.value);
+  }
   batchBusy.value = true;
   try {
     const task = await api.desktop.batchRegen(
       bookHash.value,
       contentDigest.value,
-      {
-        segmentIds: Array.from(selectedIds.value),
-        speaker: batchSpeaker.value.trim() || undefined,
-        voiceId: batchVoiceId.value || undefined,
-      },
+      payload,
     );
-    pushToast(`批量重生成任务已创建（${task.task_id}）`, "ok");
+    pushToast(
+      `批量重生成任务已创建（${task.task_id}），共 ${payload.segmentIds.length} 句`,
+      "ok",
+    );
     selectedIds.value = new Set();
     await refreshTasks();
   } catch (error) {
@@ -472,6 +823,10 @@ async function regenerateSelected(): Promise<void> {
       voiceId: draft.voiceId || undefined,
       emotion: draft.emotion.trim(),
       seed: Number.isFinite(seed) ? Math.trunc(seed) : undefined,
+      cfgScale: draft.cfgAuto
+        ? null
+        : Number(draft.cfgScale.toFixed(2)),
+      pauseAfterMs: clampPause(draft.pauseAfterMs),
     };
     const response = await api.studio.regenerateSegment(
       bookHash.value,
@@ -479,27 +834,9 @@ async function regenerateSelected(): Promise<void> {
       segment.segmentId,
       payload,
     );
-
-    const current = manifest.value;
-    if (current) {
-      current.packVersion = response.packVersion;
-      current.warnCount = response.warnCount;
-      const index = current.segments.findIndex(
-        (item) => item.segmentId === response.segment.segmentId,
-      );
-      if (index >= 0) {
-        Object.assign(current.segments[index], response.segment);
-      }
-    }
-    syncDraft(response.segment);
-
+    const index = applySegmentResponse(response, true);
     await nextTick();
     audioBarRef.value?.invalidateSegment(response.segment.segmentId);
-
-    const index =
-      manifest.value?.segments.findIndex(
-        (item) => item.segmentId === response.segment.segmentId,
-      ) ?? -1;
     if (index >= 0) {
       currentIndex.value = index;
       selectedIndex.value = index;
@@ -582,11 +919,348 @@ function onKeydown(event: KeyboardEvent): void {
   }
 }
 
+function revokeTakeUrls(): void {
+  for (const url of takeUrls.values()) {
+    URL.revokeObjectURL(url);
+  }
+  takeUrls.clear();
+  takePending.clear();
+  takePlayToken += 1;
+  takePlayingId.value = "";
+  audioHub.pauseOwner(TAKE_PREVIEW_OWNER);
+}
+
+function revokeCastSampleUrls(): void {
+  for (const url of castSampleUrls.values()) {
+    URL.revokeObjectURL(url);
+  }
+  castSampleUrls.clear();
+  castSamplePending.clear();
+  castSampleToken += 1;
+  castSampleName.value = "";
+  audioHub.pauseOwner(CAST_SAMPLE_OWNER);
+}
+
+function takeCacheKey(segmentId: string, takeId: string): string {
+  return `${bookHash.value}:${contentDigest.value}:${segmentId}:${takeId}`;
+}
+
+function ensureTakeUrl(segmentId: string, takeId: string): Promise<string> {
+  const key = takeCacheKey(segmentId, takeId);
+  const cached = takeUrls.get(key);
+  if (cached) {
+    return Promise.resolve(cached);
+  }
+  const pending = takePending.get(key);
+  if (pending) {
+    return pending;
+  }
+  const task = api.desktop
+    .fetchSegmentTakeBlobUrl(
+      bookHash.value,
+      contentDigest.value,
+      segmentId,
+      takeId,
+    )
+    .then((url) => {
+      if (disposed) {
+        URL.revokeObjectURL(url);
+        throw new Error("proofing view disposed");
+      }
+      takeUrls.set(key, url);
+      return url;
+    })
+    .finally(() => {
+      if (takePending.get(key) === task) {
+        takePending.delete(key);
+      }
+    });
+  takePending.set(key, task);
+  return task;
+}
+
+async function loadTakes(): Promise<void> {
+  const segment = selectedSegment.value;
+  const token = ++takeToken;
+  if (!segment || !bookHash.value || !contentDigest.value) {
+    takes.value = [];
+    activeTakeId.value = "";
+    takesLoading.value = false;
+    return;
+  }
+  takesLoading.value = true;
+  try {
+    const response = await api.desktop.listSegmentTakes(
+      bookHash.value,
+      contentDigest.value,
+      segment.segmentId,
+    );
+    if (token !== takeToken) {
+      return;
+    }
+    takes.value = response.takes ?? [];
+    activeTakeId.value = response.activeTakeId || "";
+  } catch {
+    if (token === takeToken) {
+      takes.value = [];
+      activeTakeId.value = "";
+    }
+  } finally {
+    if (token === takeToken) {
+      takesLoading.value = false;
+    }
+  }
+}
+
+async function toggleTakePreview(take: SegmentTakeItem): Promise<void> {
+  const segment = selectedSegment.value;
+  if (!segment) {
+    return;
+  }
+  if (takePlayingId.value === take.takeId) {
+    audioHub.pauseOwner(TAKE_PREVIEW_OWNER);
+    takePlayingId.value = "";
+    return;
+  }
+  const token = ++takePlayToken;
+  try {
+    const url = await ensureTakeUrl(segment.segmentId, take.takeId);
+    if (token !== takePlayToken || disposed) {
+      return;
+    }
+    takePlayingId.value = take.takeId;
+    await audioHub.playExclusive(TAKE_PREVIEW_OWNER, url, 1, {
+      onPlay: () => {
+        if (token === takePlayToken) {
+          takePlayingId.value = take.takeId;
+        }
+      },
+      onPause: () => {
+        if (token === takePlayToken) {
+          takePlayingId.value = "";
+        }
+      },
+      onEnded: () => {
+        if (token === takePlayToken) {
+          takePlayingId.value = "";
+        }
+      },
+      onError: () => {
+        if (token === takePlayToken) {
+          takePlayingId.value = "";
+        }
+      },
+    });
+  } catch (error) {
+    if (token === takePlayToken) {
+      takePlayingId.value = "";
+    }
+    pushToast(`试听历史版本失败：${failureText(error)}`, "err");
+  }
+}
+
+async function rollbackTake(take: SegmentTakeItem): Promise<void> {
+  const segment = selectedSegment.value;
+  if (
+    !segment ||
+    !bookHash.value ||
+    !contentDigest.value ||
+    activatingTakeId.value
+  ) {
+    return;
+  }
+  activatingTakeId.value = take.takeId;
+  try {
+    const response = await api.desktop.activateSegmentTake(
+      bookHash.value,
+      contentDigest.value,
+      segment.segmentId,
+      take.takeId,
+    );
+    applySegmentResponse(response, true);
+    await nextTick();
+    audioBarRef.value?.invalidateSegment(response.segment.segmentId);
+    const index =
+      manifest.value?.segments.findIndex(
+        (item) => item.segmentId === response.segment.segmentId,
+      ) ?? -1;
+    selectedIndex.value = index >= 0 ? index : null;
+    await loadTakes();
+    pushToast(`已回滚到 Take ${take.takeId}`, "ok");
+    void refreshTasks();
+  } catch (error) {
+    pushToast(`回滚历史版本失败：${failureText(error)}`, "err");
+  } finally {
+    activatingTakeId.value = "";
+  }
+}
+
+function openCastPopover(segment: ManifestSegment, event: MouseEvent): void {
+  const name = speakerLabel(segment);
+  const entry = castPayload.value?.cast.find((item) => item.name === name);
+  castDraftVoiceId.value = entry?.voice_id || segment.voiceId || "";
+  const width = 304;
+  const height = 292;
+  const maxX = Math.max(12, window.innerWidth - width - 12);
+  const maxY = Math.max(12, window.innerHeight - height - 12);
+  castPopover.value = {
+    name,
+    x: Math.min(Math.max(12, event.clientX + 8), maxX),
+    y: Math.min(Math.max(12, event.clientY - 16), maxY),
+  };
+}
+
+function closeCastPopover(): void {
+  castPopover.value = null;
+  castSaving.value = false;
+  audioHub.pauseOwner(CAST_SAMPLE_OWNER);
+  castSampleName.value = "";
+}
+
+function ensureCastSampleUrl(voiceId: string): Promise<string> {
+  const cached = castSampleUrls.get(voiceId);
+  if (cached) {
+    return Promise.resolve(cached);
+  }
+  const pending = castSamplePending.get(voiceId);
+  if (pending) {
+    return pending;
+  }
+  const task = api.desktop
+    .fetchVoiceSampleBlobUrl(voiceId)
+    .then((url) => {
+      if (disposed) {
+        URL.revokeObjectURL(url);
+        throw new Error("proofing view disposed");
+      }
+      castSampleUrls.set(voiceId, url);
+      return url;
+    })
+    .finally(() => {
+      if (castSamplePending.get(voiceId) === task) {
+        castSamplePending.delete(voiceId);
+      }
+    });
+  castSamplePending.set(voiceId, task);
+  return task;
+}
+
+async function previewCastSample(): Promise<void> {
+  const entry = castEntry.value;
+  const voiceId = castDraftVoiceId.value || entry?.voice_id || "";
+  if (!voiceId) {
+    pushToast("该角色尚未绑定音色", "warn");
+    return;
+  }
+  const name = castPopover.value?.name ?? "";
+  if (castSampleName.value === name && castSampleName.value) {
+    audioHub.pauseOwner(CAST_SAMPLE_OWNER);
+    castSampleName.value = "";
+    return;
+  }
+  const token = ++castSampleToken;
+  try {
+    const url = await ensureCastSampleUrl(voiceId);
+    if (token !== castSampleToken || disposed) {
+      return;
+    }
+    castSampleName.value = name;
+    await audioHub.playExclusive(CAST_SAMPLE_OWNER, url, 1, {
+      onPause: () => {
+        if (token === castSampleToken) {
+          castSampleName.value = "";
+        }
+      },
+      onEnded: () => {
+        if (token === castSampleToken) {
+          castSampleName.value = "";
+        }
+      },
+      onError: () => {
+        if (token === castSampleToken) {
+          castSampleName.value = "";
+        }
+      },
+    });
+  } catch (error) {
+    if (token === castSampleToken) {
+      castSampleName.value = "";
+    }
+    pushToast(`试听角色样本失败：${failureText(error)}`, "err");
+  }
+}
+
+async function onCastVoicePick(voiceId: string): Promise<void> {
+  castDraftVoiceId.value = voiceId;
+  const entry = castEntry.value;
+  const payload = castPayload.value;
+  if (!entry || !payload || !bookHash.value || castSaving.value) {
+    return;
+  }
+  const voice = voices.value.find((item) => item.voice_id === voiceId);
+  const nextPayload: BookCastPayload = {
+    ...payload,
+    cast: payload.cast.map((item) =>
+      item.name === entry.name
+        ? {
+            ...item,
+            voice_id: voiceId,
+            voiceName: voice?.name || voiceId,
+            lockedByUser: true,
+          }
+        : item,
+    ),
+  };
+  castSaving.value = true;
+  try {
+    castPayload.value = await api.studio.updateBookCast(
+      bookHash.value,
+      nextPayload,
+    );
+    pushToast(`已将 ${entry.name} 的默认音色改为 ${voice?.name || voiceId}`, "ok");
+  } catch (error) {
+    pushToast(`更换角色音色失败：${failureText(error)}`, "err");
+  } finally {
+    castSaving.value = false;
+  }
+}
+
+async function regenCastVoice(): Promise<void> {
+  const entry = castEntry.value;
+  if (!entry || !bookHash.value || castRegenName.value) {
+    return;
+  }
+  castRegenName.value = entry.name;
+  try {
+    const task = await api.desktop.regenCast(bookHash.value, entry.name, {
+      voiceId: castDraftVoiceId.value || entry.voice_id || undefined,
+    });
+    pushToast(`已提交 ${entry.name} 的全句重算任务（${task.task_id}）`, "ok");
+    await refreshTasks();
+  } catch (error) {
+    pushToast(`重算角色全句失败：${failureText(error)}`, "err");
+  } finally {
+    castRegenName.value = "";
+  }
+}
+
 watch(selectedSegment, (segment) => {
   if (segment) {
     syncDraft(segment);
   }
 });
+
+watch(
+  () => [selectedSegmentId.value, packVersion.value] as const,
+  (value, previous) => {
+    if (value[0] !== previous?.[0]) {
+      takePlayToken += 1;
+      audioHub.pauseOwner(TAKE_PREVIEW_OWNER);
+      takePlayingId.value = "";
+    }
+    void loadTakes();
+  },
+);
 
 watch(currentIndex, (index) => {
   void nextTick(() => {
@@ -606,10 +1280,7 @@ watch(
     if (!books.value.some((book) => book.bookHash === value)) {
       return;
     }
-    bookHash.value = value;
-    contentDigest.value = "";
-    manifest.value = null;
-    void loadChapters();
+    onBookSelect(value);
   },
 );
 
@@ -622,8 +1293,7 @@ watch(
     if (!chapters.value.some((chapter) => chapter.contentDigest === value)) {
       return;
     }
-    contentDigest.value = value;
-    void loadManifest();
+    onChapterSelect(value);
   },
 );
 
@@ -632,42 +1302,51 @@ onMounted(() => {
   void (async () => {
     await loadVoices();
     await loadBooks();
+    await loadCast();
   })();
 });
 
 onBeforeUnmount(() => {
+  disposed = true;
+  takeToken += 1;
+  takePlayToken += 1;
+  castSampleToken += 1;
   window.removeEventListener("keydown", onKeydown);
+  audioHub.pauseOwner(TAKE_PREVIEW_OWNER);
+  audioHub.pauseOwner(CAST_SAMPLE_OWNER);
+  revokeTakeUrls();
+  revokeCastSampleUrls();
 });
 </script>
 
 <template>
   <section class="flex h-full min-h-0 flex-col bg-ink-bg text-ink-text">
-    <header class="border-b border-ink-line bg-ink-surface px-4 py-2.5">
+    <header class="border-b border-ink-line bg-ink-surface px-4 py-3">
       <div class="flex flex-wrap items-center gap-2.5">
-        <h2 class="font-serif-book shrink-0 text-sm">精修台</h2>
+        <div class="flex shrink-0 items-center gap-2">
+          <AudioLines
+            :size="17"
+            :stroke-width="1.75"
+            class="text-ink-text-secondary"
+            aria-hidden="true"
+          />
+          <h2 class="text-sm font-semibold tracking-tight">精修工作台</h2>
+        </div>
 
         <div class="flex min-w-0 items-center gap-1.5">
           <label class="shrink-0 text-[11px] text-ink-secondary" for="proof-book">
             书目
           </label>
-          <select
+          <StudioSelect
             id="proof-book"
-            v-model="bookHash"
-            class="ink-input w-[170px] py-1 text-xs"
+            class="w-[180px]"
+            :model-value="bookHash"
+            :options="bookOptions"
+            placeholder="选择书目"
+            searchable
             :disabled="booksLoading || !books.length"
-            @change="onBookChange"
-          >
-            <option v-if="!books.length" value="" disabled>
-              {{ booksLoading ? "读取中…" : "暂无书目" }}
-            </option>
-            <option
-              v-for="book in books"
-              :key="book.bookHash"
-              :value="book.bookHash"
-            >
-              {{ book.bookTitle || book.bookUrl }}
-            </option>
-          </select>
+            @update:model-value="onBookSelect"
+          />
         </div>
 
         <div class="flex min-w-0 items-center gap-1.5">
@@ -677,52 +1356,90 @@ onBeforeUnmount(() => {
           >
             章节
           </label>
-          <select
+          <StudioSelect
             id="proof-chapter"
-            v-model="contentDigest"
-            class="ink-input w-[230px] py-1 text-xs"
+            class="w-[250px]"
+            :model-value="contentDigest"
+            :options="chapterOptions"
+            placeholder="选择章节"
+            searchable
             :disabled="chaptersLoading || !chapters.length"
-            @change="onChapterChange"
-          >
-            <option v-if="!chapters.length" value="" disabled>
-              {{ chaptersLoading ? "读取中…" : "暂无章节" }}
-            </option>
-            <option
-              v-for="chapter in chapters"
-              :key="chapter.contentDigest"
-              :value="chapter.contentDigest"
-            >
-              {{ chapterLabel(chapter) }}
-            </option>
-          </select>
+            @update:model-value="onChapterSelect"
+          />
         </div>
 
-        <div class="ml-auto flex flex-wrap items-center gap-1.5">
-          <button
-            v-for="chip in filterChips"
-            :key="chip.value"
-            type="button"
-            class="rounded-full border px-2.5 py-1 text-[11px] transition-colors"
-            :class="
-              filter === chip.value
-                ? 'border-ink-text bg-ink-chip text-ink-text'
-                : 'border-ink-line text-ink-secondary hover:text-ink-text'
-            "
-            :aria-pressed="filter === chip.value"
-            @click="filter = chip.value"
-          >
-            {{ chip.label }} {{ chip.count }}
-          </button>
+        <div class="ml-auto flex flex-wrap items-center gap-2">
           <button
             type="button"
-            class="ink-btn px-2.5 py-1 text-xs"
-            :class="{ 'border-ink-text bg-ink-chip': batchMode }"
-            :aria-pressed="batchMode"
-            @click="toggleBatchMode"
+            role="switch"
+            class="warn-switch"
+            :class="{ 'is-on': warnOnly }"
+            :aria-checked="warnOnly"
+            @click="warnOnly = !warnOnly"
           >
-            {{ batchMode ? "退出多选" : "批量多选" }}
+            <span class="switch-track" aria-hidden="true">
+              <span class="switch-knob"></span>
+            </span>
+            <TriangleAlert :size="13" :stroke-width="1.75" aria-hidden="true" />
+            仅看告警
           </button>
+
+          <div class="keyword-box">
+            <Search
+              :size="14"
+              :stroke-width="1.75"
+              class="text-ink-tertiary"
+              aria-hidden="true"
+            />
+            <input
+              v-model="keyword"
+              type="text"
+              class="keyword-input"
+              placeholder="搜索关键词"
+              aria-label="句内关键词搜索"
+            />
+          </div>
         </div>
+      </div>
+
+      <div class="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <span class="stat-pill">
+          <Layers :size="12" :stroke-width="1.75" aria-hidden="true" />
+          总句数 <strong>{{ stats.total }}</strong>
+        </span>
+        <span class="stat-pill">
+          <Clock3 :size="12" :stroke-width="1.75" aria-hidden="true" />
+          总时长 <strong>{{ formatClock(stats.totalMs) }}</strong>
+        </span>
+        <span class="stat-pill" :class="{ 'is-warn': stats.warns > 0 }">
+          <TriangleAlert :size="12" :stroke-width="1.75" aria-hidden="true" />
+          告警 <strong>{{ stats.warns }}</strong>
+        </span>
+        <span class="stat-pill">
+          <Users :size="12" :stroke-width="1.75" aria-hidden="true" />
+          出场角色 <strong>{{ stats.cast }}</strong>
+        </span>
+
+        <div class="ml-2 w-[150px]">
+          <StudioSelect
+            :model-value="roleFilter"
+            :options="roleOptions"
+            placeholder="按角色筛选"
+            searchable
+            @update:model-value="roleFilter = $event"
+          />
+        </div>
+
+        <button
+          type="button"
+          class="ink-btn ml-auto px-2.5 py-1 text-xs"
+          :class="{ 'border-ink-text bg-ink-chip': batchMode }"
+          :aria-pressed="batchMode"
+          @click="toggleBatchMode"
+        >
+          <SquareCheck :size="14" :stroke-width="1.75" aria-hidden="true" />
+          {{ batchMode ? "退出多选" : "批量多选" }}
+        </button>
       </div>
     </header>
 
@@ -733,37 +1450,95 @@ onBeforeUnmount(() => {
       <span class="font-mono-num text-xs text-ink-secondary">
         已选 {{ selectedIds.size }} 句
       </span>
-      <input
-        v-model="batchSpeaker"
-        type="text"
-        class="ink-input w-[150px] py-1 text-xs"
-        placeholder="角色名（可选）"
-        aria-label="批量角色名"
-      />
-      <select
-        v-model="batchVoiceId"
-        class="ink-input w-[180px] py-1 text-xs"
-        aria-label="批量音色"
-      >
-        <option value="">沿用原音色</option>
-        <option v-for="voice in voices" :key="voice.voice_id" :value="voice.voice_id">
-          {{ voice.name }}
-        </option>
-      </select>
       <button
         type="button"
-        class="ink-btn ink-btn-solid px-3 py-1 text-xs"
+        class="batch-chip"
+        :disabled="!visibleSegments.length"
+        @click="selectAllFiltered"
+      >
+        全选当前筛选
+      </button>
+      <button
+        type="button"
+        class="batch-chip"
+        :disabled="!stats.warns"
+        @click="selectAllWarnings"
+      >
+        全选告警句
+      </button>
+      <button
+        type="button"
+        class="batch-chip"
+        :disabled="!selectedIds.size"
+        @click="clearSelection"
+      >
+        清空
+      </button>
+
+      <div class="ml-1 w-[170px]">
+        <VoicePicker
+          v-model="batchVoiceId"
+          :voices="voices"
+          allow-empty
+          empty-label="沿用原音色"
+          placeholder="指定音色"
+          compact
+        />
+      </div>
+
+      <input
+        v-model="batchEmotion"
+        type="text"
+        class="ink-input w-[150px] py-1 text-xs"
+        placeholder="批量情绪指令（可选）"
+        aria-label="批量情绪指令"
+      />
+
+      <label class="batch-check">
+        <input v-model="batchCfgEnabled" type="checkbox" />
+        CFG
+      </label>
+      <div class="w-[150px]">
+        <StudioSlider
+          v-model="batchCfgScale"
+          :min="1"
+          :max="3.5"
+          :step="0.05"
+          :disabled="!batchCfgEnabled"
+          label="CFG"
+        />
+      </div>
+
+      <label class="batch-check">
+        <input v-model="batchPauseEnabled" type="checkbox" />
+        停顿
+      </label>
+      <div class="w-[170px]">
+        <StudioSlider
+          v-model="batchPauseMs"
+          :min="0"
+          :max="3000"
+          :step="50"
+          :disabled="!batchPauseEnabled"
+          label="停顿"
+          unit="ms"
+        />
+      </div>
+
+      <button
+        type="button"
+        class="ink-btn ink-btn-solid ml-auto px-3 py-1 text-xs"
         :disabled="!selectedIds.size || batchBusy"
         @click="batchRegenerate"
       >
+        <SlidersHorizontal :size="13" :stroke-width="1.75" aria-hidden="true" />
         {{ batchBusy ? "提交中…" : "批量重生成" }}
       </button>
       <span
         v-if="currentChapter"
-        class="font-mono-num ml-auto text-[11px] text-ink-tertiary"
+        class="font-mono-num text-[11px] text-ink-tertiary"
       >
-        {{ currentChapter.chapterTitle }} · 告警
-        {{ currentChapter.warnCount }}
+        {{ currentChapter.chapterTitle }} · 告警 {{ currentChapter.warnCount }}
       </span>
     </div>
 
@@ -771,22 +1546,34 @@ onBeforeUnmount(() => {
       <div class="min-w-0 flex-1 overflow-y-auto">
         <p
           v-if="manifestLoading"
-          class="font-serif-book px-4 py-16 text-center text-sm text-ink-secondary"
+          class="flex items-center justify-center gap-2 px-4 py-16 text-center text-sm text-ink-secondary"
         >
+          <LoaderCircle
+            class="icon-spin"
+            :size="16"
+            :stroke-width="1.75"
+            aria-hidden="true"
+          />
           正在载入分句…
         </p>
         <div
           v-else-if="!segments.length"
           class="flex h-full flex-col items-center justify-center px-6 py-16 text-center"
         >
-          <p class="font-serif-book text-lg">本章尚无分句</p>
+          <AudioLines
+            :size="28"
+            :stroke-width="1.5"
+            class="text-ink-tertiary"
+            aria-hidden="true"
+          />
+          <p class="mt-3 text-lg font-semibold">本章尚无分句</p>
           <p class="mt-2 max-w-md text-sm leading-relaxed text-ink-secondary">
             请先在书架中完成本章合成，或从上方切换到其他章节。
           </p>
         </div>
         <p
           v-else-if="!visibleSegments.length"
-          class="font-serif-book px-4 py-16 text-center text-sm text-ink-secondary"
+          class="px-4 py-16 text-center text-sm text-ink-secondary"
         >
           没有符合当前筛选条件的句子。
         </p>
@@ -795,7 +1582,7 @@ onBeforeUnmount(() => {
             v-for="row in visibleSegments"
             :key="row.segment.segmentId"
             :ref="(element) => setRowRef(row.index, element)"
-            class="flex cursor-pointer items-start gap-2.5 px-3 py-2.5 transition-colors"
+            class="proof-row flex cursor-pointer items-start gap-2.5 px-3 py-2.5 transition-colors"
             :class="
               isRowActive(row.index)
                 ? 'border-l-2 border-ink-text bg-ink-subtle'
@@ -814,59 +1601,90 @@ onBeforeUnmount(() => {
               @change="toggleSelect(row.segment.segmentId)"
             />
             <span
-              class="font-mono-num mt-0.5 w-8 shrink-0 text-[11px] tabular-nums text-ink-tertiary"
+              class="font-mono-num mt-1 w-8 shrink-0 text-[11px] tabular-nums text-ink-tertiary"
             >
               {{ formatIndex(row.index) }}
             </span>
-            <span
-              class="mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[10px] leading-tight"
-              :class="
-                isNarrator(row.segment)
-                  ? 'border border-dashed border-ink-line text-ink-secondary'
-                  : 'border border-ink-line bg-ink-chip text-ink-text'
-              "
-            >
-              {{ speakerLabel(row.segment) }}
-            </span>
-            <p class="font-serif-book min-w-0 flex-1 text-sm leading-relaxed">
-              <template
-                v-for="(token, tokenIndex) in tokenize(
-                  row.segment.ttsText || row.segment.text,
-                )"
-                :key="tokenIndex"
-              >
-                <span
-                  v-if="token.tag"
-                  class="inline-block border border-ink-line px-1 py-0.5 align-baseline text-[11px] leading-none text-ink-secondary"
+
+            <SpeakerBadge
+              class="mt-0.5 shrink-0"
+              :speaker="speakerLabel(row.segment)"
+              :is-narrator="isNarrator(row.segment)"
+              clickable
+              @click.stop="openCastPopover(row.segment, $event)"
+            />
+
+            <div class="min-w-0 flex-1">
+              <p class="text-sm leading-relaxed">
+                <template
+                  v-for="(token, tokenIndex) in tokenize(
+                    row.segment.ttsText || row.segment.text,
+                  )"
+                  :key="tokenIndex"
                 >
-                  {{ token.text }}
-                </span>
-                <template v-else>{{ token.text }}</template>
-              </template>
-            </p>
-            <div class="mt-0.5 flex shrink-0 items-center gap-1.5">
-              <span class="font-mono-num text-[11px] tabular-nums text-ink-secondary">
-                {{ formatDuration(row.segment.durationMs) }}
-              </span>
-              <span
-                v-for="badge in qualityBadges(row.segment)"
-                :key="badge.label"
-                class="rounded-sm border border-ink-line px-1 py-0.5 text-[10px] leading-none text-ink-warn"
-                :title="badge.title"
+                  <span
+                    v-if="token.tag"
+                    class="inline-block border border-ink-line px-1 py-0.5 align-baseline text-[11px] leading-none text-ink-secondary"
+                  >
+                    {{ token.text }}
+                  </span>
+                  <template v-else>{{ token.text }}</template>
+                </template>
+              </p>
+              <div
+                class="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-ink-tertiary"
               >
-                {{ badge.label }}
-              </span>
+                <span class="font-mono-num">{{ formatDuration(row.segment.durationMs) }}</span>
+                <span class="row-sep" aria-hidden="true"></span>
+                <span class="font-mono-num">停顿 {{ row.segment.pauseAfterMs }} ms</span>
+                <template v-if="qualityBadges(row.segment).length">
+                  <span
+                    v-for="badge in qualityBadges(row.segment)"
+                    :key="badge.label"
+                    class="rounded-sm border border-ink-line px-1 py-0.5 leading-none text-ink-warn"
+                    :title="badge.title"
+                  >
+                    {{ badge.label }}
+                  </span>
+                </template>
+                <span
+                  v-else
+                  class="rounded-sm border border-ink-line px-1 py-0.5 leading-none text-ink-tertiary"
+                >
+                  正常
+                </span>
+              </div>
             </div>
+
+            <button
+              type="button"
+              class="row-play mt-0.5 shrink-0"
+              :aria-label="
+                playingSegmentId === row.segment.segmentId ? '暂停' : '播放此句'
+              "
+              :title="
+                playingSegmentId === row.segment.segmentId ? '暂停' : '播放此句'
+              "
+              @click.stop="playRow(row.index)"
+            >
+              <Pause
+                v-if="playingSegmentId === row.segment.segmentId"
+                :size="14"
+                :stroke-width="1.75"
+                aria-hidden="true"
+              />
+              <Play v-else :size="14" :stroke-width="1.75" aria-hidden="true" />
+            </button>
           </div>
         </div>
       </div>
 
       <aside
         v-if="selectedSegment"
-        class="flex w-[320px] shrink-0 flex-col overflow-y-auto border-l border-ink-line bg-ink-surface"
+        class="flex w-[360px] shrink-0 flex-col overflow-y-auto border-l border-ink-line bg-ink-surface"
       >
         <div
-          class="flex shrink-0 items-center justify-between gap-2 border-b border-ink-line px-3 py-2"
+          class="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-2 border-b border-ink-line bg-ink-surface px-3 py-2"
         >
           <span
             class="font-mono-num min-w-0 truncate text-[11px] text-ink-secondary"
@@ -876,19 +1694,64 @@ onBeforeUnmount(() => {
           </span>
           <button
             type="button"
-            class="ink-btn shrink-0 px-2 py-0.5 text-xs"
+            class="icon-btn shrink-0"
             aria-label="关闭精修面板"
             @click="closeInspector"
           >
-            ×
+            <X :size="14" :stroke-width="1.75" aria-hidden="true" />
           </button>
         </div>
 
-        <div class="flex flex-col gap-3 p-3">
+        <div
+          class="flex shrink-0 items-center gap-2 border-b border-ink-line bg-ink-subtle px-3 py-2"
+        >
+          <button
+            type="button"
+            class="ink-btn shrink-0 px-2.5 py-1 text-xs"
+            @click="togglePlaySelected"
+          >
+            <Pause
+              v-if="isPlayingSelected"
+              :size="13"
+              :stroke-width="1.75"
+              aria-hidden="true"
+            />
+            <Play v-else :size="13" :stroke-width="1.75" aria-hidden="true" />
+            {{ isPlayingSelected ? "暂停试听" : "试听此句" }}
+          </button>
+          <div
+            class="ink-mode-switch ml-auto shrink-0"
+            role="group"
+            aria-label="选中播放模式"
+          >
+            <button
+              type="button"
+              class="ink-mode-btn"
+              :class="{ 'is-active': playMode === 'single' }"
+              :aria-pressed="playMode === 'single'"
+              title="当前句播完后自动停止"
+              @click="setPlayMode('single')"
+            >
+              播完即停
+            </button>
+            <button
+              type="button"
+              class="ink-mode-btn"
+              :class="{ 'is-active': playMode === 'continuous' }"
+              :aria-pressed="playMode === 'continuous'"
+              title="播完当前句后自动接着播放下一句"
+              @click="setPlayMode('continuous')"
+            >
+              连播
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-3.5 p-3">
           <div>
-            <span class="mb-1 block text-[11px] text-ink-secondary">原文</span>
+            <span class="field-label">原文</span>
             <div
-              class="ink-input font-serif-book whitespace-pre-wrap text-xs leading-relaxed"
+              class="ink-input whitespace-pre-wrap text-xs leading-relaxed"
             >
               {{ selectedSegment.text }}
             </div>
@@ -898,25 +1761,20 @@ onBeforeUnmount(() => {
           </div>
 
           <div>
-            <label
-              class="mb-1 block text-[11px] text-ink-secondary"
-              for="proof-tts-text"
-            >
-              朗读文本
-            </label>
+            <label class="field-label" for="proof-tts-text">朗读文本</label>
             <textarea
               id="proof-tts-text"
               ref="ttsTextarea"
               v-model="draft.ttsText"
               rows="5"
-              class="ink-input font-serif-book resize-y text-xs leading-relaxed"
+              class="ink-input resize-y text-xs leading-relaxed"
             ></textarea>
             <div class="mt-1.5 flex flex-wrap gap-1">
               <button
                 v-for="tag in VOCAL_TAGS"
                 :key="tag"
                 type="button"
-                class="rounded-sm border border-ink-line px-1.5 py-0.5 text-[10px] text-ink-secondary transition-colors hover:border-ink-text hover:text-ink-text"
+                class="tag-chip"
                 @click="insertTag(tag)"
               >
                 {{ tag }}
@@ -926,12 +1784,7 @@ onBeforeUnmount(() => {
 
           <div class="grid grid-cols-2 gap-2">
             <div>
-              <label
-                class="mb-1 block text-[11px] text-ink-secondary"
-                for="proof-speaker"
-              >
-                角色
-              </label>
+              <label class="field-label" for="proof-speaker">角色</label>
               <input
                 id="proof-speaker"
                 v-model="draft.speaker"
@@ -940,36 +1793,33 @@ onBeforeUnmount(() => {
               />
             </div>
             <div>
-              <label
-                class="mb-1 block text-[11px] text-ink-secondary"
-                for="proof-voice"
-              >
-                音色
-              </label>
-              <select
-                id="proof-voice"
+              <span class="field-label">音色</span>
+              <VoicePicker
                 v-model="draft.voiceId"
-                class="ink-input py-1 text-xs"
-              >
-                <option value="">沿用默认</option>
-                <option
-                  v-for="voice in voices"
-                  :key="voice.voice_id"
-                  :value="voice.voice_id"
-                >
-                  {{ voice.name }}
-                </option>
-              </select>
+                :voices="voices"
+                allow-empty
+                empty-label="沿用默认"
+                placeholder="选择音色"
+                compact
+              />
             </div>
           </div>
 
           <div>
-            <label
-              class="mb-1 block text-[11px] text-ink-secondary"
-              for="proof-emotion"
-            >
-              情绪指令
-            </label>
+            <label class="field-label" for="proof-emotion">情绪指令</label>
+            <div class="mb-1.5 flex flex-wrap gap-1">
+              <button
+                v-for="preset in EMOTION_PRESETS"
+                :key="preset"
+                type="button"
+                class="emotion-chip"
+                :class="{ 'is-active': draft.emotion === preset }"
+                :aria-pressed="draft.emotion === preset"
+                @click="draft.emotion = preset"
+              >
+                {{ preset }}
+              </button>
+            </div>
             <input
               id="proof-emotion"
               v-model="draft.emotion"
@@ -980,12 +1830,52 @@ onBeforeUnmount(() => {
           </div>
 
           <div>
-            <label
-              class="mb-1 block text-[11px] text-ink-secondary"
-              for="proof-seed"
+            <div class="mb-1 flex items-center justify-between gap-2">
+              <span class="text-[11px] text-ink-secondary">CFG 强度</span>
+              <label class="batch-check">
+                <input v-model="draft.cfgAuto" type="checkbox" />
+                自动
+              </label>
+            </div>
+            <StudioSlider
+              v-model="draft.cfgScale"
+              :min="1"
+              :max="3.5"
+              :step="0.05"
+              :disabled="draft.cfgAuto"
+              :label="draft.cfgAuto ? 'CFG（自动）' : 'CFG'"
+            />
+          </div>
+
+          <div>
+            <StudioSlider
+              v-model="draft.pauseAfterMs"
+              :min="0"
+              :max="3000"
+              :step="50"
+              label="句尾停顿"
+              unit="ms"
+            />
+            <button
+              type="button"
+              class="ink-btn mt-2 w-full px-3 py-1 text-xs"
+              :disabled="savingTiming || !selectedSegment"
+              @click="saveTiming"
             >
-              随机种子
-            </label>
+              <LoaderCircle
+                v-if="savingTiming"
+                class="icon-spin"
+                :size="13"
+                :stroke-width="1.75"
+                aria-hidden="true"
+              />
+              <Clock3 v-else :size="13" :stroke-width="1.75" aria-hidden="true" />
+              {{ savingTiming ? "保存中…" : "仅保存停顿（免重算）" }}
+            </button>
+          </div>
+
+          <div>
+            <label class="field-label" for="proof-seed">随机种子</label>
             <div class="flex items-center gap-1.5">
               <input
                 id="proof-seed"
@@ -1009,11 +1899,115 @@ onBeforeUnmount(() => {
             :disabled="regenerating || !selectedSegment"
             @click="regenerateSelected"
           >
+            <LoaderCircle
+              v-if="regenerating"
+              class="icon-spin"
+              :size="14"
+              :stroke-width="1.75"
+              aria-hidden="true"
+            />
+            <AudioLines v-else :size="14" :stroke-width="1.75" aria-hidden="true" />
             {{ regenerating ? "重生成中…" : "重生成此句" }}
           </button>
-          <p class="text-[10px] leading-relaxed text-ink-tertiary">
-            生成后会刷新音频包版本并立即播放新音频。
-          </p>
+
+          <div class="border-t border-ink-line pt-3">
+            <div class="flex items-center gap-1.5">
+              <History
+                :size="14"
+                :stroke-width="1.75"
+                class="text-ink-secondary"
+                aria-hidden="true"
+              />
+              <span class="text-xs font-medium">抽卡历史 Takes (1..5)</span>
+              <LoaderCircle
+                v-if="takesLoading"
+                class="icon-spin text-ink-tertiary"
+                :size="12"
+                :stroke-width="1.75"
+                aria-hidden="true"
+              />
+              <span class="font-mono-num ml-auto text-[10px] text-ink-tertiary">
+                {{ takes.length }}/5
+              </span>
+            </div>
+
+            <p
+              v-if="!takes.length && !takesLoading"
+              class="mt-2 text-[11px] leading-relaxed text-ink-tertiary"
+            >
+              暂无历史版本。重生成后会自动归档最近 5 次。
+            </p>
+
+            <div v-else class="mt-2 flex flex-col gap-1.5">
+              <div
+                v-for="(take, takeIndex) in takes"
+                :key="take.takeId"
+                class="take-row"
+                :class="{ 'is-active': activeTakeId === take.takeId }"
+              >
+                <div class="flex items-center gap-1.5">
+                  <span class="font-mono-num text-[11px] font-medium">
+                    Take {{ takeIndex + 1 }}
+                  </span>
+                  <span
+                    v-if="activeTakeId === take.takeId"
+                    class="take-current"
+                  >
+                    当前
+                  </span>
+                  <span
+                    v-if="take.qualityFlag && take.qualityFlag !== 'ok'"
+                    class="ml-auto text-[10px] text-ink-warn"
+                    :title="take.qualityNote || take.qualityFlag"
+                  >
+                    {{ take.qualityFlag }}
+                  </span>
+                </div>
+                <p class="font-mono-num mt-0.5 text-[10px] text-ink-tertiary">
+                  seed {{ take.seed }} · cfg
+                  {{ take.cfgScale === null ? "自动" : take.cfgScale }} ·
+                  {{ formatDuration(take.durationMs) }} ·
+                  {{ formatTakeTime(take.createdAt) }}
+                </p>
+                <div class="mt-1 flex items-center gap-1">
+                  <button
+                    type="button"
+                    class="take-btn"
+                    @click="toggleTakePreview(take)"
+                  >
+                    <Pause
+                      v-if="takePlayingId === take.takeId"
+                      :size="11"
+                      :stroke-width="1.75"
+                      aria-hidden="true"
+                    />
+                    <Play
+                      v-else
+                      :size="11"
+                      :stroke-width="1.75"
+                      aria-hidden="true"
+                    />
+                    {{ takePlayingId === take.takeId ? "停止" : "试听" }}
+                  </button>
+                  <button
+                    type="button"
+                    class="take-btn"
+                    :disabled="activatingTakeId === take.takeId"
+                    @click="rollbackTake(take)"
+                  >
+                    <RotateCcw
+                      :size="11"
+                      :stroke-width="1.75"
+                      aria-hidden="true"
+                    />
+                    {{
+                      activatingTakeId === take.takeId ? "回滚中…" : "回滚激活"
+                    }}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </aside>
     </div>
@@ -1021,10 +2015,556 @@ onBeforeUnmount(() => {
     <AudioBar
       ref="audioBarRef"
       v-model:current-index="currentIndex"
+      v-model:play-mode="playMode"
       :book-hash="bookHash"
       :content-digest="contentDigest"
       :pack-version="packVersion"
       :segments="segments"
+      @playing-segment-change="playingSegmentId = $event"
     />
+
+    <template v-if="castPopover">
+      <div class="fixed inset-0 z-40" @click="closeCastPopover"></div>
+      <div
+        class="cast-popover fixed z-50 w-[304px] rounded-xl border border-ink-line bg-ink-surface p-3 shadow-lg"
+        :style="{ left: `${castPopover.x}px`, top: `${castPopover.y}px` }"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <SpeakerBadge
+            :speaker="castPopover.name"
+            :is-narrator="castPopover.name === '旁白'"
+          />
+          <button
+            type="button"
+            class="icon-btn shrink-0"
+            aria-label="关闭角色浮层"
+            @click="closeCastPopover"
+          >
+            <X :size="13" :stroke-width="1.75" aria-hidden="true" />
+          </button>
+        </div>
+
+        <p class="mt-2 text-[11px] leading-relaxed text-ink-secondary">
+          {{ castEntry?.persona || "暂无角色人设，可在卡司词典中补充。" }}
+        </p>
+
+        <div
+          v-if="castEntry?.personaTags?.length"
+          class="mt-1.5 flex flex-wrap gap-1"
+        >
+          <span
+            v-for="tag in castEntry.personaTags"
+            :key="tag"
+            class="cast-tag"
+          >
+            {{ tag }}
+          </span>
+        </div>
+
+        <div class="mt-2.5 flex items-center gap-1.5 text-[11px]">
+          <UserRound
+            :size="12"
+            :stroke-width="1.75"
+            class="text-ink-tertiary"
+            aria-hidden="true"
+          />
+          <span class="text-ink-secondary">当前音色</span>
+          <span class="min-w-0 truncate font-medium">{{ castVoiceName }}</span>
+        </div>
+
+        <div class="mt-2">
+          <VoicePicker
+            :model-value="castDraftVoiceId"
+            :voices="voices"
+            allow-empty
+            empty-label="沿用默认"
+            placeholder="更换默认音色"
+            compact
+            :disabled="!castEntry || castSaving"
+            @update:model-value="onCastVoicePick"
+          />
+        </div>
+
+        <div class="mt-2 flex flex-col gap-1.5">
+          <button
+            type="button"
+            class="ink-btn w-full px-2.5 py-1 text-xs"
+            :disabled="!castDraftVoiceId && !castEntry?.voice_id"
+            @click="previewCastSample"
+          >
+            <Pause
+              v-if="castSampleName === castPopover.name"
+              :size="12"
+              :stroke-width="1.75"
+              aria-hidden="true"
+            />
+            <Play v-else :size="12" :stroke-width="1.75" aria-hidden="true" />
+            {{ castSampleName === castPopover.name ? "停止试听" : "试听样本" }}
+          </button>
+          <button
+            type="button"
+            class="ink-btn w-full px-2.5 py-1 text-xs"
+            :disabled="!castEntry || castRegenName === castEntry?.name"
+            @click="regenCastVoice"
+          >
+            <LoaderCircle
+              v-if="castRegenName === castEntry?.name"
+              class="icon-spin"
+              :size="12"
+              :stroke-width="1.75"
+              aria-hidden="true"
+            />
+            <RotateCcw v-else :size="12" :stroke-width="1.75" aria-hidden="true" />
+            一键重算该角色全句
+          </button>
+          <p v-if="castSaving" class="text-[10px] text-ink-tertiary">
+            正在保存角色音色…
+          </p>
+        </div>
+      </div>
+    </template>
   </section>
 </template>
+
+<style scoped>
+.stat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--ink-line);
+  border-radius: 999px;
+  background: var(--ink-surface-subtle);
+  color: var(--ink-text-secondary);
+  font-size: 10.5px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.stat-pill strong {
+  color: var(--ink-text);
+  font-family: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-pill.is-warn {
+  border-color: var(--ink-semantic-warn);
+  color: var(--ink-semantic-warn);
+}
+
+.warn-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--ink-line);
+  border-radius: 999px;
+  background: var(--ink-surface);
+  color: var(--ink-text-secondary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    color 120ms ease,
+    background-color 120ms ease;
+}
+
+.warn-switch:hover {
+  border-color: var(--ink-text-tertiary);
+  color: var(--ink-text);
+}
+
+.warn-switch:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--studio-ring);
+}
+
+.warn-switch.is-on {
+  border-color: var(--ink-semantic-warn);
+  background: var(--ink-surface-subtle);
+  color: var(--ink-semantic-warn);
+}
+
+.switch-track {
+  position: relative;
+  display: inline-block;
+  width: 22px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--ink-line);
+  transition: background-color 120ms ease;
+}
+
+.warn-switch.is-on .switch-track {
+  background: var(--ink-semantic-warn);
+}
+
+.switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-surface);
+  transition: transform 120ms ease;
+}
+
+.warn-switch.is-on .switch-knob {
+  transform: translateX(10px);
+}
+
+.keyword-box {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--ink-line);
+  border-radius: 8px;
+  background: var(--ink-surface);
+}
+
+.keyword-box:focus-within {
+  border-color: var(--studio-accent);
+  box-shadow: 0 0 0 3px var(--studio-ring);
+}
+
+.keyword-input {
+  width: 130px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-text);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.2;
+  outline: none;
+}
+
+.keyword-input::placeholder {
+  color: var(--ink-text-tertiary);
+}
+
+.batch-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--ink-line);
+  border-radius: 999px;
+  background: var(--ink-surface);
+  color: var(--ink-text-secondary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    color 120ms ease,
+    background-color 120ms ease;
+}
+
+.batch-chip:hover:not(:disabled) {
+  border-color: var(--ink-text-secondary);
+  background: var(--ink-chip);
+  color: var(--ink-text);
+}
+
+.batch-chip:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--studio-ring);
+}
+
+.batch-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.batch-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.batch-check input {
+  width: 13px;
+  height: 13px;
+  accent-color: var(--studio-accent);
+}
+
+.row-sep {
+  width: 1px;
+  height: 8px;
+  background: var(--ink-line);
+}
+
+.row-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--ink-line);
+  border-radius: 50%;
+  background: var(--ink-surface);
+  color: var(--ink-text-secondary);
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.row-play:hover {
+  border-color: var(--studio-accent);
+  background: var(--studio-accent-soft);
+  color: var(--studio-accent);
+}
+
+.row-play:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--studio-ring);
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-text-secondary);
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.icon-btn:hover {
+  border-color: var(--ink-line);
+  background: var(--ink-chip);
+  color: var(--ink-text);
+}
+
+.icon-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--studio-ring);
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ink-text-secondary);
+  font-size: 11px;
+}
+
+.tag-chip {
+  padding: 1px 5px;
+  border: 1px solid var(--ink-line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-text-secondary);
+  font: inherit;
+  font-size: 10px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.tag-chip:hover {
+  border-color: var(--ink-text);
+  color: var(--ink-text);
+}
+
+.emotion-chip {
+  padding: 2px 8px;
+  border: 1px solid var(--ink-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-text-secondary);
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 1.5;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.emotion-chip:hover {
+  border-color: var(--ink-text-secondary);
+  color: var(--ink-text);
+}
+
+.emotion-chip.is-active {
+  border-color: var(--studio-accent);
+  background: var(--studio-accent-soft);
+  color: var(--studio-accent);
+}
+
+.emotion-chip:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--studio-ring);
+}
+
+.take-row {
+  padding: 7px 8px;
+  border: 1px solid var(--ink-line);
+  border-radius: 10px;
+  background: var(--ink-surface-subtle);
+}
+
+.take-row.is-active {
+  border-color: var(--studio-accent);
+  background: var(--studio-accent-soft);
+}
+
+.take-current {
+  padding: 0 4px;
+  border: 1px solid var(--studio-accent);
+  border-radius: 4px;
+  color: var(--studio-accent);
+  font-size: 9.5px;
+  line-height: 14px;
+}
+
+.take-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--ink-line);
+  border-radius: 999px;
+  background: var(--ink-surface);
+  color: var(--ink-text-secondary);
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.take-btn:hover:not(:disabled) {
+  border-color: var(--studio-accent);
+  color: var(--studio-accent);
+}
+
+.take-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.take-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--studio-ring);
+}
+
+.cast-popover {
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  box-shadow: var(--studio-shadow-md);
+}
+
+.cast-tag {
+  padding: 1px 6px;
+  border: 1px solid var(--ink-line);
+  border-radius: 4px;
+  background: var(--ink-surface-subtle);
+  color: var(--ink-text-secondary);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.ink-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  padding: 2px;
+  border: 1px solid var(--ink-line);
+  border-radius: 999px;
+  background: var(--ink-surface);
+}
+
+.ink-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-text-secondary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.ink-mode-btn:hover {
+  color: var(--ink-text);
+}
+
+.ink-mode-btn:focus-visible {
+  outline: 1px solid var(--ink-text-secondary);
+  outline-offset: 1px;
+}
+
+.ink-mode-btn.is-active {
+  border-color: var(--ink-text);
+  background: var(--ink-text);
+  color: var(--ink-surface);
+}
+
+.icon-spin {
+  animation: proof-spin 900ms linear infinite;
+}
+
+@keyframes proof-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-spin {
+    animation: none;
+  }
+
+  .proof-row,
+  .stat-pill,
+  .emotion-chip,
+  .batch-chip,
+  .take-row {
+    transition: none;
+  }
+}
+</style>

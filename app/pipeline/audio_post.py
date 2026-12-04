@@ -19,6 +19,7 @@ import sys
 import wave
 from array import array
 from pathlib import Path
+from typing import Any
 
 SAMPLE_RATE = 24000
 OPUS_SAMPLE_RATE = 48000
@@ -309,14 +310,16 @@ def compute_clamped_gain_db(
 def _run_ffmpeg(
     cmd: list[str], payload: bytes, timeout: float = 180.0
 ) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(
-        cmd,
-        input=payload,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        timeout=timeout,
-        check=False,
-    )
+    kwargs: dict[str, object] = {
+        "input": payload,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "timeout": timeout,
+        "check": False,
+    }
+    if sys.platform == "win32":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    return subprocess.run(cmd, **kwargs)  # type: ignore[call-overload]
 
 
 def _filter_chain(gain_db: float, limiter: str) -> str:
@@ -534,6 +537,219 @@ def generate_silence_opus(
     raise RuntimeError(f"FFmpeg silence generation failed: {last_error.strip()[:500]}")
 
 
+def transcode_and_trim_to_wav(
+    audio_bytes: bytes,
+    *,
+    start_sec: float | None = None,
+    end_sec: float | None = None,
+    target_sample_rate: int = SAMPLE_RATE,
+    ffmpeg_bin: str = "",
+) -> tuple[bytes, float, float]:
+    """Decode arbitrary audio/video to 24 kHz WAV and optionally trim it.
+
+    Returns ``(wav_bytes, original_duration_sec, trimmed_duration_sec)``.
+    """
+    if not audio_bytes:
+        raise ValueError("Cannot transcode empty audio data")
+    try:
+        rate = max(1, int(target_sample_rate))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("target_sample_rate must be a positive integer") from exc
+
+    try:
+        pcm = decode_audio_to_pcm(
+            audio_bytes, sample_rate=rate, ffmpeg_bin=ffmpeg_bin
+        )
+    except ValueError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - FFmpeg decoding failure
+        raise ValueError(f"Unable to decode audio: {exc}") from exc
+    if not pcm:
+        raise ValueError("Decoded audio contains no samples")
+
+    total_samples = len(pcm) // 2
+    original_duration_sec = total_samples / rate
+
+    start = 0.0
+    end = float(total_samples) / rate
+    try:
+        if start_sec is not None:
+            start = float(start_sec)
+        if end_sec is not None:
+            end = float(end_sec)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("start_sec and end_sec must be numbers") from exc
+    if start < 0:
+        raise ValueError("start_sec must be >= 0")
+    if end <= start:
+        raise ValueError("end_sec must be greater than start_sec")
+
+    # Snap to frame boundaries; never exceed the decoded audio length.
+    start_sample = min(total_samples, max(0, int(round(start * rate))))
+    end_sample = min(total_samples, max(0, int(round(end * rate))))
+    if end_sample <= start_sample:
+        raise ValueError("Trimmed audio is empty")
+
+    trimmed_pcm = pcm[start_sample * 2 : end_sample * 2]
+    if not trimmed_pcm:
+        raise ValueError("Trimmed audio is empty")
+    trimmed_duration_sec = len(trimmed_pcm) / (2 * rate)
+    return (
+        pcm_to_wav_bytes(trimmed_pcm, rate),
+        round(original_duration_sec, 3),
+        round(trimmed_duration_sec, 3),
+    )
+
+
+def inspect_reference_audio(wav_bytes: bytes) -> dict[str, Any]:
+    """Measure a reference WAV and return a clone-readiness report.
+
+    Parsing is pure Python (``wave``/``struct``); no FFmpeg dependency.
+    """
+    if not wav_bytes:
+        raise ValueError("Cannot inspect empty audio data")
+    try:
+        with wave.open(io.BytesIO(wav_bytes), "rb") as reader:
+            channels = reader.getnchannels()
+            sample_rate = reader.getframerate()
+            sample_width = reader.getsampwidth()
+            frames = reader.readframes(reader.getnframes())
+    except (wave.Error, EOFError) as exc:
+        raise ValueError(f"Unable to parse WAV audio: {exc}") from exc
+    if sample_width != 2:
+        raise ValueError("Only 16-bit PCM WAV audio is supported")
+    if not frames or channels <= 0 or sample_rate <= 0:
+        raise ValueError("WAV audio contains no samples")
+
+    samples = _pcm_samples(frames)
+    if not samples:
+        raise ValueError("WAV audio contains no samples")
+
+    total_samples = len(samples)
+    duration_sec = total_samples / (sample_rate * channels)
+    peak = max(abs(sample) for sample in samples)
+    mean_square = sum(map(operator.mul, samples, samples)) / total_samples
+    rms = math.sqrt(mean_square)
+
+    def _db(value: float) -> float:
+        if value <= 0:
+            return -120.0
+        return 20.0 * math.log10(min(value / 32768.0, 1.0))
+
+    rms_db = _db(rms)
+    peak_db = _db(float(peak))
+    clipping_ratio = sum(1 for sample in samples if abs(sample) >= 32700) / total_samples
+
+    window_samples = max(1, int(sample_rate * 0.02)) * channels
+    silent_windows = 0
+    window_count = 0
+    threshold = 32768.0 * (10.0 ** (-45.0 / 20.0))
+    for begin in range(0, total_samples, window_samples):
+        block = samples[begin : begin + window_samples]
+        if not block:
+            continue
+        window_count += 1
+        block_rms = math.sqrt(
+            sum(map(operator.mul, block, block)) / len(block)
+        )
+        if block_rms < threshold:
+            silent_windows += 1
+    silence_ratio = silent_windows / window_count if window_count else 1.0
+
+    issues: list[str] = []
+    bad = False
+    warn = False
+    if duration_sec < 3:
+        issues.append("duration_below_3s")
+        bad = True
+    elif duration_sec < 5:
+        issues.append("duration_below_5s")
+        warn = True
+    if duration_sec > 20:
+        issues.append("duration_above_20s")
+        warn = True
+    if clipping_ratio > 0.01:
+        issues.append("severe_clipping")
+        bad = True
+    elif clipping_ratio > 0.002:
+        issues.append("mild_clipping")
+        warn = True
+    if rms_db < -38.0:
+        issues.append("loudness_too_low")
+        bad = True
+    if silence_ratio > 0.55:
+        issues.append("silence_ratio_high")
+        warn = True
+
+    verdict = "bad" if bad else ("warn" if warn else "good")
+    return {
+        "sampleRate": int(sample_rate),
+        "channels": int(channels),
+        "rmsDb": round(rms_db, 2),
+        "peakDb": round(peak_db, 2),
+        "clippingRatio": round(clipping_ratio, 4),
+        "silenceRatio": round(silence_ratio, 4),
+        "verdict": verdict,
+        "issues": issues,
+    }
+
+
+def encode_pcm_to_format(
+    pcm: bytes,
+    *,
+    fmt: str = "opus",
+    sample_rate: int = SAMPLE_RATE,
+    ffmpeg_bin: str = "",
+) -> tuple[bytes, str]:
+    """Encode raw mono s16 PCM to ``opus`` (Ogg), ``mp3`` or ``wav``."""
+    normalized = str(fmt or "").strip().lower()
+    if normalized not in {"opus", "mp3", "wav"}:
+        raise ValueError(f"Unsupported audio format: {fmt!r}")
+    if not pcm:
+        raise ValueError("Cannot encode empty PCM data")
+
+    if normalized == "opus":
+        return (
+            postprocess_pcm_to_opus(pcm, sample_rate, ffmpeg_bin=ffmpeg_bin),
+            "audio/ogg",
+        )
+    if normalized == "mp3":
+        return (
+            encode_pcm_to_mp3(pcm, sample_rate, ffmpeg_bin=ffmpeg_bin),
+            "audio/mpeg",
+        )
+
+    audio, _rate = strip_wav_header_if_needed(pcm, sample_rate)
+    if not audio:
+        raise ValueError("PCM payload contains no audio frames")
+    return pcm_to_wav_bytes(audio, sample_rate), "audio/wav"
+
+
+def concatenate_pcm_with_pauses(
+    segments: list[tuple[bytes, int]], sample_rate: int = SAMPLE_RATE
+) -> bytes:
+    """Join ``(pcm, pause_after_ms)`` segments with exact silent frame counts."""
+    try:
+        rate = max(1, int(sample_rate))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("sample_rate must be a positive integer") from exc
+
+    chunks: list[bytes] = []
+    for pcm, pause_after_ms in segments:
+        data = bytes(pcm or b"")
+        if len(data) % 2:
+            data = data[:-1]
+        chunks.append(data)
+        try:
+            pause_ms = float(pause_after_ms or 0)
+        except (TypeError, ValueError):
+            pause_ms = 0.0
+        frames = max(0, int(rate * pause_ms / 1000.0))
+        if frames:
+            chunks.append(b"\x00\x00" * frames)
+    return b"".join(chunks)
+
+
 def decode_audio_to_pcm(
     audio_bytes: bytes,
     sample_rate: int = SAMPLE_RATE,
@@ -573,9 +789,12 @@ __all__ = [
     "OPUS_SAMPLE_RATE",
     "SAMPLE_RATE",
     "compute_clamped_gain_db",
+    "concatenate_pcm_with_pauses",
     "decode_audio_to_pcm",
+    "encode_pcm_to_format",
     "encode_pcm_to_mp3",
     "generate_silence_opus",
+    "inspect_reference_audio",
     "measure_rms_dbfs",
     "ogg_opus_duration_ms",
     "opus_duration_ms",
@@ -585,5 +804,6 @@ __all__ = [
     "preprocess_pcm_in_memory",
     "resolve_ffmpeg_bin",
     "strip_wav_header_if_needed",
+    "transcode_and_trim_to_wav",
     "trim_pcm_silence_for_measurement",
 ]

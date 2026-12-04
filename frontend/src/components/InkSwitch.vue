@@ -48,25 +48,26 @@ function toggle(): void {
   padding: 0;
   border: 1px solid var(--ink-line);
   border-radius: 999px;
-  background: var(--ink-surface);
+  background: var(--ink-surface-subtle);
   cursor: pointer;
   transition:
-    background-color 140ms ease,
-    border-color 140ms ease;
+    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms ease;
 }
 
 .ink-switch:hover:not(.is-disabled) {
-  border-color: var(--ink-text-secondary);
+  border-color: var(--ink-text-tertiary);
 }
 
 .ink-switch:focus-visible {
-  outline: 1px solid var(--ink-text-secondary);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: 0 0 0 3px var(--studio-ring);
 }
 
 .ink-switch.is-on {
-  border-color: var(--ink-text);
-  background: var(--ink-text);
+  border-color: var(--studio-accent);
+  background: var(--studio-accent);
 }
 
 .ink-switch.is-disabled {
@@ -81,10 +82,10 @@ function toggle(): void {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: var(--ink-text);
+  background: var(--ink-text-tertiary);
   transition:
-    transform 140ms ease,
-    background-color 140ms ease;
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ink-switch.is-on .ink-switch-thumb {

@@ -22,6 +22,13 @@ class VoiceProfile(BaseModel):
     )
     tags: list[str] = Field(default_factory=list)
     is_narrator: bool = False
+    language: str = "zh"
+    category: str = "character"
+    source: str = "custom"
+    favorite: bool = False
+    default_cfg: float | None = None
+    sample_text: str = ""
+    has_sample: bool = False
 
 
 class VoicesResponse(BaseModel):
@@ -70,6 +77,9 @@ class VoiceBakeRequest(BaseModel):
     save: bool = False
     tags: list[str] = Field(default_factory=list)
     is_narrator: bool = False
+    language: str = "zh"
+    category: str = "character"
+    source: str = "preset"
 
 
 # ---------------------------------------------------------------------------
@@ -180,6 +190,7 @@ class ManifestSegment(BaseModel):
     pauseAfterMs: int = 0
     qualityFlag: str = "ok"
     qualityNote: str = ""
+    cfgScale: float | None = None
 
 
 class ChapterManifest(BaseModel):
@@ -251,6 +262,37 @@ class SegmentRegenRequest(BaseModel):
         default=None, validation_alias=AliasChoices("ttsText", "tts_text")
     )
     seed: int | None = None
+    cfgScale: float | None = Field(
+        default=None, validation_alias=AliasChoices("cfgScale", "cfg_scale")
+    )
+    pauseAfterMs: int | None = Field(
+        default=None,
+        validation_alias=AliasChoices("pauseAfterMs", "pause_after_ms"),
+    )
+
+
+class SegmentTakeItem(BaseModel):
+    """One archived audio take for a single segment."""
+
+    model_config = ConfigDict(extra="allow")
+
+    takeId: str
+    audioFile: str = ""
+    durationMs: int = 0
+    qualityFlag: str = "ok"
+    qualityNote: str = ""
+    seed: int = 42
+    cfgScale: float | None = None
+    pauseAfterMs: int = 0
+    createdAt: float = 0.0
+
+
+class SegmentTakesResponse(BaseModel):
+    """The ``takes.json`` payload exposed by the desktop API."""
+
+    segmentId: str
+    activeTakeId: str = ""
+    takes: list[SegmentTakeItem] = Field(default_factory=list)
 
 
 class SegmentRegenResponse(BaseModel):
@@ -299,6 +341,8 @@ __all__ = [
     "ManifestSegment",
     "SegmentRegenRequest",
     "SegmentRegenResponse",
+    "SegmentTakeItem",
+    "SegmentTakesResponse",
     "StudioJobSubmitRequest",
     "TtsStreamRequest",
     "VoiceBakeRequest",

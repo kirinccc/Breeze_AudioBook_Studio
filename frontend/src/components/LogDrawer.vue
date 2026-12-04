@@ -1,5 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
+import {
+  ArrowDownToLine,
+  Copy,
+  RefreshCw,
+  Terminal,
+  Trash2,
+  X,
+} from "lucide-vue-next";
 
 import { api, type LogEntry } from "../api/client";
 import { pushToast } from "../stores/appStore";
@@ -30,6 +38,7 @@ const emit = defineEmits<{
 const activeChannel = ref<LogChannel>("studio");
 const keyword = ref("");
 const autoScroll = ref(true);
+const refreshing = ref(false);
 const logBody = ref<HTMLElement | null>(null);
 
 const channels = reactive<Record<LogChannel, ChannelState>>({
@@ -139,6 +148,19 @@ function startPolling(): void {
   }, POLL_INTERVAL_MS);
 }
 
+async function refreshNow(): Promise<void> {
+  if (refreshing.value) {
+    return;
+  }
+  refreshing.value = true;
+  try {
+    await poll(activeChannel.value);
+    scrollToBottom();
+  } finally {
+    refreshing.value = false;
+  }
+}
+
 function copyVisible(): void {
   const entries = visibleEntries.value;
   if (!entries.length) {
@@ -208,76 +230,113 @@ onBeforeUnmount(() => {
 <template>
   <section
     v-if="open"
-    class="h-[200px] shrink-0 border-t border-ink-line bg-ink-surface flex flex-col"
+    class="flex h-[200px] shrink-0 flex-col border-t border-ink-line bg-ink-surface"
     aria-label="运行日志"
   >
     <div
-      class="h-8 border-b border-ink-line px-3 flex items-center justify-between gap-2 text-xs"
+      class="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-ink-line px-3"
     >
-      <div class="flex shrink-0 items-center gap-1" role="tablist">
-        <button
-          v-for="channel in CHANNELS"
-          :key="channel.key"
-          type="button"
-          role="tab"
-          class="h-6 rounded border px-2 text-[11px] leading-none transition-colors"
-          :class="
-            activeChannel === channel.key
-              ? 'border-ink-line bg-ink-chip font-medium text-ink-text'
-              : 'border-transparent text-ink-secondary hover:text-ink-text'
-          "
-          :aria-selected="activeChannel === channel.key"
-          @click="activeChannel = channel.key"
+      <div class="flex min-w-0 items-center gap-2.5">
+        <span
+          class="hidden shrink-0 items-center gap-1.5 text-[11px] font-medium text-ink-text sm:flex"
         >
-          {{ channel.label }}
-        </button>
+          <Terminal :size="14" :stroke-width="1.75" class="text-ink-secondary" />
+          运行日志
+        </span>
+
+        <div
+          class="flex shrink-0 items-center gap-0.5 rounded-full bg-ink-bg p-0.5"
+          role="tablist"
+        >
+          <button
+            v-for="channel in CHANNELS"
+            :key="channel.key"
+            type="button"
+            role="tab"
+            class="h-6 rounded-full px-2.5 text-[11px] leading-none transition-colors"
+            :class="
+              activeChannel === channel.key
+                ? 'bg-ink-surface font-medium text-ink-text shadow-studio-sm'
+                : 'text-ink-secondary hover:text-ink-text'
+            "
+            :aria-selected="activeChannel === channel.key"
+            @click="activeChannel = channel.key"
+          >
+            {{ channel.label }}
+          </button>
+        </div>
       </div>
 
-      <div class="flex min-w-0 items-center gap-1.5">
+      <div class="flex min-w-0 shrink-0 items-center gap-1">
         <input
           v-model="keyword"
           type="search"
-          class="ink-input h-6 w-[150px] py-0 text-[11px]"
+          class="ink-input h-7 w-[140px] rounded-full py-0 pl-2.5 text-[11px]"
           placeholder="筛选日志"
           aria-label="筛选日志"
         />
         <button
           type="button"
-          class="ink-btn h-6 px-2 py-0 text-[11px]"
-          :class="{ 'bg-ink-chip': autoScroll }"
+          class="flex h-7 items-center gap-1 rounded-full border px-2 text-[11px] transition-colors"
+          :class="
+            autoScroll
+              ? 'border-[var(--studio-accent)] bg-[var(--studio-accent-soft)] text-[var(--studio-accent)]'
+              : 'border-ink-line text-ink-secondary hover:bg-ink-subtle hover:text-ink-text'
+          "
           :aria-pressed="autoScroll"
           title="有新日志时自动滚动到底部"
           @click="autoScroll = !autoScroll"
         >
-          自动滚动
+          <ArrowDownToLine :size="13" :stroke-width="1.75" />
+          <span>自动滚动</span>
         </button>
         <button
           type="button"
-          class="ink-btn h-6 px-2 py-0 text-[11px]"
+          class="flex h-7 w-7 items-center justify-center rounded-full border border-ink-line text-ink-secondary transition-colors hover:bg-ink-subtle hover:text-ink-text disabled:opacity-50"
+          :disabled="refreshing"
+          title="立即刷新"
+          aria-label="立即刷新日志"
+          @click="refreshNow"
+        >
+          <RefreshCw
+            :size="13"
+            :stroke-width="1.75"
+            :class="refreshing ? 'animate-spin' : ''"
+          />
+        </button>
+        <button
+          type="button"
+          class="flex h-7 w-7 items-center justify-center rounded-full border border-ink-line text-ink-secondary transition-colors hover:bg-ink-subtle hover:text-ink-text"
+          title="复制当前日志"
+          aria-label="复制当前日志"
           @click="copyVisible"
         >
-          复制
+          <Copy :size="13" :stroke-width="1.75" />
         </button>
         <button
           type="button"
-          class="ink-btn h-6 px-2 py-0 text-[11px]"
+          class="flex h-7 w-7 items-center justify-center rounded-full border border-ink-line text-ink-secondary transition-colors hover:bg-ink-subtle hover:text-ink-err"
+          title="清空当前频道日志"
+          aria-label="清空当前频道日志"
           @click="clearLogs"
         >
-          清空
+          <Trash2 :size="13" :stroke-width="1.75" />
         </button>
         <button
           type="button"
-          class="ink-btn h-6 px-2 py-0 text-[11px]"
+          class="flex h-7 w-7 items-center justify-center rounded-full border border-ink-line text-ink-secondary transition-colors hover:bg-ink-subtle hover:text-ink-text"
+          title="收起日志"
+          aria-label="收起日志"
           @click="emit('close')"
         >
-          收起
+          <X :size="13" :stroke-width="1.75" />
         </button>
       </div>
     </div>
 
     <div
       ref="logBody"
-      class="min-h-0 flex-1 overflow-y-auto px-3 py-1"
+      class="min-h-0 flex-1 overflow-y-auto px-3 py-1.5"
       role="log"
       aria-live="polite"
     >
@@ -294,7 +353,7 @@ onBeforeUnmount(() => {
       >
         <span class="text-ink-tertiary">{{ formatTime(entry.ts) }}</span>
         <span
-          class="ml-2 inline-block rounded border px-1 text-[10px] leading-tight"
+          class="ml-2 inline-block rounded-full border px-1.5 text-[10px] leading-tight"
           :class="levelTone(entry.level)"
         >
           {{ levelLabel(entry.level) }}

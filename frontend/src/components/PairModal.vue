@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { Check, Copy, RefreshCw, X } from "lucide-vue-next";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 
 import { api, type PairInfo } from "../api/client";
 import { pushToast } from "../stores/appStore";
+import StudioSelect from "./studio/StudioSelect.vue";
 
 const props = defineProps<{
   open: boolean;
@@ -16,13 +18,19 @@ const pairInfo = ref<PairInfo | null>(null);
 const selectedIp = ref("");
 const loading = ref(false);
 const error = ref("");
+const copiedField = ref("");
 let requestSeq = 0;
+let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
 const ipOptions = computed(() => {
   const ips = pairInfo.value?.lanIps ?? [];
   const current = selectedIp.value;
   return current && !ips.includes(current) ? [current, ...ips] : ips;
 });
+
+const ipSelectOptions = computed(() =>
+  ipOptions.value.map((ip) => ({ value: ip, label: ip })),
+);
 
 async function loadPairInfo(ip?: string): Promise<void> {
   const seq = ++requestSeq;
@@ -48,16 +56,28 @@ async function loadPairInfo(ip?: string): Promise<void> {
   }
 }
 
-function onIpChange(): void {
-  void loadPairInfo(selectedIp.value);
+function onIpSelect(value: string): void {
+  selectedIp.value = value;
+  void loadPairInfo(value);
 }
 
-async function copyValue(value: string, label: string): Promise<void> {
+function markCopied(field: string): void {
+  copiedField.value = field;
+  if (copiedTimer) {
+    clearTimeout(copiedTimer);
+  }
+  copiedTimer = setTimeout(() => {
+    copiedField.value = "";
+  }, 1600);
+}
+
+async function copyValue(value: string, label: string, field: string): Promise<void> {
   if (!value) {
     return;
   }
   try {
     await navigator.clipboard.writeText(value);
+    markCopied(field);
     pushToast(`${label}已复制`, "ok");
   } catch {
     pushToast("复制失败，请手动复制", "err");
@@ -67,14 +87,14 @@ async function copyValue(value: string, label: string): Promise<void> {
 function copyStudioUrl(): void {
   const info = pairInfo.value;
   if (info) {
-    void copyValue(info.studioUrl, "局域网地址");
+    void copyValue(info.studioUrl, "局域网地址", "studio");
   }
 }
 
 function copyToken(): void {
   const info = pairInfo.value;
   if (info?.token) {
-    void copyValue(info.token, "Token");
+    void copyValue(info.token, "Token", "token");
   }
 }
 
@@ -109,6 +129,9 @@ watch(
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKeydown);
   requestSeq += 1;
+  if (copiedTimer) {
+    clearTimeout(copiedTimer);
+  }
 });
 </script>
 
@@ -122,11 +145,11 @@ onBeforeUnmount(() => {
       role="dialog"
       aria-modal="true"
       aria-labelledby="pair-modal-title"
-      class="ink-card ink-modal-card w-full max-w-md p-5"
+      class="studio-modal-card ink-modal-card w-full max-w-md rounded-2xl p-5"
     >
       <div class="flex items-start justify-between gap-3">
         <div>
-          <h2 id="pair-modal-title" class="font-serif-book text-base text-ink-text">
+          <h2 id="pair-modal-title" class="text-base font-semibold text-ink-text">
             连接 Android 设备
           </h2>
           <p class="mt-1 text-xs text-ink-secondary">
@@ -135,14 +158,12 @@ onBeforeUnmount(() => {
         </div>
         <button
           type="button"
-          class="ink-close-btn"
+          class="ink-close-btn rounded-xl"
           aria-label="关闭"
           title="关闭"
           @click="close"
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
+          <X :size="16" :stroke-width="1.75" aria-hidden="true" />
         </button>
       </div>
 
@@ -158,27 +179,25 @@ onBeforeUnmount(() => {
         <p class="ink-seal">{{ error }}</p>
         <button
           type="button"
-          class="ink-btn mt-3"
+          class="ink-btn mt-3 rounded-xl"
           @click="loadPairInfo(selectedIp || undefined)"
         >
+          <RefreshCw :size="15" :stroke-width="1.75" aria-hidden="true" />
           重试
         </button>
       </div>
 
       <template v-else-if="pairInfo">
-        <label class="mt-5 block">
+        <div class="mt-5 block">
           <span class="text-xs text-ink-secondary">局域网 IP</span>
-          <select
-            v-model="selectedIp"
-            class="ink-input mt-1"
+          <StudioSelect
+            class="mt-1"
+            :model-value="selectedIp"
+            :options="ipSelectOptions"
             :disabled="loading"
-            @change="onIpChange"
-          >
-            <option v-for="ip in ipOptions" :key="ip" :value="ip">
-              {{ ip }}
-            </option>
-          </select>
-        </label>
+            @update:model-value="onIpSelect"
+          />
+        </div>
 
         <div class="mt-4">
           <div class="text-xs text-ink-secondary">Studio 地址</div>
@@ -190,16 +209,23 @@ onBeforeUnmount(() => {
             </code>
             <button
               type="button"
-              class="ink-btn ink-btn-solid shrink-0"
+              class="ink-btn ink-btn-solid shrink-0 rounded-xl"
               @click="copyStudioUrl"
             >
+              <Check
+                v-if="copiedField === 'studio'"
+                :size="15"
+                :stroke-width="1.75"
+                aria-hidden="true"
+              />
+              <Copy v-else :size="15" :stroke-width="1.75" aria-hidden="true" />
               复制局域网地址
             </button>
           </div>
         </div>
 
         <div
-          class="mt-3 flex items-center justify-between gap-2 rounded border border-ink-line px-2.5 py-2"
+          class="mt-3 flex items-center justify-between gap-2 rounded-xl border border-ink-line px-3 py-2"
         >
           <template v-if="pairInfo.hasToken">
             <span class="flex min-w-0 items-center gap-2 text-xs text-ink-secondary">
@@ -207,7 +233,14 @@ onBeforeUnmount(() => {
               <span class="font-mono-num tracking-widest">••••••••</span>
               <span class="truncate">访问 Token 已启用</span>
             </span>
-            <button type="button" class="ink-btn shrink-0" @click="copyToken">
+            <button type="button" class="ink-btn shrink-0 rounded-xl" @click="copyToken">
+              <Check
+                v-if="copiedField === 'token'"
+                :size="15"
+                :stroke-width="1.75"
+                aria-hidden="true"
+              />
+              <Copy v-else :size="15" :stroke-width="1.75" aria-hidden="true" />
               复制 Token
             </button>
           </template>
@@ -251,7 +284,7 @@ onBeforeUnmount(() => {
   height: 26px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 10px;
   background: transparent;
   color: var(--ink-text-secondary);
   cursor: pointer;

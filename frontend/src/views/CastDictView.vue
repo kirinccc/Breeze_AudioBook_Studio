@@ -1,5 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import {
+  Clapperboard,
+  LoaderCircle,
+  Square,
+  Volume2,
+  X,
+} from "lucide-vue-next";
 
 import {
   api,
@@ -7,15 +14,27 @@ import {
   type BookSummary,
   type CastAuditResult,
   type CastEntry,
+  type ChapterManifest,
   type VoiceProfile,
 } from "../api/client";
 import InkSwitch from "../components/InkSwitch.vue";
+import SpeakerBadge from "../components/studio/SpeakerBadge.vue";
+import StudioSelect from "../components/studio/StudioSelect.vue";
+import VoicePicker from "../components/studio/VoicePicker.vue";
 import { appStore, pushToast, refreshTasks } from "../stores/appStore";
+import { pauseOwner, playExclusive } from "../utils/audioHub";
 
 interface PronunciationRow {
   term: string;
   replacement: string;
 }
+
+interface ManifestBookCache {
+  manifests: ChapterManifest[];
+  pending: string[];
+}
+
+const AUDITION_OWNER = "cast-dict-audition";
 
 const GENDER_LABELS: Record<string, string> = {
   M: "男",
@@ -52,6 +71,12 @@ const auditResult = ref<CastAuditResult | null>(null);
 const auditOpen = ref(false);
 
 const cast = computed<CastEntry[]>(() => castPayload.value?.cast ?? []);
+const bookOptions = computed(() =>
+  books.value.map((book) => ({
+    value: book.bookHash,
+    label: book.bookTitle || book.bookUrl,
+  })),
+);
 const auditItems = computed(() => auditResult.value?.items ?? []);
 const auditIssueCount = computed(() => {
   const result = auditResult.value;
@@ -62,6 +87,17 @@ const auditIssueCount = computed(() => {
     ? (result.changesCount ?? 0)
     : (result.issuesCount ?? result.changesCount ?? 0);
 });
+
+const auditionKey = ref("");
+const auditionBusy = ref(false);
+const auditionPlaying = ref(false);
+
+const manifestCache = new Map<string, ManifestBookCache>();
+const lineCache = new Map<string, string>();
+
+let auditionUrl = "";
+let auditionToken = 0;
+let disposed = false;
 
 function failureText(error: unknown): string {
   if (error instanceof Error) {
@@ -144,14 +180,276 @@ async function loadBooks(): Promise<void> {
   await loadCast();
 }
 
+function onBookSelect(value: string): void {
+  if (bookHash.value === value) {
+    return;
+  }
+  bookHash.value = value;
+  onBookChange();
+}
+
 function onBookChange(): void {
+  resetAudition();
   appStore.selectedBookHash = bookHash.value;
   void loadCast();
 }
 
-function onVoiceChange(entry: CastEntry): void {
-  const voice = voices.value.find((item) => item.voice_id === entry.voice_id);
-  entry.voiceName = voice ? voice.name || entry.voice_id : entry.voice_id;
+function onVoiceChange(entry: CastEntry, voiceId: string): void {
+  entry.voice_id = voiceId;
+  const voice = voices.value.find((item) => item.voice_id === voiceId);
+  entry.voiceName = voice ? voice.name || voiceId : voiceId;
+}
+
+function base64ToBlobUrl(audioBase64: string, mimeType: string): string {
+  const binary = atob(audioBase64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return URL.createObjectURL(
+    new Blob([bytes], { type: mimeType || "audio/wav" }),
+  );
+}
+
+function revokeAuditionUrl(): void {
+  if (!auditionUrl) {
+    return;
+  }
+  URL.revokeObjectURL(auditionUrl);
+  auditionUrl = "";
+}
+
+function resetAudition(): void {
+  auditionToken += 1;
+  pauseOwner(AUDITION_OWNER);
+  revokeAuditionUrl();
+  auditionKey.value = "";
+  auditionBusy.value = false;
+  auditionPlaying.value = false;
+}
+
+function castAuditionKey(entry: CastEntry): string {
+  return `cast:${entry.name}`;
+}
+
+function pronAuditionKey(index: number): string {
+  return `pron:${index}`;
+}
+
+function isAuditionBusy(key: string): boolean {
+  return auditionKey.value === key && auditionBusy.value;
+}
+
+function isAuditionPlaying(key: string): boolean {
+  return auditionKey.value === key && auditionPlaying.value;
+}
+
+function narratorVoiceId(): string {
+  return (
+    voices.value.find((voice) => voice.is_narrator)?.voice_id ??
+    voices.value[0]?.voice_id ??
+    ""
+  );
+}
+
+function defaultCastLine(entry: CastEntry): string {
+  const persona = (entry.persona ?? "").trim();
+  const tags = (entry.personaTags ?? []).slice(0, 2).join("、");
+  const describe = persona || tags;
+  return `我是${entry.name}${describe ? `，${describe}` : ""}。这一句台词，先让我试给你听。`;
+}
+
+/** Find the first synthesized line of a role, caching manifests per book. */
+async function resolveCastLine(entry: CastEntry): Promise<string> {
+  const hash = bookHash.value;
+  if (!hash) {
+    return "";
+  }
+  const cacheKey = `${hash}:${entry.name}`;
+  const cached = lineCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  let cache = manifestCache.get(hash);
+  if (!cache) {
+    const response = await api.studio.getBookChapters(hash);
+    cache = {
+      manifests: [],
+      pending: (response.chapters ?? [])
+        .filter((chapter) => chapter.status === "ready")
+        .map((chapter) => chapter.contentDigest),
+    };
+    manifestCache.set(hash, cache);
+  }
+  const bookCache = cache;
+
+  const scan = (): string => {
+    for (const manifest of bookCache.manifests) {
+      const segment = manifest.segments.find(
+        (item) =>
+          item.speaker === entry.name &&
+          Boolean((item.text || item.ttsText || "").trim()),
+      );
+      if (segment) {
+        return (segment.text || segment.ttsText).trim();
+      }
+    }
+    return "";
+  };
+
+  let found = scan();
+  while (!found && bookCache.pending.length > 0) {
+    const digest = bookCache.pending.shift();
+    if (!digest) {
+      break;
+    }
+    try {
+      bookCache.manifests.push(await api.studio.getManifest(hash, digest));
+    } catch {
+      // A missing pack should not block the fallback line.
+    }
+    if (bookHash.value !== hash || disposed) {
+      return "";
+    }
+    found = scan();
+  }
+
+  if (found) {
+    lineCache.set(cacheKey, found);
+  }
+  return found;
+}
+
+function prepareAudition(key: string): number {
+  const token = auditionToken + 1;
+  auditionToken = token;
+  pauseOwner(AUDITION_OWNER);
+  revokeAuditionUrl();
+  auditionKey.value = key;
+  auditionBusy.value = true;
+  auditionPlaying.value = false;
+  return token;
+}
+
+async function synthesizeAndPlay(
+  token: number,
+  voiceId: string,
+  text: string,
+  instruction = "",
+): Promise<void> {
+  try {
+    const response = await api.desktop.playgroundSynthesize({
+      voiceId,
+      text,
+      instruction,
+    });
+    if (token !== auditionToken || disposed) {
+      return;
+    }
+    revokeAuditionUrl();
+    auditionUrl = base64ToBlobUrl(response.audioBase64, response.mimeType);
+    await playExclusive(AUDITION_OWNER, auditionUrl, 1, {
+      onPlay: () => {
+        if (token === auditionToken) {
+          auditionBusy.value = false;
+          auditionPlaying.value = true;
+        }
+      },
+      onPause: () => {
+        if (token === auditionToken) {
+          auditionPlaying.value = false;
+        }
+      },
+      onEnded: () => {
+        if (token === auditionToken) {
+          auditionPlaying.value = false;
+        }
+      },
+      onError: (reason: string) => {
+        if (token !== auditionToken) {
+          return;
+        }
+        auditionBusy.value = false;
+        auditionPlaying.value = false;
+        pushToast(`试听失败：${reason}`, "err");
+      },
+    });
+    if (token === auditionToken) {
+      auditionBusy.value = false;
+    }
+  } catch (error) {
+    if (token !== auditionToken) {
+      return;
+    }
+    auditionBusy.value = false;
+    auditionPlaying.value = false;
+    auditionKey.value = "";
+    pushToast(`试音失败：${failureText(error)}`, "err");
+  }
+}
+
+async function auditionCast(entry: CastEntry): Promise<void> {
+  const key = castAuditionKey(entry);
+  if (isAuditionBusy(key)) {
+    return;
+  }
+  if (isAuditionPlaying(key)) {
+    pauseOwner(AUDITION_OWNER);
+    auditionPlaying.value = false;
+    return;
+  }
+  if (!entry.voice_id) {
+    pushToast(`「${entry.name}」尚未绑定音色`, "warn");
+    return;
+  }
+
+  const token = prepareAudition(key);
+  let line = "";
+  try {
+    line = await resolveCastLine(entry);
+  } catch {
+    line = "";
+  }
+  if (token !== auditionToken || disposed) {
+    return;
+  }
+  const instruction = entry.persona
+    ? `以${entry.name}的人设演绎：${entry.persona.trim()}`
+    : "";
+  await synthesizeAndPlay(
+    token,
+    entry.voice_id,
+    line || defaultCastLine(entry),
+    instruction,
+  );
+}
+
+async function auditionPronunciation(
+  row: PronunciationRow,
+  index: number,
+): Promise<void> {
+  const key = pronAuditionKey(index);
+  if (isAuditionBusy(key)) {
+    return;
+  }
+  if (isAuditionPlaying(key)) {
+    pauseOwner(AUDITION_OWNER);
+    auditionPlaying.value = false;
+    return;
+  }
+  const voiceId = narratorVoiceId();
+  if (!voiceId) {
+    pushToast("暂无可用于验音的音色", "warn");
+    return;
+  }
+  const text = row.replacement.trim() || row.term.trim();
+  if (!text) {
+    pushToast("请先填写原文词或读音", "warn");
+    return;
+  }
+  const token = prepareAudition(key);
+  await synthesizeAndPlay(token, voiceId, text);
 }
 
 function addPronunciation(): void {
@@ -338,6 +636,7 @@ watch(
       return;
     }
     bookHash.value = value;
+    resetAudition();
     void loadCast();
   },
 );
@@ -348,7 +647,9 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  disposed = true;
   window.removeEventListener("keydown", onAuditKeydown);
+  resetAudition();
 });
 </script>
 
@@ -357,34 +658,23 @@ onBeforeUnmount(() => {
     <header class="border-b border-ink-line bg-ink-surface px-4 py-3">
       <div class="flex flex-wrap items-center gap-2.5">
         <div class="min-w-0">
-          <h2 class="font-serif-book text-base">卡司与词典</h2>
+          <h2 class="text-base font-semibold">卡司与词典</h2>
           <p class="font-mono-num mt-0.5 text-[11px] text-ink-secondary">
             {{ cast.length }} 位角色 · {{ pronunciation.length }} 条多音字
           </p>
         </div>
 
         <div class="flex min-w-0 items-center gap-1.5">
-          <label class="shrink-0 text-[11px] text-ink-secondary" for="cast-book">
-            书目
-          </label>
-          <select
-            id="cast-book"
-            v-model="bookHash"
-            class="ink-input w-[200px] py-1 text-xs"
+          <span class="shrink-0 text-[11px] text-ink-secondary">书目</span>
+          <StudioSelect
+            style="width: 220px"
+            :model-value="bookHash"
+            :options="bookOptions"
+            searchable
+            placeholder="选择书目"
             :disabled="loadingBooks || !books.length"
-            @change="onBookChange"
-          >
-            <option v-if="!books.length" value="" disabled>
-              {{ loadingBooks ? "读取中…" : "暂无书目" }}
-            </option>
-            <option
-              v-for="book in books"
-              :key="book.bookHash"
-              :value="book.bookHash"
-            >
-              {{ book.bookTitle || book.bookUrl }}
-            </option>
-          </select>
+            @update:model-value="onBookSelect"
+          />
         </div>
 
         <div class="ml-auto flex flex-wrap items-center gap-1.5">
@@ -419,7 +709,7 @@ onBeforeUnmount(() => {
     <div class="min-h-0 flex-1 overflow-y-auto px-4 py-4">
       <p
         v-if="loadingBooks || loadingCast"
-        class="font-serif-book py-16 text-center text-sm text-ink-secondary"
+        class="py-16 text-center text-sm text-ink-secondary"
       >
         正在读取卡司…
       </p>
@@ -428,7 +718,7 @@ onBeforeUnmount(() => {
         v-else-if="!books.length"
         class="ink-card flex flex-col items-center justify-center px-6 py-20 text-center"
       >
-        <p class="font-serif-book text-lg">书架尚空</p>
+        <p class="text-lg font-semibold">书架尚空</p>
         <p class="mt-2 max-w-md text-sm leading-relaxed text-ink-secondary">
           先在书架中导入或合成一本书，卡司与多音字词典会在这里出现。
         </p>
@@ -439,7 +729,7 @@ onBeforeUnmount(() => {
           v-if="!cast.length"
           class="ink-card flex flex-col items-center justify-center px-6 py-12 text-center"
         >
-          <p class="font-serif-book text-lg">暂无角色</p>
+          <p class="text-lg font-semibold">暂无角色</p>
           <p class="mt-2 max-w-md text-sm leading-relaxed text-ink-secondary">
             这本书还没有卡司记录。完成一次章节合成后，角色会按出场顺序自动收集。
           </p>
@@ -469,11 +759,9 @@ onBeforeUnmount(() => {
                   class="border-b border-ink-line align-top last:border-b-0"
                 >
                   <td class="max-w-[180px] py-2.5 pl-4 pr-3">
-                    <span class="font-serif-book block text-sm">
-                      {{ entry.name }}
-                    </span>
+                    <SpeakerBadge :speaker="entry.name" />
                     <span
-                      class="font-mono-num mt-0.5 block text-[10px] text-ink-tertiary"
+                      class="font-mono-num mt-1 block text-[10px] text-ink-tertiary"
                     >
                       {{ entry.ageGroup || "adult" }}
                     </span>
@@ -550,7 +838,7 @@ onBeforeUnmount(() => {
                   <td class="max-w-[230px] py-2.5 pr-3">
                     <span
                       v-if="entry.persona"
-                      class="font-serif-book block text-xs leading-relaxed text-ink-text"
+                      class="block text-xs leading-relaxed text-ink-text"
                     >
                       {{ entry.persona }}
                     </span>
@@ -575,32 +863,15 @@ onBeforeUnmount(() => {
                   </td>
 
                   <td class="py-2.5 pr-3">
-                    <select
-                      v-model="entry.voice_id"
-                      class="ink-input w-[170px] py-1 text-xs"
-                      :aria-label="`${entry.name} 的绑定音色`"
-                      @change="onVoiceChange(entry)"
-                    >
-                      <option value="">未绑定</option>
-                      <option
-                        v-if="
-                          entry.voice_id &&
-                          !voices.some(
-                            (voice) => voice.voice_id === entry.voice_id,
-                          )
-                        "
-                        :value="entry.voice_id"
-                      >
-                        {{ entry.voiceName || entry.voice_id }}（未在库）
-                      </option>
-                      <option
-                        v-for="voice in voices"
-                        :key="voice.voice_id"
-                        :value="voice.voice_id"
-                      >
-                        {{ voice.name }}
-                      </option>
-                    </select>
+                    <VoicePicker
+                      style="width: 190px"
+                      compact
+                      allow-empty
+                      empty-label="未绑定"
+                      :model-value="entry.voice_id"
+                      :voices="voices"
+                      @update:model-value="(value) => onVoiceChange(entry, value)"
+                    />
                   </td>
 
                   <td class="py-2.5 pr-3">
@@ -617,7 +888,44 @@ onBeforeUnmount(() => {
                   </td>
 
                   <td class="py-2.5 pr-4">
-                    <div class="flex justify-end">
+                    <div class="flex justify-end gap-1.5">
+                      <button
+                        type="button"
+                        class="ink-btn px-2 py-1 text-xs"
+                        :disabled="
+                          isAuditionBusy(castAuditionKey(entry)) ||
+                          !entry.voice_id
+                        "
+                        :title="`用 ${entry.voiceName || '当前音色'} 试一句`"
+                        @click="auditionCast(entry)"
+                      >
+                        <LoaderCircle
+                          v-if="isAuditionBusy(castAuditionKey(entry))"
+                          class="icon-spin"
+                          :size="13"
+                          :stroke-width="1.75"
+                          aria-hidden="true"
+                        />
+                        <Square
+                          v-else-if="isAuditionPlaying(castAuditionKey(entry))"
+                          :size="13"
+                          :stroke-width="1.75"
+                          aria-hidden="true"
+                        />
+                        <Clapperboard
+                          v-else
+                          :size="13"
+                          :stroke-width="1.75"
+                          aria-hidden="true"
+                        />
+                        {{
+                          isAuditionBusy(castAuditionKey(entry))
+                            ? "合成中…"
+                            : isAuditionPlaying(castAuditionKey(entry))
+                              ? "停止"
+                              : "试戏"
+                        }}
+                      </button>
                       <button
                         type="button"
                         class="ink-btn px-2 py-1 text-xs"
@@ -642,7 +950,7 @@ onBeforeUnmount(() => {
           <header
             class="flex flex-wrap items-center gap-2 border-b border-ink-line px-4 py-3"
           >
-            <h3 class="font-serif-book text-sm">多音字词典</h3>
+            <h3 class="text-sm font-semibold">多音字词典</h3>
             <span class="font-mono-num text-[11px] text-ink-secondary">
               原文词 → 读音替换
             </span>
@@ -672,7 +980,7 @@ onBeforeUnmount(() => {
                     <input
                       v-model="row.term"
                       type="text"
-                      class="ink-input font-serif-book py-1 text-xs"
+                      class="ink-input py-1 text-xs"
                       aria-label="原文词"
                     />
                   </td>
@@ -685,19 +993,57 @@ onBeforeUnmount(() => {
                     />
                   </td>
                   <td class="py-1.5 text-right">
-                    <button
-                      type="button"
-                      class="ink-btn px-2 py-0.5 text-[11px]"
-                      @click="removePronunciation(index)"
-                    >
-                      删除
-                    </button>
+                    <div class="flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        class="ink-btn px-2 py-0.5 text-[11px]"
+                        :disabled="isAuditionBusy(pronAuditionKey(index))"
+                        :title="`用旁白音色试读「${
+                          row.replacement.trim() || row.term.trim() || '（空）'
+                        }」`"
+                        @click="auditionPronunciation(row, index)"
+                      >
+                        <LoaderCircle
+                          v-if="isAuditionBusy(pronAuditionKey(index))"
+                          class="icon-spin"
+                          :size="12"
+                          :stroke-width="1.75"
+                          aria-hidden="true"
+                        />
+                        <Square
+                          v-else-if="isAuditionPlaying(pronAuditionKey(index))"
+                          :size="12"
+                          :stroke-width="1.75"
+                          aria-hidden="true"
+                        />
+                        <Volume2
+                          v-else
+                          :size="12"
+                          :stroke-width="1.75"
+                          aria-hidden="true"
+                        />
+                        {{
+                          isAuditionBusy(pronAuditionKey(index))
+                            ? "合成中…"
+                            : isAuditionPlaying(pronAuditionKey(index))
+                              ? "停止"
+                              : "验音"
+                        }}
+                      </button>
+                      <button
+                        type="button"
+                        class="ink-btn px-2 py-0.5 text-[11px]"
+                        @click="removePronunciation(index)"
+                      >
+                        删除
+                      </button>
+                    </div>
                   </td>
                 </tr>
                 <tr v-if="!pronunciation.length">
                   <td
                     colspan="3"
-                    class="font-serif-book py-6 text-center text-xs text-ink-secondary"
+                    class="py-6 text-center text-xs text-ink-secondary"
                   >
                     还没有多音字词条。添加「重 → chóng」这样的对照即可。
                   </td>
@@ -747,13 +1093,13 @@ onBeforeUnmount(() => {
         role="dialog"
         aria-modal="true"
         aria-labelledby="cast-audit-title"
-        class="ink-card flex max-h-[calc(100vh-2rem)] w-full max-w-2xl flex-col overflow-hidden"
+        class="studio-modal-card flex max-h-[calc(100vh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl"
       >
         <div
           class="flex items-start justify-between gap-3 border-b border-ink-line px-5 py-4"
         >
           <div>
-            <h2 id="cast-audit-title" class="font-serif-book text-base">
+            <h2 id="cast-audit-title" class="text-base font-semibold">
               卡司脏数据体检
             </h2>
             <p class="font-mono-num mt-1 text-[11px] text-ink-secondary">
@@ -766,18 +1112,18 @@ onBeforeUnmount(() => {
           </div>
           <button
             type="button"
-            class="ink-btn shrink-0 px-2 py-0.5 text-xs"
+            class="ink-btn shrink-0 px-2 py-1 text-xs"
             aria-label="关闭体检结果"
             @click="closeAudit"
           >
-            ×
+            <X :size="14" :stroke-width="1.75" aria-hidden="true" />
           </button>
         </div>
 
         <div class="min-h-0 flex-1 overflow-y-auto px-5 py-4">
           <p
             v-if="!auditItems.length"
-            class="font-serif-book py-10 text-center text-sm text-ink-secondary"
+            class="py-10 text-center text-sm text-ink-secondary"
           >
             未发现脏数据，卡司文件是干净的。
           </p>
@@ -830,5 +1176,21 @@ onBeforeUnmount(() => {
 <style scoped>
 .ink-modal-backdrop {
   background: color-mix(in srgb, var(--ink-text) 35%, transparent);
+}
+
+.icon-spin {
+  animation: cast-audition-spin 900ms linear infinite;
+}
+
+@keyframes cast-audition-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-spin {
+    animation: none;
+  }
 }
 </style>

@@ -1,54 +1,62 @@
-@font-face {
-  font-family: "LXGW WenKai";
-  src: url('/fonts/LXGWWenKai-Regular.ttf') format('truetype');
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root,
+[data-theme="light"],
 [data-theme="paper"] {
   color-scheme: light;
 
-  --ink-bg: #F7F6F3;
+  --ink-bg: #F5F6F8;
   --ink-surface: #FFFFFF;
-  --ink-surface-subtle: #F1EFE9;
+  --ink-surface-subtle: #F0F2F5;
 
-  --ink-text: #1B1B18;
-  --ink-text-secondary: #8E8C84;
-  --ink-text-tertiary: #B4B1A8;
+  --ink-text: #18181B;
+  --ink-text-secondary: #64748B;
+  --ink-text-tertiary: #94A3B8;
 
-  --ink-line: #E8E6E0;
-  --ink-chip: #EFEDE8;
-  --ink-on-solid: #F7F6F3;
+  --ink-line: #E5E7EB;
+  --ink-chip: #EEF1F6;
+  --ink-on-solid: #FFFFFF;
 
-  --ink-semantic-ok: #3E7A5B;
-  --ink-semantic-warn: #A67C37;
-  --ink-semantic-err: #B84A39;
+  --ink-semantic-ok: #16A34A;
+  --ink-semantic-warn: #D97706;
+  --ink-semantic-err: #DC2626;
+
+  --studio-accent: #2563EB;
+  --studio-accent-hover: #1D4ED8;
+  --studio-accent-soft: rgba(37, 99, 235, 0.09);
+  --studio-ring: rgba(37, 99, 235, 0.22);
+  --studio-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --studio-shadow-md: 0 8px 24px rgba(15, 23, 42, 0.09);
 }
 
+[data-theme="dark"],
 [data-theme="ink-night"] {
   color-scheme: dark;
 
-  --ink-bg: #141413;
-  --ink-surface: #1E1E1C;
-  --ink-surface-subtle: #191917;
+  --ink-bg: #121316;
+  --ink-surface: #1A1C21;
+  --ink-surface-subtle: #22252C;
 
-  --ink-text: #DCDAD3;
-  --ink-text-secondary: #7C7B74;
-  --ink-text-tertiary: #585751;
+  --ink-text: #F1F3F5;
+  --ink-text-secondary: #94A3B8;
+  --ink-text-tertiary: #64748B;
 
-  --ink-line: #2C2C28;
-  --ink-chip: #252522;
-  --ink-on-solid: #141413;
+  --ink-line: #2B2F38;
+  --ink-chip: #272B34;
+  --ink-on-solid: #FFFFFF;
 
-  --ink-semantic-ok: #3E7A5B;
-  --ink-semantic-warn: #A67C37;
-  --ink-semantic-err: #B84A39;
+  --ink-semantic-ok: #22C55E;
+  --ink-semantic-warn: #F59E0B;
+  --ink-semantic-err: #EF4444;
+
+  --studio-accent: #3B82F6;
+  --studio-accent-hover: #60A5FA;
+  --studio-accent-soft: rgba(59, 130, 246, 0.16);
+  --studio-ring: rgba(59, 130, 246, 0.28);
+  --studio-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --studio-shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
 }
 
 @layer base {
@@ -63,8 +71,8 @@
     background: var(--ink-bg);
     color: var(--ink-text);
     font-family:
-      -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei UI", sans-serif;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
@@ -76,7 +84,8 @@
 }
 
 .font-serif-book {
-  font-family: "LXGW WenKai", "Songti SC", "Noto Serif SC", serif;
+  font-family: inherit;
+  line-height: 1.75;
 }
 
 .font-mono-num {
@@ -85,6 +94,20 @@
 }
 
 @layer components {
+  .ink-card {
+    border: 1px solid var(--ink-line);
+    border-radius: 14px;
+    background: var(--ink-surface);
+    box-shadow: var(--studio-shadow-sm);
+  }
+
+  .studio-modal-card {
+    border: 1px solid var(--ink-line);
+    border-radius: 16px;
+    background: var(--ink-surface);
+    box-shadow: var(--studio-shadow-md);
+  }
+
   .ink-btn {
     display: inline-flex;
     align-items: center;
@@ -92,7 +115,7 @@
     gap: 0.4rem;
     padding: 0.45rem 0.9rem;
     border: 1px solid var(--ink-line);
-    border-radius: 6px;
+    border-radius: 10px;
     background: var(--ink-surface);
     color: var(--ink-text);
     font: inherit;
@@ -105,13 +128,13 @@
       color 120ms ease;
   }
 
-  .ink-btn:hover {
+  .ink-btn:hover:not(:disabled) {
     background: var(--ink-chip);
   }
 
   .ink-btn:focus-visible {
-    outline: 1px solid var(--ink-text-secondary);
-    outline-offset: 2px;
+    outline: none;
+    box-shadow: 0 0 0 3px var(--studio-ring);
   }
 
   .ink-btn:disabled {
@@ -120,28 +143,21 @@
   }
 
   .ink-btn-solid {
-    border: 1px solid var(--ink-line);
-    background: var(--ink-text);
-    color: var(--ink-on-solid);
+    border: 1px solid transparent;
+    background: var(--studio-accent);
+    color: #FFFFFF;
   }
 
-  .ink-btn-solid:hover {
-    background: var(--ink-text);
-    color: var(--ink-on-solid);
-    opacity: 0.86;
-  }
-
-  .ink-card {
-    border: 1px solid var(--ink-line);
-    border-radius: 10px;
-    background: var(--ink-surface);
+  .ink-btn-solid:hover:not(:disabled) {
+    background: var(--studio-accent-hover);
+    color: #FFFFFF;
   }
 
   .ink-input {
     width: 100%;
     padding: 0.45rem 0.7rem;
     border: 1px solid var(--ink-line);
-    border-radius: 6px;
+    border-radius: 10px;
     background: var(--ink-surface);
     color: var(--ink-text);
     font: inherit;
@@ -154,7 +170,8 @@
   }
 
   .ink-input:focus {
-    border-color: var(--ink-text-secondary);
+    border-color: var(--studio-accent);
+    box-shadow: 0 0 0 3px var(--studio-ring);
     outline: none;
   }
 

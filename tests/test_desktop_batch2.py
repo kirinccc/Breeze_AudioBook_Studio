@@ -1201,8 +1201,8 @@ def test_default_voices_returns_24_presets(env: SimpleNamespace) -> None:
             )
             assert response.status_code == 200
             body = response.json()
-            assert body["total"] == 24
-            assert len(body["voices"]) == 24
+            assert body["total"] == 36
+            assert len(body["voices"]) == 36
             assert body["readyCount"] == 0
             first = body["voices"][0]
             assert first["voiceId"] == "narr_male_steady"

@@ -168,6 +168,7 @@ def create_app(
         gate,
         studio_config,
         cast_store=cast_store,
+        supervisor=supervisor,
     )
     task_manager = DesktopTaskManager(worker=studio_worker)
 
@@ -849,6 +850,8 @@ def create_app(
                 vocal_tag=payload.vocalTag,
                 tts_text=payload.ttsText,
                 seed=payload.seed,
+                cfg_scale=payload.cfgScale,
+                pause_after_ms=payload.pauseAfterMs,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

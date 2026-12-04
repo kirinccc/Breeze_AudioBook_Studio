@@ -10,8 +10,14 @@ import {
   type MetricsResponse,
 } from "../api/client";
 
-export type AppTab = "library" | "proofing" | "cast" | "voices" | "settings";
-export type ThemeMode = "paper" | "ink-night" | "system";
+export type AppTab =
+  | "playground"
+  | "library"
+  | "proofing"
+  | "voices"
+  | "cast"
+  | "settings";
+export type ThemeMode = "light" | "dark" | "system";
 export type ToastTone = "info" | "ok" | "warn" | "err";
 
 export interface AppToast {
@@ -23,6 +29,7 @@ export interface AppToast {
 export interface AppState {
   activeTab: AppTab;
   theme: ThemeMode;
+  sidebarCollapsed: boolean;
   selectedBookHash: string;
   selectedContentDigest: string;
   engineStatus: EngineStatus | null;
@@ -36,6 +43,17 @@ export interface AppState {
 }
 
 const THEME_STORAGE_KEY = "inkpaper.theme";
+const ACTIVE_TAB_STORAGE_KEY = "studio.lastTab";
+const SIDEBAR_STORAGE_KEY = "studio.sidebarCollapsed";
+const DEFAULT_ACTIVE_TAB: AppTab = "playground";
+const APP_TABS: readonly AppTab[] = [
+  "playground",
+  "library",
+  "proofing",
+  "voices",
+  "cast",
+  "settings",
+];
 const POLL_INTERVAL_MS = 3000;
 const TOAST_DURATION_MS = 3200;
 
@@ -44,11 +62,28 @@ const prefersDark =
     ? window.matchMedia("(prefers-color-scheme: dark)")
     : null;
 
-function readStoredTheme(): ThemeMode {
+function persistTheme(theme: ThemeMode): void {
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // Persisting the preference is best effort.
+  }
+}
+
+/** Read the stored theme, migrating the legacy paper / ink-night names. */
+export function readStoredTheme(): ThemeMode {
   try {
     const value = localStorage.getItem(THEME_STORAGE_KEY);
-    if (value === "paper" || value === "ink-night" || value === "system") {
+    if (value === "light" || value === "dark" || value === "system") {
       return value;
+    }
+    if (value === "paper") {
+      persistTheme("light");
+      return "light";
+    }
+    if (value === "ink-night") {
+      persistTheme("dark");
+      return "dark";
     }
   } catch {
     // Storage can be unavailable in a private/frozen webview.
@@ -56,9 +91,30 @@ function readStoredTheme(): ThemeMode {
   return "system";
 }
 
+function readStoredTab(): AppTab {
+  try {
+    const value = localStorage.getItem(ACTIVE_TAB_STORAGE_KEY);
+    if (value !== null && (APP_TABS as readonly string[]).includes(value)) {
+      return value as AppTab;
+    }
+  } catch {
+    // Storage can be unavailable in a private/frozen webview.
+  }
+  return DEFAULT_ACTIVE_TAB;
+}
+
+function readStoredSidebarCollapsed(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
 export const appStore = reactive<AppState>({
-  activeTab: "library",
+  activeTab: readStoredTab(),
   theme: readStoredTheme(),
+  sidebarCollapsed: readStoredSidebarCollapsed(),
   selectedBookHash: "",
   selectedContentDigest: "",
   engineStatus: null,
@@ -75,25 +131,28 @@ export const appStore = reactive<AppState>({
 // Theme
 // ---------------------------------------------------------------------------
 
-function resolvedTheme(): "paper" | "ink-night" {
-  if (appStore.theme === "system") {
-    return prefersDark?.matches ? "ink-night" : "paper";
+/** Resolve light / dark from the mode and mirror it onto the document root. */
+export function resolvedTheme(): "light" | "dark" {
+  const resolved =
+    appStore.theme === "system"
+      ? prefersDark?.matches
+        ? "dark"
+        : "light"
+      : appStore.theme;
+  if (typeof document !== "undefined") {
+    document.documentElement.dataset.theme = resolved;
   }
-  return appStore.theme;
+  return resolved;
 }
 
-/** Apply the resolved paper / ink-night theme to the document root. */
+/** Apply the resolved light / dark theme to the document root. */
 export function applyTheme(): void {
-  document.documentElement.dataset.theme = resolvedTheme();
+  resolvedTheme();
 }
 
 export function setTheme(theme: ThemeMode): void {
   appStore.theme = theme;
-  try {
-    localStorage.setItem(THEME_STORAGE_KEY, theme);
-  } catch {
-    // Persisting the preference is best effort.
-  }
+  persistTheme(theme);
   applyTheme();
 }
 
@@ -128,6 +187,20 @@ export function pushToast(
 
 export function setActiveTab(tab: AppTab): void {
   appStore.activeTab = tab;
+  try {
+    localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, tab);
+  } catch {
+    // Persisting the tab is best effort.
+  }
+}
+
+export function setSidebarCollapsed(collapsed: boolean): void {
+  appStore.sidebarCollapsed = collapsed;
+  try {
+    localStorage.setItem(SIDEBAR_STORAGE_KEY, String(collapsed));
+  } catch {
+    // Persisting the sidebar state is best effort.
+  }
 }
 
 export function jumpToProofing(
@@ -136,13 +209,13 @@ export function jumpToProofing(
 ): void {
   appStore.selectedBookHash = bookHash;
   appStore.selectedContentDigest = contentDigest;
-  appStore.activeTab = "proofing";
+  setActiveTab("proofing");
 }
 
 export function jumpToCast(bookHash: string): void {
   appStore.selectedBookHash = bookHash;
   appStore.selectedContentDigest = "";
-  appStore.activeTab = "cast";
+  setActiveTab("cast");
 }
 
 // ---------------------------------------------------------------------------

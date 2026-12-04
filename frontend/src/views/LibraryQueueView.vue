@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import {
+  Download,
+  Image,
+  ListChecks,
+  LoaderCircle,
+  Trash2,
+  X,
+} from "lucide-vue-next";
 
 import {
   ApiError,
@@ -9,6 +17,7 @@ import {
   type ChapterStatus,
   type DesktopTask,
 } from "../api/client";
+import StudioSlider from "../components/studio/StudioSlider.vue";
 import {
   appStore,
   jumpToCast,
@@ -32,6 +41,19 @@ interface StatusMeta {
   dot: string;
 }
 
+interface ExportFormState {
+  format: "mp3" | "m4b";
+  title: string;
+  author: string;
+  coverPath: string;
+  chapterGapMs: number;
+}
+
+const EXPORT_FORMATS: { value: "mp3" | "m4b"; label: string }[] = [
+  { value: "mp3", label: "MP3" },
+  { value: "m4b", label: "M4B" },
+];
+
 const STATUS_META: Record<string, StatusMeta> = {
   pending: { label: "待处理", dot: "bg-ink-tertiary" },
   directing: { label: "导演中", dot: "bg-ink-warn" },
@@ -49,9 +71,21 @@ const refreshing = ref(false);
 const queueBusy = ref(false);
 const chaptersLoadingFor = ref("");
 const busyAction = ref("");
-const exportingKey = ref("");
 const exportTaskByBook = ref<Record<string, string>>({});
 const cancellingExportId = ref("");
+const exportTarget = ref<BookSummary | null>(null);
+const exportForm = ref<ExportFormState>({
+  format: "mp3",
+  title: "",
+  author: "",
+  coverPath: "",
+  chapterGapMs: 0,
+});
+const exportChapters = ref<ChapterStatus[]>([]);
+const exportSelected = ref<string[]>([]);
+const exportChaptersLoading = ref(false);
+const exportChaptersError = ref("");
+const exportBusy = ref(false);
 const deleteTarget = ref<BookSummary | null>(null);
 const deleteCast = ref(false);
 const deleteError = ref("");
@@ -433,21 +467,107 @@ async function openExportFolder(task: DesktopTask | undefined): Promise<void> {
   }
 }
 
-async function exportBook(
+function isChapterSelected(contentDigest: string): boolean {
+  return exportSelected.value.includes(contentDigest);
+}
+
+function toggleChapterSelection(contentDigest: string): void {
+  exportSelected.value = isChapterSelected(contentDigest)
+    ? exportSelected.value.filter((item) => item !== contentDigest)
+    : [...exportSelected.value, contentDigest];
+}
+
+function selectAllChapters(): void {
+  exportSelected.value = exportChapters.value.map(
+    (chapter) => chapter.contentDigest,
+  );
+}
+
+function clearChapterSelection(): void {
+  exportSelected.value = [];
+}
+
+async function openExportDialog(
   book: BookSummary,
   format: "mp3" | "m4b",
 ): Promise<void> {
-  const key = `export:${book.bookHash}:${format}`;
-  if (exportingKey.value) {
+  exportTarget.value = book;
+  exportForm.value = {
+    format,
+    title: book.bookTitle || "",
+    author: "",
+    coverPath: "",
+    chapterGapMs: 0,
+  };
+  exportChapters.value = [];
+  exportSelected.value = [];
+  exportChaptersError.value = "";
+  exportChaptersLoading.value = true;
+  try {
+    const response = await api.studio.getBookChapters(book.bookHash);
+    const ready = (response.chapters ?? []).filter(
+      (chapter) => chapter.status === "ready",
+    );
+    exportChapters.value = ready;
+    exportSelected.value = ready.map((chapter) => chapter.contentDigest);
+  } catch (error) {
+    exportChaptersError.value = `读取章节失败：${failureText(error)}`;
+  } finally {
+    exportChaptersLoading.value = false;
+  }
+}
+
+function closeExportDialog(): void {
+  if (exportBusy.value) {
     return;
   }
-  exportingKey.value = key;
+  exportTarget.value = null;
+}
+
+function onExportKeydown(event: KeyboardEvent): void {
+  if (event.key === "Escape") {
+    closeExportDialog();
+  }
+}
+
+async function pickCoverImage(): Promise<void> {
+  const picked = await bridge.pickFile("选择封面图片", [
+    "图片文件 (*.png;*.jpg;*.jpeg;*.webp)",
+    "All files (*.*)",
+  ]);
+  if (picked) {
+    exportForm.value.coverPath = picked;
+  }
+}
+
+async function confirmExport(): Promise<void> {
+  const book = exportTarget.value;
+  if (!book || exportBusy.value) {
+    return;
+  }
+  if (!exportSelected.value.length) {
+    pushToast("请至少勾选一个章节", "warn");
+    return;
+  }
+  const format = exportForm.value.format;
+  exportBusy.value = true;
   try {
-    const task = await api.desktop.exportBook(book.bookHash, { format });
+    const task = await api.desktop.exportBook(book.bookHash, {
+      format,
+      contentDigests: exportSelected.value,
+      title: exportForm.value.title.trim(),
+      author: exportForm.value.author.trim(),
+      coverPath: exportForm.value.coverPath.trim(),
+      chapterGapMs: exportForm.value.chapterGapMs,
+    });
     exportTaskByBook.value = {
       ...exportTaskByBook.value,
       [book.bookHash]: task.task_id,
     };
+    if (expandedBookHash.value !== book.bookHash) {
+      expandedBookHash.value = book.bookHash;
+    }
+    exportTarget.value = null;
     pushToast(
       `${format.toUpperCase()} 导出任务已创建（${task.task_id}）`,
       "ok",
@@ -456,9 +576,20 @@ async function exportBook(
   } catch (error) {
     pushToast(`${format.toUpperCase()} 导出失败：${failureText(error)}`, "err");
   } finally {
-    exportingKey.value = "";
+    exportBusy.value = false;
   }
 }
+
+watch(exportTarget, (target) => {
+  if (typeof window === "undefined") {
+    return;
+  }
+  if (target) {
+    window.addEventListener("keydown", onExportKeydown);
+  } else {
+    window.removeEventListener("keydown", onExportKeydown);
+  }
+});
 
 function openProofing(book: BookSummary, chapter: ChapterStatus): void {
   jumpToProofing(book.bookHash, chapter.contentDigest);
@@ -539,6 +670,10 @@ onMounted(() => {
     loading.value = false;
   })();
 });
+
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onExportKeydown);
+});
 </script>
 
 <template>
@@ -546,7 +681,7 @@ onMounted(() => {
     <header class="border-b border-ink-line bg-ink-surface px-4 py-3">
       <div class="flex flex-wrap items-center gap-3">
         <div class="min-w-0">
-          <h2 class="font-serif-book text-base">书架与合成队列</h2>
+          <h2 class="text-base font-semibold">书架与合成队列</h2>
           <p class="font-mono-num mt-0.5 text-[11px] text-ink-secondary">
             {{ books.length }} 本 · 就绪 {{ totalReady }} / {{ totalChapters }} 章
           </p>
@@ -595,7 +730,7 @@ onMounted(() => {
     <div class="min-h-0 flex-1 overflow-y-auto px-4 py-4">
       <p
         v-if="loading"
-        class="font-serif-book py-16 text-center text-sm text-ink-secondary"
+        class="py-16 text-center text-sm text-ink-secondary"
       >
         正在读取书架…
       </p>
@@ -604,7 +739,7 @@ onMounted(() => {
         v-else-if="!books.length"
         class="ink-card flex flex-col items-center justify-center px-6 py-20 text-center"
       >
-        <p class="font-serif-book text-lg">书架尚空</p>
+        <p class="text-lg font-semibold">书架尚空</p>
         <p class="mt-2 max-w-md text-sm leading-relaxed text-ink-secondary">
           导入一部本地小说，或在手机端推送章节，第一段声音会在这里开始排队。
         </p>
@@ -620,7 +755,7 @@ onMounted(() => {
       <div v-else class="flex flex-col gap-3">
         <p
           v-if="!filteredBooks.length"
-          class="font-serif-book py-16 text-center text-sm text-ink-secondary"
+          class="py-16 text-center text-sm text-ink-secondary"
         >
           没有匹配「{{ searchQuery }}」的书目。
         </p>
@@ -635,7 +770,7 @@ onMounted(() => {
               <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-center gap-2">
                   <h3
-                    class="font-serif-book min-w-0 max-w-full truncate text-base"
+                    class="min-w-0 max-w-full truncate text-base font-semibold"
                     :title="book.bookTitle || book.bookUrl"
                   >
                     {{ book.bookTitle || book.bookUrl }}
@@ -684,6 +819,11 @@ onMounted(() => {
                   :disabled="busyAction === `delete-book:${book.bookHash}`"
                   @click="requestDeleteBook(book)"
                 >
+                  <Trash2
+                    :size="13"
+                    :stroke-width="1.75"
+                    aria-hidden="true"
+                  />
                   删除整本
                 </button>
               </div>
@@ -726,7 +866,7 @@ onMounted(() => {
             >
               <template v-if="isExportActive(exportTaskFor(book.bookHash))">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <span class="font-serif-book text-xs text-ink-text">
+                  <span class="text-xs font-medium text-ink-text">
                     正在导出音频…
                   </span>
                   <button
@@ -856,26 +996,28 @@ onMounted(() => {
                 <button
                   type="button"
                   class="ink-btn px-2.5 py-1 text-xs"
-                  :disabled="Boolean(exportingKey)"
-                  @click="exportBook(book, 'mp3')"
+                  :disabled="exportBusy"
+                  @click="openExportDialog(book, 'mp3')"
                 >
-                  {{
-                    exportingKey === `export:${book.bookHash}:mp3`
-                      ? "提交中…"
-                      : "导出 MP3"
-                  }}
+                  <Download
+                    :size="13"
+                    :stroke-width="1.75"
+                    aria-hidden="true"
+                  />
+                  导出 MP3
                 </button>
                 <button
                   type="button"
                   class="ink-btn px-2.5 py-1 text-xs"
-                  :disabled="Boolean(exportingKey)"
-                  @click="exportBook(book, 'm4b')"
+                  :disabled="exportBusy"
+                  @click="openExportDialog(book, 'm4b')"
                 >
-                  {{
-                    exportingKey === `export:${book.bookHash}:m4b`
-                      ? "提交中…"
-                      : "导出 M4B"
-                  }}
+                  <Download
+                    :size="13"
+                    :stroke-width="1.75"
+                    aria-hidden="true"
+                  />
+                  导出 M4B
                 </button>
               </div>
             </div>
@@ -889,7 +1031,7 @@ onMounted(() => {
               </p>
               <p
                 v-else-if="!chaptersOf(book).length"
-                class="font-serif-book py-6 text-center text-xs text-ink-secondary"
+                class="py-6 text-center text-xs text-ink-secondary"
               >
                 这本书还没有章节记录。
               </p>
@@ -916,7 +1058,7 @@ onMounted(() => {
                       </td>
                       <td class="max-w-[260px] py-2 pr-3">
                         <span
-                          class="font-serif-book block truncate text-sm"
+                          class="block truncate text-sm font-medium"
                           :title="chapter.chapterTitle || chapter.chapterUrl"
                         >
                           {{ chapter.chapterTitle || chapter.chapterUrl }}
@@ -993,20 +1135,283 @@ onMounted(() => {
     </div>
 
     <div
+      v-if="exportTarget"
+      class="studio-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="export-dialog-title"
+      @click.self="closeExportDialog"
+    >
+      <div
+        class="studio-modal-card flex max-h-[calc(100vh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl"
+      >
+        <header
+          class="flex items-start justify-between gap-3 border-b border-ink-line px-5 py-4"
+        >
+          <div class="min-w-0">
+            <h2
+              id="export-dialog-title"
+              class="flex items-center gap-2 text-base font-semibold"
+            >
+              <Download
+                :size="16"
+                :stroke-width="1.75"
+                aria-hidden="true"
+              />
+              导出音频
+            </h2>
+            <p
+              class="mt-1 truncate text-[11px] text-ink-tertiary"
+              :title="exportTarget.bookTitle || exportTarget.bookUrl"
+            >
+              {{ exportTarget.bookTitle || exportTarget.bookUrl }}
+            </p>
+          </div>
+          <button
+            type="button"
+            class="ink-btn shrink-0 px-2 py-1 text-xs"
+            aria-label="关闭导出设置"
+            :disabled="exportBusy"
+            @click="closeExportDialog"
+          >
+            <X :size="14" :stroke-width="1.75" aria-hidden="true" />
+          </button>
+        </header>
+
+        <div
+          class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4"
+        >
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-medium text-ink-secondary">
+              导出格式
+            </span>
+            <div
+              class="inline-flex items-center gap-0.5 rounded-lg border border-ink-line bg-ink-surface-subtle p-0.5"
+            >
+              <button
+                v-for="item in EXPORT_FORMATS"
+                :key="item.value"
+                type="button"
+                class="rounded-md px-3 py-1 text-xs transition-colors"
+                :class="
+                  exportForm.format === item.value
+                    ? 'bg-ink-surface font-medium text-ink-text shadow-sm'
+                    : 'text-ink-secondary hover:text-ink-text'
+                "
+                :aria-pressed="exportForm.format === item.value"
+                @click="exportForm.format = item.value"
+              >
+                {{ item.label }}
+              </button>
+            </div>
+          </div>
+
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="flex flex-col gap-1">
+              <span class="text-xs font-medium text-ink-secondary">书名</span>
+              <input
+                v-model="exportForm.title"
+                type="text"
+                class="ink-input py-1.5 text-xs"
+                placeholder="默认使用当前书名"
+              />
+            </label>
+            <label class="flex flex-col gap-1">
+              <span class="text-xs font-medium text-ink-secondary">作者</span>
+              <input
+                v-model="exportForm.author"
+                type="text"
+                class="ink-input py-1.5 text-xs"
+                placeholder="可选，默认留空"
+              />
+            </label>
+          </div>
+
+          <div class="flex flex-col gap-1">
+            <span class="text-xs font-medium text-ink-secondary">
+              封面图路径
+            </span>
+            <div class="flex items-center gap-1.5">
+              <input
+                v-model="exportForm.coverPath"
+                type="text"
+                class="ink-input py-1.5 text-xs"
+                placeholder="可选择 PNG / JPG 封面"
+              />
+              <button
+                type="button"
+                class="ink-btn shrink-0 px-2.5 py-1.5 text-xs"
+                @click="pickCoverImage"
+              >
+                <Image
+                  :size="13"
+                  :stroke-width="1.75"
+                  aria-hidden="true"
+                />
+                选择图片
+              </button>
+            </div>
+          </div>
+
+          <StudioSlider
+            v-model="exportForm.chapterGapMs"
+            label="章间停顿"
+            unit="ms"
+            :min="0"
+            :max="5000"
+            :step="100"
+          />
+
+          <div class="flex flex-col gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-medium text-ink-secondary">
+                导出章节
+                <span class="font-mono-num ml-1 text-ink-tertiary">
+                  {{ exportSelected.length }} / {{ exportChapters.length }}
+                </span>
+              </span>
+              <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  class="ink-btn px-2 py-0.5 text-[11px]"
+                  :disabled="!exportChapters.length"
+                  @click="selectAllChapters"
+                >
+                  <ListChecks
+                    :size="12"
+                    :stroke-width="1.75"
+                    aria-hidden="true"
+                  />
+                  全选
+                </button>
+                <button
+                  type="button"
+                  class="ink-btn px-2 py-0.5 text-[11px]"
+                  :disabled="!exportSelected.length"
+                  @click="clearChapterSelection"
+                >
+                  清空
+                </button>
+              </div>
+            </div>
+
+            <p
+              v-if="exportChaptersLoading"
+              class="py-6 text-center text-xs text-ink-secondary"
+            >
+              正在读取章节…
+            </p>
+            <p
+              v-else-if="exportChaptersError"
+              class="py-6 text-center text-xs text-ink-err"
+            >
+              {{ exportChaptersError }}
+            </p>
+            <p
+              v-else-if="!exportChapters.length"
+              class="py-6 text-center text-xs text-ink-secondary"
+            >
+              这本书还没有已就绪的章节。
+            </p>
+            <div
+              v-else
+              class="max-h-[220px] overflow-y-auto rounded-xl border border-ink-line"
+            >
+              <label
+                v-for="chapter in exportChapters"
+                :key="chapter.contentDigest"
+                class="flex cursor-pointer items-center gap-2 border-b border-ink-line px-3 py-2 last:border-b-0"
+              >
+                <input
+                  type="checkbox"
+                  class="h-3.5 w-3.5 shrink-0 accent-[var(--studio-accent)]"
+                  :checked="isChapterSelected(chapter.contentDigest)"
+                  @change="toggleChapterSelection(chapter.contentDigest)"
+                />
+                <span
+                  class="font-mono-num shrink-0 text-[11px] text-ink-tertiary"
+                >
+                  {{ String(chapter.chapterIndex).padStart(2, "0") }}
+                </span>
+                <span class="min-w-0 flex-1 truncate text-xs font-medium">
+                  {{ chapter.chapterTitle || chapter.chapterUrl }}
+                </span>
+                <span
+                  class="font-mono-num shrink-0 text-[10px] text-ink-tertiary"
+                >
+                  {{ chapter.totalSegments }} 段
+                </span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <footer
+          class="flex flex-wrap items-center justify-end gap-2 border-t border-ink-line px-5 py-3"
+        >
+          <button
+            type="button"
+            class="ink-btn px-2.5 py-1 text-xs"
+            :disabled="exportBusy"
+            @click="closeExportDialog"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            class="ink-btn ink-btn-solid px-2.5 py-1 text-xs"
+            :disabled="
+              exportBusy || exportChaptersLoading || !exportSelected.length
+            "
+            @click="confirmExport"
+          >
+            <LoaderCircle
+              v-if="exportBusy"
+              class="icon-spin"
+              :size="13"
+              :stroke-width="1.75"
+              aria-hidden="true"
+            />
+            <Download
+              v-else
+              :size="13"
+              :stroke-width="1.75"
+              aria-hidden="true"
+            />
+            {{ exportBusy ? "提交中…" : "确认导出" }}
+          </button>
+        </footer>
+      </div>
+    </div>
+
+    <div
       v-if="deleteTarget"
-      class="ink-delete-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
+      class="studio-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="delete-book-title"
       @click.self="closeDeleteModal"
     >
-      <div class="ink-card w-full max-w-sm p-5">
-        <h2 id="delete-book-title" class="font-serif-book text-base">
-          删除整本
-        </h2>
+      <div class="studio-modal-card w-full max-w-sm rounded-2xl p-5">
+        <div class="flex items-start justify-between gap-3">
+          <h2 id="delete-book-title" class="text-base font-semibold">
+            删除整本
+          </h2>
+          <button
+            type="button"
+            class="ink-btn shrink-0 px-2 py-1 text-xs"
+            aria-label="关闭删除确认"
+            :disabled="
+              busyAction === `delete-book:${deleteTarget.bookHash}`
+            "
+            @click="closeDeleteModal"
+          >
+            <X :size="14" :stroke-width="1.75" aria-hidden="true" />
+          </button>
+        </div>
         <p class="mt-2 text-xs leading-relaxed text-ink-secondary">
           将删除
-          <span class="font-serif-book text-ink-text">{{
+          <span class="font-medium text-ink-text">{{
             deleteTarget.bookTitle || deleteTarget.bookUrl
           }}</span>
           的全部章节音频与缓存，释放
@@ -1084,7 +1489,23 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.ink-delete-backdrop {
-  background: rgb(20 20 19 / 35%);
+.studio-modal-backdrop {
+  background: color-mix(in srgb, var(--ink-text) 35%, transparent);
+}
+
+.icon-spin {
+  animation: export-spin 900ms linear infinite;
+}
+
+@keyframes export-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-spin {
+    animation: none;
+  }
 }
 </style>

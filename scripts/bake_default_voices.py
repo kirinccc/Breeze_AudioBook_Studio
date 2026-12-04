@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bake the 24 standard Mandarin voices into a running Breeze Studio.
+"""Bake the 36 standard Mandarin voices into a running Breeze Studio.
 
 The script is standalone (it does not import ``app``) so it can be used from any
 Python environment that has ``httpx`` installed:
@@ -38,6 +38,8 @@ class VoicePreset:
     sample_text: str
     tags: tuple[str, ...] = ()
     is_narrator: bool = False
+    language: str = "zh"
+    category: str = "character"
 
 
 DEFAULT_VOICES: tuple[VoicePreset, ...] = (
@@ -51,6 +53,7 @@ DEFAULT_VOICES: tuple[VoicePreset, ...] = (
         sample_text="清晨的阳光落在安静的街道上，人们开始了新一天平静的生活。",
         tags=("旁白", "说书", "沉稳", "低沉", "厚实"),
         is_narrator=True,
+        category="narrator",
     ),
     VoicePreset(
         voice_id="narr_female_warm",
@@ -62,6 +65,7 @@ DEFAULT_VOICES: tuple[VoicePreset, ...] = (
         sample_text="夜色慢慢降临，窗外的风轻轻吹过树梢，带来一阵清凉，让人感到安宁。",
         tags=("旁白", "温柔", "知性", "自然", "清澈"),
         is_narrator=True,
+        category="narrator",
     ),
     VoicePreset(
         voice_id="char_m_youth_bright",
@@ -282,6 +286,143 @@ DEFAULT_VOICES: tuple[VoicePreset, ...] = (
         seed=401,
         sample_text="系统已完成数据校验，当前任务正在运行，请稍后查看结果信息。",
         tags=("系统", "机械", "冷静", "中性", "电子"),
+        category="system",
+    ),
+    VoicePreset(
+        voice_id="narr_male_suspense",
+        name="旁白·悬疑低沉",
+        gender="M",
+        age="adult",
+        description="成年男声，声线低沉富有磁感，节奏克制冷静，带悬疑叙事张力，标准普通话。",
+        seed=103,
+        sample_text="午夜十二点的钟声刚落，走廊尽头的灯光忽然闪了一下，整栋楼陷入寂静。",
+        tags=("旁白", "悬疑", "低沉", "克制", "磁感"),
+        is_narrator=True,
+        category="narrator",
+    ),
+    VoicePreset(
+        voice_id="narr_male_doc",
+        name="旁白·纪实播讲",
+        gender="M",
+        age="middle",
+        description="中年男声，四十岁左右，嗓音醇厚大气，吐字沉稳精准，纪录片旁白质感，标准普通话。",
+        seed=104,
+        sample_text="穿过绵延千里的河谷与群山，古老的商道至今仍留存着岁月刻下的痕迹。",
+        tags=("旁白", "纪实", "厚重", "大气", "纪录片"),
+        is_narrator=True,
+        category="narrator",
+    ),
+    VoicePreset(
+        voice_id="char_m_child_bright",
+        name="男童·清脆灵动",
+        gender="M",
+        age="child",
+        description="八岁左右男童声线，声音清脆稚嫩，语气天真好奇，语调灵动活泼，标准普通话。",
+        seed=501,
+        sample_text="妈妈快看，树梢上停着一只蓝色的小鸟，它好像正在冲着我们唱歌呢！",
+        tags=("童声", "男童", "清脆", "天真", "活泼"),
+        category="character",
+    ),
+    VoicePreset(
+        voice_id="char_f_child_sweet",
+        name="女童·软萌可爱",
+        gender="F",
+        age="child",
+        description="七岁左右女童声线，声音软糯清甜，略带奶音，纯真乖巧，标准普通话。",
+        seed=502,
+        sample_text="哥哥今天讲的故事真好听，等明天放学回来，你还能再给我讲一段吗？",
+        tags=("童声", "女童", "软萌", "奶音", "可爱"),
+        category="character",
+    ),
+    VoicePreset(
+        voice_id="char_m_urban_lead",
+        name="都市·清朗男主",
+        gender="M",
+        age="youth",
+        description="青年男声，二十六岁左右，现代都市质感，声音自然松弛，干净利落有亲和力，标准普通话。",
+        seed=601,
+        sample_text="咖啡刚端上来，我们先对一下今天下午的方案，剩下的细节等开完会再聊。",
+        tags=("都市", "现代", "男主", "清朗", "自然"),
+        category="character",
+    ),
+    VoicePreset(
+        voice_id="char_f_urban_lead",
+        name="都市·明快女主",
+        gender="F",
+        age="youth",
+        description="青年女声，二十五岁左右，现代都市女性声线，咬字清晰自然，轻快大方，标准普通话。",
+        seed=602,
+        sample_text="别急，我把资料都发你邮箱了，先吃口热饭，下午我们一起把这件事收尾。",
+        tags=("都市", "现代", "女主", "明快", "自然"),
+        category="character",
+    ),
+    VoicePreset(
+        voice_id="char_m_urban_exec",
+        name="职场·沉稳精英",
+        gender="M",
+        age="middle",
+        description="中年男声，三十五岁左右，声线稳健干练，语气冷静果断，商务精英气质，标准普通话。",
+        seed=603,
+        sample_text="数据已经很清楚了，接下来两周集中资源推进核心版本，其余需求顺延处理。",
+        tags=("职场", "精英", "沉稳", "理性", "商务"),
+        category="character",
+    ),
+    VoicePreset(
+        voice_id="char_f_urban_warm",
+        name="职场·知性前辈",
+        gender="F",
+        age="middle",
+        description="中年女声，三十五岁左右，音色温润从容，有分寸感与说服力，语调沉静自然，标准普通话。",
+        seed=604,
+        sample_text="这件事不用太焦虑，把关键节点先列出来，按优先级一步一步落实就能解决。",
+        tags=("职场", "知性", "从容", "温和", "成熟"),
+        category="character",
+    ),
+    VoicePreset(
+        voice_id="pod_male_chat",
+        name="播客·轻松对谈男",
+        gender="M",
+        age="youth",
+        description="青年男声，播客主持人风格，口语化自然松弛，节奏轻快有互动感，标准普通话。",
+        seed=701,
+        sample_text="哈喽大家好，欢迎回到今天的节目，这期我们想聊聊最近特别火的一个话题。",
+        tags=("播客", "聊天", "轻松", "口语", "松弛"),
+        category="podcast",
+    ),
+    VoicePreset(
+        voice_id="pod_female_chat",
+        name="播客·暖心对谈女",
+        gender="F",
+        age="youth",
+        description="青年女声，播客对谈风格，声音温暖亲切，像朋友聊天般自然流畅，标准普通话。",
+        seed=702,
+        sample_text="听完你刚才那段经历，我特别有共鸣，其实很多人都会在那个阶段犹豫很久。",
+        tags=("播客", "聊天", "暖心", "亲切", "自然"),
+        category="podcast",
+    ),
+    VoicePreset(
+        voice_id="char_f_bilingual",
+        name="双语·清澈知性女",
+        gender="F",
+        age="adult",
+        description="成年女声，中英双语发音清晰自然，音色清澈干练，适合双语播报与现代读物。",
+        seed=703,
+        sample_text="今天我们来看 Studio Workbench 的核心设计思路，整体以简洁高效为主。",
+        tags=("双语", "英文", "知性", "清晰", "现代"),
+        is_narrator=True,
+        language="zh-en",
+        category="narrator",
+    ),
+    VoicePreset(
+        voice_id="char_m_humor_pal",
+        name="配角·风趣市井男",
+        gender="M",
+        age="adult",
+        description="成年男声，语调活泛接地气，略带几分幽默调侃与烟火气，节奏轻快，标准普通话。",
+        seed=605,
+        sample_text="哎哟我的老哥，这事儿你早说呀，要是早半个钟头打电话，我肯定顺路捎给你！",
+        tags=("风趣", "搞笑", "接地气", "爽朗", "配角"),
+        category="character",
     ),
 )
 
@@ -301,7 +442,7 @@ def _format_error(exc: Exception) -> str:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Bake the 24 standard Mandarin voices into Breeze Studio."
+        description="Bake the 36 standard Mandarin voices into Breeze Studio."
     )
     parser.add_argument(
         "--studio-url",
@@ -506,6 +647,8 @@ def run_bake(args: argparse.Namespace, presets: Sequence[VoicePreset]) -> int:
                 "save": True,
                 "tags": list(preset.tags),
                 "is_narrator": preset.is_narrator,
+                "language": preset.language,
+                "category": preset.category,
             }
             try:
                 response = client.post(BAKE_ENDPOINT, json=payload)

@@ -33,6 +33,8 @@ SEGMENT_RESULTS_FILENAME = "segment_results.json"
 
 HASH_RE = re.compile(r"^[0-9a-f]{8,64}$")
 SEGMENT_ID_RE = re.compile(r"^seg_[0-9]{1,4}$")
+TAKE_ID_RE = re.compile(r"^take_[0-9]{3,6}$")
+TAKES_DIRNAME = ".takes"
 
 STATUSES: tuple[str, ...] = (
     "pending",
@@ -126,6 +128,13 @@ class PackStore:
             raise ValueError(f"Invalid segment_id: {segment_id!r}")
         return value
 
+    @staticmethod
+    def validate_take_id(take_id: str) -> str:
+        value = str(take_id or "").strip()
+        if not TAKE_ID_RE.fullmatch(value):
+            raise ValueError(f"Invalid take_id: {take_id!r}")
+        return value
+
     # -- paths ----------------------------------------------------------
     def pack_dir(self, book_hash: str, content_digest: str) -> Path:
         directory = (
@@ -155,6 +164,201 @@ class PackStore:
             self.pack_dir(book_hash, content_digest)
             / f"{self.validate_segment_id(segment_id)}.opus"
         )
+
+    # -- per-segment take history ---------------------------------------
+    def takes_dir(
+        self, book_hash: str, content_digest: str, segment_id: str
+    ) -> Path:
+        directory = (
+            self.pack_dir(book_hash, content_digest)
+            / TAKES_DIRNAME
+            / self.validate_segment_id(segment_id)
+        )
+        directory.mkdir(parents=True, exist_ok=True)
+        return directory
+
+    def _takes_json_path(
+        self, book_hash: str, content_digest: str, segment_id: str
+    ) -> Path:
+        return self.takes_dir(book_hash, content_digest, segment_id) / "takes.json"
+
+    @staticmethod
+    def _take_record(take_id: str, meta: dict[str, Any] | None) -> dict[str, Any]:
+        source = dict(meta) if isinstance(meta, dict) else {}
+        cfg_scale = source.get("cfgScale")
+        try:
+            cfg_value = float(cfg_scale) if cfg_scale is not None else None
+        except (TypeError, ValueError):
+            cfg_value = None
+        record = dict(source)
+        record.update(
+            {
+                "takeId": take_id,
+                "audioFile": f"{take_id}.opus",
+                "durationMs": int(source.get("durationMs") or 0),
+                "qualityFlag": str(source.get("qualityFlag") or "ok"),
+                "qualityNote": str(source.get("qualityNote") or ""),
+                "seed": int(source.get("seed") or 42),
+                "cfgScale": cfg_value,
+                "pauseAfterMs": int(source.get("pauseAfterMs") or 0),
+                "createdAt": float(source.get("createdAt") or time.time()),
+            }
+        )
+        return record
+
+    def load_takes(
+        self, book_hash: str, content_digest: str, segment_id: str
+    ) -> dict[str, Any]:
+        segment_id = self.validate_segment_id(segment_id)
+        payload = self._read_json(
+            self._takes_json_path(book_hash, content_digest, segment_id)
+        )
+        if not isinstance(payload, dict):
+            return {"segmentId": segment_id, "activeTakeId": "", "takes": []}
+        takes = payload.get("takes")
+        return {
+            "segmentId": segment_id,
+            "activeTakeId": str(payload.get("activeTakeId") or ""),
+            "takes": [dict(item) for item in takes if isinstance(item, dict)]
+            if isinstance(takes, list)
+            else [],
+        }
+
+    def archive_existing_take_if_needed(
+        self,
+        book_hash: str,
+        content_digest: str,
+        segment_id: str,
+        existing_meta: dict[str, Any],
+    ) -> None:
+        """Preserve the current audio as ``take_001`` exactly once."""
+        segment_id = self.validate_segment_id(segment_id)
+        takes_json = self._takes_json_path(
+            book_hash, content_digest, segment_id
+        )
+        if takes_json.is_file():
+            return
+        segment_file = self.segment_path(book_hash, content_digest, segment_id)
+        if not segment_file.is_file():
+            return
+        data = segment_file.read_bytes()
+        take_path = self.takes_dir(
+            book_hash, content_digest, segment_id
+        ) / "take_001.opus"
+        self._atomic_write_bytes(take_path, data)
+        record = self._take_record("take_001", existing_meta)
+        self._atomic_write_json(
+            takes_json,
+            {
+                "segmentId": segment_id,
+                "activeTakeId": "take_001",
+                "takes": [record],
+            },
+        )
+
+    def record_new_take(
+        self,
+        book_hash: str,
+        content_digest: str,
+        segment_id: str,
+        opus_bytes: bytes,
+        meta: dict[str, Any],
+        *,
+        max_takes: int = 5,
+    ) -> dict[str, Any]:
+        """Append a freshly synthesised take and prune old inactive ones."""
+        segment_id = self.validate_segment_id(segment_id)
+        payload = self.load_takes(book_hash, content_digest, segment_id)
+        takes: list[dict[str, Any]] = payload["takes"]
+        highest = 0
+        for item in takes:
+            match = TAKE_ID_RE.fullmatch(str(item.get("takeId") or ""))
+            if match:
+                highest = max(highest, int(str(item["takeId"])[5:]))
+        take_id = f"take_{highest + 1:03d}"
+        take_path = self.takes_dir(
+            book_hash, content_digest, segment_id
+        ) / f"{take_id}.opus"
+        self._atomic_write_bytes(take_path, bytes(opus_bytes))
+        record = self._take_record(take_id, meta)
+        takes.append(record)
+        active_id = take_id
+        keep = max(int(max_takes), 1)
+        while len(takes) > keep:
+            victim = next(
+                (
+                    item
+                    for item in takes
+                    if str(item.get("takeId") or "") != active_id
+                ),
+                None,
+            )
+            if victim is None:
+                break
+            takes.remove(victim)
+            victim_path = (
+                self.takes_dir(book_hash, content_digest, segment_id)
+                / f"{str(victim.get('takeId') or '')}.opus"
+            )
+            with contextlib.suppress(OSError):
+                victim_path.unlink()
+        payload = {
+            "segmentId": segment_id,
+            "activeTakeId": active_id,
+            "takes": takes,
+        }
+        self._atomic_write_json(
+            self._takes_json_path(book_hash, content_digest, segment_id), payload
+        )
+        return payload
+
+    def activate_take(
+        self,
+        book_hash: str,
+        content_digest: str,
+        segment_id: str,
+        take_id: str,
+    ) -> dict[str, Any]:
+        """Restore ``take_NNN.opus`` over the live segment audio."""
+        segment_id = self.validate_segment_id(segment_id)
+        take_id = self.validate_take_id(take_id)
+        payload = self.load_takes(book_hash, content_digest, segment_id)
+        target = next(
+            (
+                item
+                for item in payload["takes"]
+                if str(item.get("takeId") or "") == take_id
+            ),
+            None,
+        )
+        if target is None:
+            raise KeyError(take_id)
+        data = self.read_take_bytes(
+            book_hash, content_digest, segment_id, take_id
+        )
+        self.write_segment(book_hash, content_digest, segment_id, data)
+        payload["activeTakeId"] = take_id
+        self._atomic_write_json(
+            self._takes_json_path(book_hash, content_digest, segment_id), payload
+        )
+        return dict(target)
+
+    def read_take_bytes(
+        self,
+        book_hash: str,
+        content_digest: str,
+        segment_id: str,
+        take_id: str,
+    ) -> bytes:
+        segment_id = self.validate_segment_id(segment_id)
+        take_id = self.validate_take_id(take_id)
+        path = (
+            self.takes_dir(book_hash, content_digest, segment_id)
+            / f"{take_id}.opus"
+        )
+        if not path.is_file():
+            raise FileNotFoundError(f"Take not found: {take_id}")
+        return path.read_bytes()
 
     # -- sqlite helpers -------------------------------------------------
     def _init_db(self) -> None:
@@ -365,6 +569,10 @@ class PackStore:
                     " chapter_index=excluded.chapter_index,"
                     " chapter_url=excluded.chapter_url,"
                     " chapter_title=excluded.chapter_title,"
+                    " status=CASE WHEN chapters.status = 'failed' THEN 'pending'"
+                    " ELSE chapters.status END,"
+                    " error_message=CASE WHEN chapters.status = 'failed' THEN ''"
+                    " ELSE chapters.error_message END,"
                     " updated_at=excluded.updated_at",
                     (
                         book_hash,
@@ -720,4 +928,6 @@ __all__ = [
     "SEGMENT_RESULTS_FILENAME",
     "SOURCE_FILENAME",
     "STATUSES",
+    "TAKE_ID_RE",
+    "TAKES_DIRNAME",
 ]

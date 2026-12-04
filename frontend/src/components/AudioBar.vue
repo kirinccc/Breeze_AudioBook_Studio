@@ -1,9 +1,41 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
+import {
+  Pause,
+  Play,
+  Repeat,
+  SkipBack,
+  SkipForward,
+  Volume2,
+} from "lucide-vue-next";
 
 import { apiFetchBlobUrl, type ManifestSegment } from "../api/client";
+import {
+  extractWaveformPeaks,
+  pauseOwner,
+  playExclusive,
+  seekOwner,
+  setOwnerRate,
+} from "../utils/audioHub";
+import WaveformCanvas from "./studio/WaveformCanvas.vue";
 
 const RATES: number[] = [1.0, 1.25, 1.5];
+const PLAY_MODE_STORAGE_KEY = "inkpaper.proofing.playMode";
+const OWNER_ID = "proofing-audiobar";
+
+export type AudioPlayMode = "single" | "continuous";
+
+function loadStoredPlayMode(): AudioPlayMode {
+  try {
+    const raw = window.localStorage.getItem(PLAY_MODE_STORAGE_KEY);
+    if (raw === "single" || raw === "continuous") {
+      return raw;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return "continuous";
+}
 
 const props = defineProps<{
   bookHash: string;
@@ -11,24 +43,36 @@ const props = defineProps<{
   packVersion: number;
   segments: ManifestSegment[];
   currentIndex: number;
+  playMode?: AudioPlayMode;
 }>();
 
 const emit = defineEmits<{
   "update:currentIndex": [index: number];
+  "update:playMode": [mode: AudioPlayMode];
   playingChange: [playing: boolean];
+  playingSegmentChange: [segmentId: string | null];
 }>();
 
 const activeIndex = ref(clampIndex(props.currentIndex));
 const playing = ref(false);
-const autoContinue = ref(true);
+const internalPlayMode = ref<AudioPlayMode>(
+  props.playMode ?? loadStoredPlayMode(),
+);
+const currentPlayMode = computed<AudioPlayMode>(
+  () => props.playMode ?? internalPlayMode.value,
+);
+const autoContinue = computed(() => currentPlayMode.value === "continuous");
 const rate = ref(1.0);
 const elapsed = ref(0);
 const duration = ref(0);
+const peaks = ref<number[]>([]);
 
-let audio: HTMLAudioElement | null = null;
 let loadedKey = "";
+let loadedSegmentId = "";
 let pauseTimer: number | null = null;
 let loadToken = 0;
+let waveToken = 0;
+let pendingSeekSeconds: number | null = null;
 let disposed = false;
 
 const blobUrls = new Map<string, string>();
@@ -58,20 +102,30 @@ const durationSeconds = computed(() => {
   return fallbackMs > 0 ? fallbackMs / 1000 : 0;
 });
 
-const progressPercent = computed(() => {
+const progress = computed(() => {
   if (durationSeconds.value <= 0) {
     return 0;
   }
-  return Math.min(100, Math.max(0, (elapsed.value / durationSeconds.value) * 100));
+  return Math.min(
+    1,
+    Math.max(0, elapsed.value / durationSeconds.value),
+  );
+});
+
+const pauseTailRatio = computed(() => {
+  const segment = currentSegment.value;
+  if (!segment) {
+    return 0;
+  }
+  const pauseMs = Math.max(0, Number(segment.pauseAfterMs) || 0);
+  const durationMs = Math.max(0, Number(segment.durationMs) || 0);
+  const total = durationMs + pauseMs;
+  return total > 0 ? Math.min(1, Math.max(0, pauseMs / total)) : 0;
 });
 
 const elapsedLabel = computed(() => formatTime(elapsed.value));
 const durationLabel = computed(() => formatTime(durationSeconds.value));
 const rateLabel = computed(() => formatRate(rate.value));
-
-const progressStyle = computed(() => ({
-  width: `${progressPercent.value}%`,
-}));
 
 function clampIndex(index: number): number {
   const last = Math.max(0, props.segments.length - 1);
@@ -109,11 +163,12 @@ function formatRate(value: number): string {
 }
 
 function setPlaying(value: boolean): void {
-  if (playing.value === value) {
-    return;
+  const activeId = value && loadedSegmentId ? loadedSegmentId : null;
+  if (playing.value !== value) {
+    playing.value = value;
+    emit("playingChange", value);
   }
-  playing.value = value;
-  emit("playingChange", value);
+  emit("playingSegmentChange", activeId);
 }
 
 function clearPauseTimer(): void {
@@ -159,38 +214,51 @@ async function ensureBlobUrl(segment: ManifestSegment): Promise<string> {
   return task;
 }
 
+async function refreshWaveform(segment: ManifestSegment): Promise<void> {
+  const token = ++waveToken;
+  const key = cacheKey(segment.segmentId);
+  try {
+    const url = await ensureBlobUrl(segment);
+    const values = await extractWaveformPeaks(key, url, 64);
+    if (token !== waveToken || disposed) {
+      return;
+    }
+    peaks.value = values;
+  } catch {
+    if (token === waveToken) {
+      peaks.value = [];
+    }
+  }
+}
+
 function preloadIndex(index: number): void {
   const segment = props.segments[index];
   if (!segment) {
     return;
   }
-  void ensureBlobUrl(segment).catch(() => undefined);
+  void ensureBlobUrl(segment)
+    .then((url) => extractWaveformPeaks(cacheKey(segment.segmentId), url, 64))
+    .catch(() => undefined);
 }
 
-function ensureAudio(): HTMLAudioElement {
-  if (audio) {
-    return audio;
-  }
-  const element = new Audio();
-  element.preload = "auto";
-  element.addEventListener("play", () => setPlaying(true));
-  element.addEventListener("pause", () => setPlaying(false));
-  element.addEventListener("ended", handleEnded);
-  element.addEventListener("timeupdate", () => {
-    elapsed.value = element.currentTime;
-  });
-  element.addEventListener("loadedmetadata", () => {
-    if (Number.isFinite(element.duration)) {
-      duration.value = element.duration;
-    }
-  });
-  element.addEventListener("error", () => setPlaying(false));
-  audio = element;
-  return element;
+function playbackCallbacks() {
+  return {
+    onPlay: () => setPlaying(true),
+    onPause: () => setPlaying(false),
+    onEnded: handleEnded,
+    onTimeUpdate: (currentTime: number, total: number) => {
+      elapsed.value = currentTime;
+      if (Number.isFinite(total) && total > 0) {
+        duration.value = total;
+      }
+    },
+    onError: () => setPlaying(false),
+  };
 }
 
 function handleEnded(): void {
   setPlaying(false);
+  elapsed.value = durationSeconds.value;
   const segment = currentSegment.value;
   const nextIndex = activeIndex.value + 1;
   if (!autoContinue.value || nextIndex >= props.segments.length) {
@@ -205,6 +273,30 @@ function handleEnded(): void {
     pauseTimer = null;
     void playIndex(nextIndex);
   }, delay);
+}
+
+async function startPlayback(
+  segment: ManifestSegment,
+  url: string,
+  token: number,
+): Promise<void> {
+  if (token !== loadToken || disposed) {
+    return;
+  }
+  const key = cacheKey(segment.segmentId);
+  if (loadedKey !== key) {
+    elapsed.value = 0;
+    duration.value = segment.durationMs > 0 ? segment.durationMs / 1000 : 0;
+  }
+  loadedKey = key;
+  loadedSegmentId = segment.segmentId;
+  await playExclusive(OWNER_ID, url, rate.value, playbackCallbacks());
+  if (pendingSeekSeconds !== null) {
+    const target = pendingSeekSeconds;
+    pendingSeekSeconds = null;
+    seekOwner(OWNER_ID, target);
+    elapsed.value = target;
+  }
 }
 
 async function playIndex(index: number): Promise<void> {
@@ -224,17 +316,9 @@ async function playIndex(index: number): Promise<void> {
     if (token !== loadToken || disposed) {
       return;
     }
-    const element = ensureAudio();
-    loadedKey = cacheKey(segment.segmentId);
-    element.src = url;
-    element.playbackRate = rate.value;
-    elapsed.value = 0;
-    duration.value = segment.durationMs > 0 ? segment.durationMs / 1000 : 0;
+    void refreshWaveform(segment);
     preloadIndex(target + 1);
-    await element.play();
-    if (token === loadToken) {
-      setPlaying(true);
-    }
+    await startPlayback(segment, url, token);
   } catch {
     if (token === loadToken && !disposed) {
       setPlaying(false);
@@ -245,30 +329,33 @@ async function playIndex(index: number): Promise<void> {
 function pause(): void {
   clearPauseTimer();
   loadToken += 1;
-  audio?.pause();
+  pauseOwner(OWNER_ID);
   setPlaying(false);
 }
 
-function togglePlay(): void {
+async function togglePlay(): Promise<void> {
   if (!props.segments.length) {
+    return;
+  }
+  const segment = currentSegment.value;
+  if (!segment) {
     return;
   }
   if (playing.value) {
     pause();
     return;
   }
-  const segment = currentSegment.value;
-  const element = audio;
-  if (element && segment && loadedKey === cacheKey(segment.segmentId)) {
+  if (loadedKey === cacheKey(segment.segmentId)) {
     clearPauseTimer();
-    element.playbackRate = rate.value;
-    if (element.ended) {
-      element.currentTime = 0;
+    const token = ++loadToken;
+    try {
+      const url = await ensureBlobUrl(segment);
+      await startPlayback(segment, url, token);
+    } catch {
+      if (token === loadToken) {
+        setPlaying(false);
+      }
     }
-    void element
-      .play()
-      .then(() => setPlaying(true))
-      .catch(() => setPlaying(false));
     return;
   }
   void playIndex(activeIndex.value);
@@ -292,24 +379,35 @@ function next(): void {
 function cycleRate(): void {
   const index = RATES.indexOf(rate.value);
   rate.value = RATES[(index + 1) % RATES.length];
-  if (audio) {
-    audio.playbackRate = rate.value;
-  }
+  setOwnerRate(OWNER_ID, rate.value);
 }
 
-function toggleAutoContinue(): void {
-  autoContinue.value = !autoContinue.value;
-  if (!autoContinue.value) {
+function setPlayMode(mode: AudioPlayMode): void {
+  internalPlayMode.value = mode;
+  emit("update:playMode", mode);
+  try {
+    window.localStorage.setItem(PLAY_MODE_STORAGE_KEY, mode);
+  } catch {
+    // ignore storage errors
+  }
+  if (mode === "single") {
     clearPauseTimer();
   }
 }
 
-function onSeek(event: Event): void {
-  const value = Number((event.target as HTMLInputElement).value);
+function onSeek(ratio: number): void {
+  if (!Number.isFinite(ratio)) {
+    return;
+  }
+  const clamped = Math.min(1, Math.max(0, ratio));
+  const seconds = clamped * durationSeconds.value;
   clearPauseTimer();
-  elapsed.value = Number.isFinite(value) ? value : 0;
-  if (audio && Number.isFinite(audio.duration) && audio.duration > 0) {
-    audio.currentTime = Math.min(Math.max(elapsed.value, 0), audio.duration);
+  elapsed.value = seconds;
+  if (loadedKey === cacheKey(loadedSegmentId)) {
+    pendingSeekSeconds = null;
+    seekOwner(OWNER_ID, seconds);
+  } else {
+    pendingSeekSeconds = seconds;
   }
 }
 
@@ -324,13 +422,14 @@ function invalidateSegment(segmentId: string): void {
   if (loadedKey === key) {
     clearPauseTimer();
     loadToken += 1;
-    audio?.pause();
-    if (audio) {
-      audio.removeAttribute("src");
-    }
+    waveToken += 1;
+    pendingSeekSeconds = null;
+    pauseOwner(OWNER_ID);
     loadedKey = "";
+    loadedSegmentId = "";
     elapsed.value = 0;
     duration.value = 0;
+    peaks.value = [];
     setPlaying(false);
   }
 }
@@ -338,17 +437,30 @@ function invalidateSegment(segmentId: string): void {
 function resetPlayback(): void {
   clearPauseTimer();
   loadToken += 1;
-  if (audio) {
-    audio.pause();
-    audio.removeAttribute("src");
-  }
+  waveToken += 1;
+  pendingSeekSeconds = null;
+  pauseOwner(OWNER_ID);
   loadedKey = "";
+  loadedSegmentId = "";
   elapsed.value = 0;
   duration.value = 0;
+  peaks.value = [];
   setPlaying(false);
   revokeAll();
   activeIndex.value = clampIndex(props.currentIndex);
 }
+
+watch(
+  () => props.playMode,
+  (mode) => {
+    if (mode === "single" || mode === "continuous") {
+      internalPlayMode.value = mode;
+      if (mode === "single") {
+        clearPauseTimer();
+      }
+    }
+  },
+);
 
 watch(
   () => [props.bookHash, props.contentDigest, props.packVersion] as const,
@@ -375,15 +487,25 @@ watch(
   },
 );
 
+watch(
+  () => currentSegment.value?.segmentId ?? "",
+  () => {
+    peaks.value = [];
+    pendingSeekSeconds = null;
+    const segment = currentSegment.value;
+    if (segment) {
+      void refreshWaveform(segment);
+    }
+  },
+  { immediate: true },
+);
+
 onBeforeUnmount(() => {
   disposed = true;
   clearPauseTimer();
   loadToken += 1;
-  if (audio) {
-    audio.pause();
-    audio.removeAttribute("src");
-    audio = null;
-  }
+  waveToken += 1;
+  pauseOwner(OWNER_ID);
   loadedKey = "";
   revokeAll();
 });
@@ -400,7 +522,7 @@ defineExpose({
 
 <template>
   <div
-    class="flex h-[52px] w-full items-center gap-3 border-t border-ink-line bg-ink-subtle px-4 text-ink-text"
+    class="flex h-[56px] w-full items-center gap-3 border-t border-ink-line bg-ink-subtle px-4 text-ink-text"
   >
     <div class="flex shrink-0 items-center gap-1">
       <button
@@ -411,10 +533,7 @@ defineExpose({
         :disabled="!segments.length"
         @click="prev"
       >
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M6 5v14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-          <path d="M18 5.5l-8 6.5 8 6.5z" fill="currentColor" />
-        </svg>
+        <SkipBack :size="16" :stroke-width="1.75" aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -424,12 +543,8 @@ defineExpose({
         :disabled="!segments.length"
         @click="togglePlay"
       >
-        <svg v-if="playing" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M8 5h3v14H8zM13 5h3v14h-3z" />
-        </svg>
-        <svg v-else viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M7 4.5l13 7.5-13 7.5z" />
-        </svg>
+        <Pause v-if="playing" :size="16" :stroke-width="1.75" aria-hidden="true" />
+        <Play v-else :size="16" :stroke-width="1.75" aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -439,10 +554,7 @@ defineExpose({
         :disabled="activeIndex + 1 >= segments.length"
         @click="next"
       >
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M18 5v14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-          <path d="M6 5.5l8 6.5-8 6.5z" fill="currentColor" />
-        </svg>
+        <SkipForward :size="16" :stroke-width="1.75" aria-hidden="true" />
       </button>
     </div>
 
@@ -466,26 +578,14 @@ defineExpose({
       >
         {{ elapsedLabel }}
       </span>
-      <div class="relative flex min-w-0 flex-1 items-center">
-        <div
-          class="pointer-events-none absolute inset-x-0 top-1/2 h-[2px] -translate-y-1/2 rounded-full bg-ink-line"
-          aria-hidden="true"
-        ></div>
-        <div
-          class="pointer-events-none absolute left-0 top-1/2 h-[2px] -translate-y-1/2 rounded-full bg-ink-text"
-          :style="progressStyle"
-          aria-hidden="true"
-        ></div>
-        <input
-          class="ink-scrubber relative z-10 w-full min-w-0"
-          type="range"
-          min="0"
-          :max="durationSeconds || 0"
-          step="0.01"
-          :value="elapsed"
-          :disabled="!currentSegment"
-          aria-label="播放进度"
-          @input="onSeek"
+      <div class="relative min-w-0 flex-1">
+        <WaveformCanvas
+          :peaks="peaks"
+          :progress="progress"
+          :pause-tail-ratio="pauseTailRatio"
+          :height="32"
+          active-color="var(--ink-text)"
+          @seek="onSeek"
         />
       </div>
       <span
@@ -501,18 +601,36 @@ defineExpose({
       title="切换播放速度"
       @click="cycleRate"
     >
-      {{ rateLabel }}
+      <Volume2 :size="13" :stroke-width="1.75" aria-hidden="true" />
+      <span>{{ rateLabel }}</span>
     </button>
-    <button
-      type="button"
-      class="ink-chip-btn shrink-0"
-      :class="{ 'is-on': autoContinue }"
-      :aria-pressed="autoContinue"
-      title="连播"
-      @click="toggleAutoContinue"
+    <div
+      class="ink-mode-switch shrink-0"
+      role="group"
+      aria-label="播放模式"
     >
-      连播
-    </button>
+      <button
+        type="button"
+        class="ink-mode-btn"
+        :class="{ 'is-active': !autoContinue }"
+        :aria-pressed="!autoContinue"
+        title="当前句播完后自动停止"
+        @click="setPlayMode('single')"
+      >
+        播完即停
+      </button>
+      <button
+        type="button"
+        class="ink-mode-btn"
+        :class="{ 'is-active': autoContinue }"
+        :aria-pressed="autoContinue"
+        title="播完当前句后自动接着播放下一句"
+        @click="setPlayMode('continuous')"
+      >
+        <Repeat :size="12" :stroke-width="1.75" aria-hidden="true" />
+        连播
+      </button>
+    </div>
   </div>
 </template>
 
@@ -550,12 +668,6 @@ defineExpose({
   cursor: not-allowed;
 }
 
-.ink-media-btn svg {
-  display: block;
-  width: 16px;
-  height: 16px;
-}
-
 .ink-media-btn-primary {
   border-color: var(--ink-line);
   background: var(--ink-surface);
@@ -570,61 +682,12 @@ defineExpose({
   background: var(--ink-text-secondary);
 }
 
-.ink-scrubber {
-  height: 14px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  outline: none;
-  cursor: pointer;
-  -webkit-appearance: none;
-  appearance: none;
-}
-
-.ink-scrubber:focus-visible {
-  outline: 1px solid var(--ink-text-secondary);
-  outline-offset: 4px;
-}
-
-.ink-scrubber:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-
-.ink-scrubber::-webkit-slider-runnable-track {
-  height: 2px;
-  background: transparent;
-}
-
-.ink-scrubber::-webkit-slider-thumb {
-  width: 10px;
-  height: 10px;
-  margin-top: -4px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--ink-text);
-  -webkit-appearance: none;
-  appearance: none;
-}
-
-.ink-scrubber::-moz-range-track {
-  height: 2px;
-  background: transparent;
-}
-
-.ink-scrubber::-moz-range-thumb {
-  width: 10px;
-  height: 10px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--ink-text);
-}
-
 .ink-chip-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 44px;
+  gap: 4px;
+  min-width: 56px;
   height: 26px;
   padding: 0 8px;
   border: 1px solid var(--ink-line);
@@ -652,9 +715,51 @@ defineExpose({
   outline-offset: 2px;
 }
 
-.ink-chip-btn.is-on {
-  border-color: var(--ink-text);
-  background: var(--ink-chip);
+.ink-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  padding: 2px;
+  border: 1px solid var(--ink-line);
+  border-radius: 999px;
+  background: var(--ink-surface);
+}
+
+.ink-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-text-secondary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.ink-mode-btn:hover {
   color: var(--ink-text);
+}
+
+.ink-mode-btn:focus-visible {
+  outline: 1px solid var(--ink-text-secondary);
+  outline-offset: 1px;
+}
+
+.ink-mode-btn.is-active {
+  border-color: var(--ink-text);
+  background: var(--ink-text);
+  color: var(--ink-surface);
 }
 </style>

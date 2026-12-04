@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { FolderOpen, ListPlus, RefreshCw, X } from "lucide-vue-next";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 
 import {
@@ -327,7 +328,7 @@ onBeforeUnmount(() => {
     ></div>
 
     <aside
-      class="relative w-[480px] max-w-full h-full bg-ink-surface border-l border-ink-line flex flex-col text-ink-text"
+      class="ink-import-panel relative flex h-full w-[480px] max-w-full flex-col rounded-l-2xl border-l border-ink-line bg-ink-surface text-ink-text"
       role="dialog"
       aria-modal="true"
       aria-labelledby="local-import-title"
@@ -336,7 +337,7 @@ onBeforeUnmount(() => {
         class="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-ink-line px-4"
       >
         <div>
-          <h2 id="local-import-title" class="font-serif-book text-sm">
+          <h2 id="local-import-title" class="text-sm font-semibold">
             导入本地小说
           </h2>
           <p class="font-mono-num mt-0.5 text-[10px] text-ink-secondary">
@@ -345,10 +346,11 @@ onBeforeUnmount(() => {
         </div>
         <button
           type="button"
-          class="ink-btn px-2 py-0.5 text-[11px]"
+          class="ink-btn gap-1 rounded-xl px-2.5 py-1 text-[11px]"
           :disabled="importing"
           @click="close"
         >
+          <X :size="14" :stroke-width="1.75" aria-hidden="true" />
           关闭
         </button>
       </header>
@@ -379,10 +381,11 @@ onBeforeUnmount(() => {
         <div class="mt-2 flex items-center gap-2">
           <button
             type="button"
-            class="ink-btn px-2.5 py-1 text-xs"
+            class="ink-btn rounded-xl px-2.5 py-1 text-xs"
             :disabled="loading || importing"
             @click="chooseFile"
           >
+            <FolderOpen :size="14" :stroke-width="1.75" aria-hidden="true" />
             {{ loading ? "解析中…" : "选择本地文件" }}
           </button>
           <span
@@ -444,10 +447,11 @@ onBeforeUnmount(() => {
           />
           <button
             type="button"
-            class="ink-btn shrink-0 px-2 py-1 text-[11px]"
+            class="ink-btn shrink-0 rounded-xl px-2 py-1 text-[11px]"
             :disabled="loading"
             @click="reparse"
           >
+            <RefreshCw :size="13" :stroke-width="1.75" aria-hidden="true" />
             重新解析
           </button>
         </div>
@@ -530,7 +534,7 @@ onBeforeUnmount(() => {
         </p>
         <p
           v-if="!chapters.length"
-          class="font-serif-book px-3 py-8 text-center text-xs text-ink-secondary"
+          class="px-3 py-8 text-center text-xs font-medium text-ink-secondary"
         >
           未解析到章节，请调整章节正则后重试。
         </p>
@@ -554,7 +558,7 @@ onBeforeUnmount(() => {
             </span>
             <div class="min-w-0 flex-1">
               <p
-                class="font-serif-book truncate text-xs"
+                class="truncate text-xs font-medium leading-relaxed"
                 :title="chapter.chapterTitle || chapter.chapterUrl"
               >
                 {{ chapter.chapterTitle || chapter.chapterUrl }}
@@ -577,7 +581,7 @@ onBeforeUnmount(() => {
         v-else
         class="flex min-h-0 flex-1 flex-col items-center justify-center px-6 text-center"
       >
-        <p class="font-serif-book text-sm text-ink-secondary">
+        <p class="text-sm font-medium text-ink-secondary">
           {{ loading ? "正在解析…" : "选择或拖入本地小说文件" }}
         </p>
         <p
@@ -597,18 +601,20 @@ onBeforeUnmount(() => {
         <div class="flex items-center gap-2">
           <button
             type="button"
-            class="ink-btn px-2.5 py-1 text-xs"
+            class="ink-btn rounded-xl px-2.5 py-1 text-xs"
             :disabled="importing"
             @click="close"
           >
+            <X :size="14" :stroke-width="1.75" aria-hidden="true" />
             取消
           </button>
           <button
             type="button"
-            class="ink-btn ink-btn-solid px-2.5 py-1 text-xs"
+            class="ink-btn ink-btn-solid rounded-xl px-2.5 py-1 text-xs"
             :disabled="!canEnqueue"
             @click="enqueue"
           >
+            <ListPlus :size="14" :stroke-width="1.75" aria-hidden="true" />
             {{ importing ? "入队中…" : "加入合成队列" }}
           </button>
         </div>
@@ -620,5 +626,9 @@ onBeforeUnmount(() => {
 <style scoped>
 .ink-import-backdrop {
   background: rgb(20 20 19 / 35%);
+}
+
+.ink-import-panel {
+  box-shadow: var(--studio-shadow-md);
 }
 </style>

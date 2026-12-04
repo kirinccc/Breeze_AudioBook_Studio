@@ -69,10 +69,15 @@ def _as_int(value: Any, default: int = 0) -> int:
 
 
 def build_ffmetadata(
-    book_title: str, chapters: Sequence[Mapping[str, Any]]
+    book_title: str,
+    chapters: Sequence[Mapping[str, Any]],
+    *,
+    author: str = "",
 ) -> str:
     """Return an ``;FFMETADATA1`` document with one chapter block per item."""
     lines = [";FFMETADATA1", f"title={_escape_metadata_value(book_title)}"]
+    if str(author or "").strip():
+        lines.append(f"artist={_escape_metadata_value(str(author).strip())}")
     for chapter in chapters or []:
         title = _mapping_value(
             chapter, "chapterTitle", "chapter_title", "title", default=""
@@ -179,11 +184,32 @@ def export_book_audio(
     bitrate: str = "128k",
     on_progress: Callable[[int, int, str], None] | None = None,
     is_cancelled: Callable[[], bool] | None = None,
+    title: str = "",
+    author: str = "",
+    cover_path: str = "",
+    chapter_gap_ms: int = 0,
 ) -> dict[str, Any]:
     """Export every ready chapter of ``book_hash`` to one MP3 or M4B file."""
     format_name = str(fmt or "").strip().lower()
     if format_name not in _FORMATS:
         raise ValueError(f"Unsupported export format: {fmt!r}")
+
+    try:
+        gap_ms = int(chapter_gap_ms)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "chapter_gap_ms must be an integer between 0 and 5000"
+        ) from exc
+    if not 0 <= gap_ms <= 5000:
+        raise ValueError("chapter_gap_ms must be between 0 and 5000")
+
+    cover_file = Path(str(cover_path or "").strip()).expanduser()
+    has_cover = bool(str(cover_path or "").strip())
+    if has_cover and not cover_file.is_file():
+        raise ValueError(f"Cover image not found: {cover_file}")
+
+    author_text = str(author or "").strip()
+    requested_title = str(title or "").strip()
 
     ffmpeg = resolve_ffmpeg_bin(ffmpeg_bin)
     cancelled = is_cancelled or (lambda: False)
@@ -218,6 +244,7 @@ def export_book_audio(
 
     book = pack_store.get_book(book_hash) or {}
     book_title = str(book.get("book_title") or "").strip() or "book"
+    resolved_title = requested_title or book_title
 
     target_dir = (
         Path(output_dir).expanduser()
@@ -226,7 +253,7 @@ def export_book_audio(
     )
     target_dir.mkdir(parents=True, exist_ok=True)
     out_name = (
-        f"{_safe_filename(book_title)}_{str(book_hash).lower()[:8]}.{format_name}"
+        f"{_safe_filename(resolved_title)}_{str(book_hash).lower()[:8]}.{format_name}"
     )
     out_path = target_dir / out_name
 
@@ -301,6 +328,10 @@ def export_book_audio(
             if not chapter_files:
                 continue
 
+            if gap_ms > 0 and chapters_exported > 0:
+                concat_files.append(silence_path(gap_ms))
+                total_duration_ms += gap_ms
+
             start_ms = total_duration_ms
             total_duration_ms += chapter_duration_ms
             metadata_chapters.append(
@@ -333,16 +364,38 @@ def export_book_audio(
                 "0",
                 "-i",
                 str(concat_path),
-                "-c:a",
-                "libmp3lame",
-                "-b:a",
-                bitrate,
-                str(out_path),
             ]
+            if has_cover:
+                cmd.extend(["-i", str(cover_file)])
+            cmd.extend(["-map", "0:a"])
+            if has_cover:
+                cmd.extend(
+                    [
+                        "-map",
+                        "1:v",
+                        "-c:v",
+                        "copy",
+                        "-id3v2_version",
+                        "3",
+                        "-metadata:s:v",
+                        "title=Album cover",
+                        "-metadata:s:v",
+                        "comment=Cover (front)",
+                    ]
+                )
+            cmd.extend(["-c:a", "libmp3lame", "-b:a", bitrate])
+            if has_cover or requested_title:
+                cmd.extend(["-metadata", f"title={resolved_title}"])
+            if author_text:
+                cmd.extend(["-metadata", f"artist={author_text}"])
+            cmd.append(str(out_path))
         else:
             metadata_path = temp_dir / "ffmetadata.txt"
             metadata_path.write_text(
-                build_ffmetadata(book_title, metadata_chapters), encoding="utf-8"
+                build_ffmetadata(
+                    resolved_title, metadata_chapters, author=author_text
+                ),
+                encoding="utf-8",
             )
             cmd = [
                 ffmpeg,
@@ -355,20 +408,44 @@ def export_book_audio(
                 str(concat_path),
                 "-i",
                 str(metadata_path),
-                "-map",
-                "0:a",
-                "-map_metadata",
-                "1",
-                "-c:a",
-                "aac",
-                "-b:a",
-                bitrate,
-                "-movflags",
-                "+faststart",
-                "-f",
-                "ipod",
-                str(out_path),
             ]
+            if has_cover:
+                cmd.extend(["-i", str(cover_file)])
+            cmd.extend(["-map", "0:a"])
+            if has_cover:
+                cmd.extend(["-map", "2:v"])
+            cmd.extend(
+                [
+                    "-map_metadata",
+                    "1",
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    bitrate,
+                ]
+            )
+            if has_cover:
+                cmd.extend(
+                    [
+                        "-c:v",
+                        "copy",
+                        "-disposition:v:0",
+                        "attached_pic",
+                    ]
+                )
+            if requested_title and not has_cover:
+                cmd.extend(["-metadata", f"title={resolved_title}"])
+            if author_text:
+                cmd.extend(["-metadata", f"artist={author_text}"])
+            cmd.extend(
+                [
+                    "-movflags",
+                    "+faststart",
+                    "-f",
+                    "ipod",
+                    str(out_path),
+                ]
+            )
 
         result = _run_ffmpeg(cmd)
         if result.returncode != 0:

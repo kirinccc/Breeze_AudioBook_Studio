@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { FileBox, FileCog, FolderOpen, X } from "lucide-vue-next";
 import { onBeforeUnmount, ref, watch } from "vue";
 
 import { api, bridge } from "../api/client";
@@ -141,11 +142,11 @@ onBeforeUnmount(() => {
       role="dialog"
       aria-modal="true"
       aria-labelledby="first-run-title"
-      class="ink-card w-full max-w-lg p-5"
+      class="studio-modal-card w-full max-w-lg rounded-2xl p-6"
     >
       <div class="flex items-start justify-between gap-3">
         <div>
-          <h2 id="first-run-title" class="font-serif-book text-base text-ink-text">
+          <h2 id="first-run-title" class="text-base font-semibold text-ink-text">
             首次配置本地引擎
           </h2>
           <p class="mt-1 text-xs text-ink-secondary">
@@ -154,15 +155,13 @@ onBeforeUnmount(() => {
         </div>
         <button
           type="button"
-          class="ink-close-btn"
+          class="ink-close-btn rounded-xl"
           aria-label="关闭"
           title="关闭"
           :disabled="saving"
           @click="close"
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
+          <X :size="16" :stroke-width="1.75" aria-hidden="true" />
         </button>
       </div>
 
@@ -179,10 +178,11 @@ onBeforeUnmount(() => {
             />
             <button
               type="button"
-              class="ink-btn shrink-0"
+              class="ink-btn shrink-0 rounded-xl"
               :disabled="saving"
               @click="chooseBinary"
             >
+              <FileCog :size="15" :stroke-width="1.75" aria-hidden="true" />
               选择文件
             </button>
           </div>
@@ -200,10 +200,11 @@ onBeforeUnmount(() => {
             />
             <button
               type="button"
-              class="ink-btn shrink-0"
+              class="ink-btn shrink-0 rounded-xl"
               :disabled="saving"
               @click="chooseModel"
             >
+              <FileBox :size="15" :stroke-width="1.75" aria-hidden="true" />
               选择文件
             </button>
           </div>
@@ -221,16 +222,17 @@ onBeforeUnmount(() => {
             />
             <button
               type="button"
-              class="ink-btn shrink-0"
+              class="ink-btn shrink-0 rounded-xl"
               :disabled="saving"
               @click="chooseVoicesDir"
             >
+              <FolderOpen :size="15" :stroke-width="1.75" aria-hidden="true" />
               选择目录
             </button>
           </div>
         </label>
 
-        <div class="flex items-center justify-between gap-3 rounded border border-ink-line px-3 py-2">
+        <div class="flex items-center justify-between gap-3 rounded-xl border border-ink-line px-4 py-3">
           <div>
             <p class="text-sm text-ink-text">保存后自动启动引擎</p>
             <p class="mt-0.5 text-xs text-ink-secondary">
@@ -243,10 +245,10 @@ onBeforeUnmount(() => {
         <p v-if="error" class="ink-seal">{{ error }}</p>
       </div>
 
-      <div class="mt-5 flex items-center justify-end gap-2">
+      <div class="mt-6 flex items-center justify-end gap-2">
         <button
           type="button"
-          class="ink-btn"
+          class="ink-btn rounded-xl"
           :disabled="saving"
           @click="close"
         >
@@ -254,7 +256,7 @@ onBeforeUnmount(() => {
         </button>
         <button
           type="button"
-          class="ink-btn ink-btn-solid"
+          class="ink-btn ink-btn-solid rounded-xl"
           :disabled="saving"
           @click="save"
         >
@@ -279,7 +281,7 @@ onBeforeUnmount(() => {
   height: 26px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 10px;
   background: transparent;
   color: var(--ink-text-secondary);
   cursor: pointer;
@@ -309,9 +311,9 @@ onBeforeUnmount(() => {
 
 .ink-seal {
   display: inline-block;
-  padding: 0.25rem 0.5rem;
+  padding: 0.25rem 0.6rem;
   border: 1px solid var(--ink-line);
-  border-radius: 4px;
+  border-radius: 10px;
   color: var(--ink-semantic-err);
   font-size: 0.75rem;
   line-height: 1.4;

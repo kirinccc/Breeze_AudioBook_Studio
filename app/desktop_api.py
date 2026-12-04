@@ -9,10 +9,12 @@ middleware in :mod:`app.main`.  Every runtime dependency is read lazily from
 from __future__ import annotations
 
 import asyncio
+import base64
 import dataclasses
 import hashlib
 import io
 import json
+import math
 import re
 import secrets
 import time
@@ -22,7 +24,7 @@ from urllib.parse import urlparse
 
 import httpx
 import segno
-from fastapi import APIRouter, Body, HTTPException, Request
+from fastapi import APIRouter, Body, HTTPException, Request, Response
 
 from .config import (
     StudioConfig,
@@ -34,12 +36,29 @@ from .config import (
     save_config,
 )
 from .net_utils import detect_lan_ips
-from .pipeline.audio_post import SAMPLE_RATE, pcm_to_wav_bytes, strip_wav_header_if_needed
+from .pipeline.audio_post import (
+    SAMPLE_RATE,
+    concatenate_pcm_with_pauses,
+    encode_pcm_to_format,
+    inspect_reference_audio,
+    ogg_opus_duration_ms,
+    pcm_duration_ms,
+    pcm_to_wav_bytes,
+    postprocess_pcm_to_opus,
+    strip_wav_header_if_needed,
+    transcode_and_trim_to_wav,
+)
 from .pipeline.exporter import ExportCancelledError, export_book_audio
 from .pipeline.importer import parse_local_book
+from .pipeline.quality_gate import transcribe_wav_bytes
 from .pipeline.splitter import compute_content_digest
 from .pipeline.worker import StudioWorker
 from .providers.base import TtsProvider
+from .schemas import (
+    SegmentRegenResponse,
+    SegmentTakesResponse,
+    VoiceProfile,
+)
 from .store.cast_store import CastStore
 from .store.pack_store import ActiveChapterError, PackStore
 from .store.voice_store import VoiceStore
@@ -139,6 +158,353 @@ async def _request_payload(request: Request) -> dict[str, Any]:
     return payload
 
 
+_DEFAULT_SAMPLE_TEXT = (
+    "你好，这是一段音色试听样音，用于展示当前声音的质感与节奏。"
+)
+_VALID_GENDERS = frozenset({"M", "F", "U"})
+
+
+def _legal_cfg(value: Any) -> float | None:
+    """Return a guidance scale if it is numeric and inside ``[1.0, 4.5]``."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        cfg = float(value)
+    except (TypeError, ValueError):
+        return None
+    return cfg if 1.0 <= cfg <= 4.5 else None
+
+
+def _require_cfg(value: Any, *, field: str = "default_cfg") -> float | None:
+    """Strictly parse a JSON guidance scale, raising ``ValueError`` if illegal."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{field} must be a number between 1.0 and 4.5")
+    cfg = float(value)
+    if not 1.0 <= cfg <= 4.5:
+        raise ValueError(f"{field} must be between 1.0 and 4.5")
+    return cfg
+
+
+def _optional_segment_cfg(value: Any, *, field: str = "cfgScale") -> float | None:
+    """Parse an optional per-segment guidance scale in ``[1.0, 3.5]``."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{field} must be a number between 1.0 and 3.5")
+    cfg = float(value)
+    if not 1.0 <= cfg <= 3.5:
+        raise ValueError(f"{field} must be between 1.0 and 3.5")
+    return cfg
+
+
+def _parse_form_cfg(value: Any, *, field: str = "defaultCfg") -> float | None:
+    """Parse an optional multipart/form guidance scale (strings allowed)."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if isinstance(value, bool):
+        raise ValueError(f"{field} must be a number between 1.0 and 4.5")
+    try:
+        cfg = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{field} must be between 1.0 and 4.5") from exc
+    if not 1.0 <= cfg <= 4.5:
+        raise ValueError(f"{field} must be between 1.0 and 4.5")
+    return cfg
+
+
+_INSPECT_ID_RE = re.compile(r"^insp_[0-9a-f]{12}$")
+_PLAYGROUND_MIME_TYPES = {
+    "opus": "audio/ogg",
+    "mp3": "audio/mpeg",
+    "wav": "audio/wav",
+}
+_DEFAULT_PAUSE_MS = 350
+_MAX_PAUSE_MS = 3000
+_MAX_DIALOGUE_LINES = 30
+
+
+def _optional_seconds(value: Any, field: str) -> float | None:
+    """Parse an optional trim boundary (seconds) from JSON or form data."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise ValueError(f"{field} must be a number")
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        value = text
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{field} must be a number") from exc
+    if not math.isfinite(seconds):
+        raise ValueError(f"{field} must be a finite number")
+    return seconds
+
+
+def _optional_seed(value: Any) -> int | None:
+    """Parse an optional integer seed from JSON or form data."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise ValueError("seed must be an integer")
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            return int(text)
+        except ValueError as exc:
+            raise ValueError("seed must be an integer") from exc
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    raise ValueError("seed must be an integer")
+
+
+def _playground_format(value: Any) -> str:
+    """Normalise a playground output format, defaulting to Ogg/Opus."""
+    fmt = _text(value, "opus").lower()
+    if fmt not in _PLAYGROUND_MIME_TYPES:
+        raise ValueError("format must be one of opus, mp3, wav")
+    return fmt
+
+
+def _optional_pause_ms(value: Any) -> int:
+    """Parse a dialogue pause duration in ``[0, 3000]`` ms (default 350)."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return _DEFAULT_PAUSE_MS
+    if isinstance(value, bool):
+        raise ValueError("pauseAfterMs must be an integer between 0 and 3000")
+    if isinstance(value, float) and not value.is_integer():
+        raise ValueError("pauseAfterMs must be an integer between 0 and 3000")
+    try:
+        pause = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "pauseAfterMs must be an integer between 0 and 3000"
+        ) from exc
+    if not 0 <= pause <= _MAX_PAUSE_MS:
+        raise ValueError("pauseAfterMs must be between 0 and 3000")
+    return pause
+
+
+def _looks_like_wav(data: bytes) -> bool:
+    return (
+        len(data) >= 12
+        and bytes(data[:4]) == b"RIFF"
+        and bytes(data[8:12]) == b"WAVE"
+    )
+
+
+def _inspect_wav_path(voice_store: VoiceStore, inspect_id: str) -> Path:
+    if not _INSPECT_ID_RE.fullmatch(inspect_id or ""):
+        raise HTTPException(status_code=400, detail="Invalid inspectId")
+    return voice_store.seed_wavs_dir / f"{inspect_id}.wav"
+
+
+def _read_inspect_wav(voice_store: VoiceStore, inspect_id: str) -> bytes:
+    path = _inspect_wav_path(voice_store, inspect_id)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Inspect audio not found")
+    try:
+        return path.read_bytes()
+    except OSError as exc:
+        raise HTTPException(
+            status_code=404, detail=f"Unable to read inspect audio: {exc}"
+        ) from exc
+
+
+async def _prepare_clone_audio(
+    audio_bytes: bytes,
+    *,
+    start_sec: float | None,
+    end_sec: float | None,
+    config: StudioConfig,
+) -> bytes:
+    """Keep RIFF WAV input as-is, otherwise transcode/trim to 24 kHz WAV."""
+    if not audio_bytes:
+        raise HTTPException(status_code=400, detail="WAV file is empty")
+    if bool(_looks_like_wav(audio_bytes)) and start_sec is None and end_sec is None:
+        return audio_bytes
+    try:
+        wav_bytes, _original, _trimmed = await asyncio.to_thread(
+            transcode_and_trim_to_wav,
+            audio_bytes,
+            start_sec=start_sec,
+            end_sec=end_sec,
+            ffmpeg_bin=config.ffmpeg_bin,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return wav_bytes
+
+
+
+def _voice_profile(voice_store: VoiceStore, entry: dict[str, Any]) -> VoiceProfile:
+    """Build the public profile for a raw catalog/upstream entry."""
+    voice_id = _text(entry.get("voice_id") or entry.get("id"))
+    is_narrator = _coerce_bool(entry.get("is_narrator"))
+    return VoiceProfile(
+        voice_id=voice_id,
+        name=_text(entry.get("name"), voice_id),
+        description=_text(entry.get("description")),
+        voice_type=_text(entry.get("voice_type"), "personal"),
+        gender=_text(entry.get("gender"), "U"),
+        age=_text(
+            entry.get("age") or entry.get("ageGroup") or entry.get("age_group")
+        ),
+        tags=_coerce_tags(entry.get("tags")),
+        is_narrator=is_narrator,
+        language=_text(entry.get("language"), "zh"),
+        category=_text(entry.get("category"))
+        or ("narrator" if is_narrator else "character"),
+        source=_text(entry.get("source"), "custom"),
+        favorite=_coerce_bool(entry.get("favorite")),
+        default_cfg=_legal_cfg(entry.get("default_cfg")),
+        sample_text=_text(entry.get("sample_text")),
+        has_sample=bool(voice_id) and voice_store.has_sample(voice_id),
+    )
+
+
+def _find_preset(voice_id: str) -> Any:
+    for preset in DEFAULT_VOICES:
+        if preset.voice_id == voice_id:
+            return preset
+    return None
+
+
+async def _encode_opus(pcm: bytes, rate: int, config: StudioConfig) -> tuple[bytes, int, bytes]:
+    """Encode PCM/WAV to Ogg/Opus, returning ``(pcm, rate, opus)``."""
+    pcm, rate = strip_wav_header_if_needed(pcm, SAMPLE_RATE)
+    opus = await asyncio.to_thread(
+        postprocess_pcm_to_opus, pcm, rate, ffmpeg_bin=config.ffmpeg_bin
+    )
+    return pcm, rate, opus
+
+
+def _validate_patch_updates(payload: dict[str, Any]) -> dict[str, Any]:
+    """Validate and normalise a ``PATCH /voices/{id}`` payload."""
+    string_fields = {
+        "name": "name",
+        "description": "description",
+        "age": "age",
+        "language": "language",
+        "category": "category",
+    }
+    updates: dict[str, Any] = {}
+    for key, field in string_fields.items():
+        if key not in payload:
+            continue
+        value = payload[key]
+        if not isinstance(value, str):
+            raise HTTPException(status_code=400, detail=f"{key} must be a string")
+        updates[field] = value
+
+    sample_key = (
+        "sample_text" if "sample_text" in payload else "sampleText"
+        if "sampleText" in payload
+        else ""
+    )
+    if sample_key:
+        value = payload[sample_key]
+        if not isinstance(value, str):
+            raise HTTPException(status_code=400, detail="sample_text must be a string")
+        updates["sample_text"] = value
+
+    if "gender" in payload:
+        value = payload["gender"]
+        if not isinstance(value, str) or value.upper() not in _VALID_GENDERS:
+            raise HTTPException(
+                status_code=400, detail="gender must be one of M, F, U"
+            )
+        updates["gender"] = value.upper()
+
+    if "tags" in payload:
+        value = payload["tags"]
+        if not isinstance(value, list) or any(
+            not isinstance(item, str) for item in value
+        ):
+            raise HTTPException(
+                status_code=400, detail="tags must be a list of strings"
+            )
+        updates["tags"] = list(value)
+
+    for alias in ("is_narrator", "isNarrator"):
+        if alias in payload:
+            value = payload[alias]
+            if not isinstance(value, bool):
+                raise HTTPException(status_code=400, detail="is_narrator must be a boolean")
+            updates["is_narrator"] = value
+            break
+
+    if "favorite" in payload:
+        value = payload["favorite"]
+        if not isinstance(value, bool):
+            raise HTTPException(status_code=400, detail="favorite must be a boolean")
+        updates["favorite"] = value
+
+    cfg_alias = (
+        "default_cfg" if "default_cfg" in payload else "defaultCfg"
+        if "defaultCfg" in payload
+        else ""
+    )
+    if cfg_alias:
+        try:
+            updates["default_cfg"] = _require_cfg(payload[cfg_alias])
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return updates
+
+
+def _validate_bake_overrides(raw: Any) -> dict[str, dict[str, Any]]:
+    """Validate the optional per-preset overrides of the bake endpoint."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise HTTPException(status_code=400, detail="overrides must be an object")
+    validated: dict[str, dict[str, Any]] = {}
+    for voice_id, item in raw.items():
+        if not isinstance(item, dict):
+            raise HTTPException(
+                status_code=400, detail="Each override must be an object"
+            )
+        entry: dict[str, Any] = {}
+        if "seed" in item:
+            seed = item["seed"]
+            if isinstance(seed, bool) or not isinstance(seed, int):
+                raise HTTPException(
+                    status_code=400, detail="override seed must be an integer"
+                )
+            entry["seed"] = seed
+        if "description" in item:
+            if not isinstance(item["description"], str):
+                raise HTTPException(
+                    status_code=400, detail="override description must be a string"
+                )
+            entry["description"] = item["description"]
+        if "sampleText" in item:
+            if not isinstance(item["sampleText"], str):
+                raise HTTPException(
+                    status_code=400, detail="override sampleText must be a string"
+                )
+            entry["sampleText"] = item["sampleText"]
+        if "cfgScale" in item:
+            try:
+                entry["cfgScale"] = _require_cfg(
+                    item["cfgScale"], field="override cfgScale"
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        validated[str(voice_id)] = entry
+    return validated
+
+
 # ---------------------------------------------------------------------------
 # Router factory
 # ---------------------------------------------------------------------------
@@ -191,6 +557,55 @@ def create_desktop_router() -> APIRouter:
             "pid": None,
             "uptime_sec": 0.0,
             "last_error": "",
+        }
+
+    @router.post("/engine/graceful-restart")
+    async def engine_graceful_restart(request: Request) -> dict[str, Any]:
+        supervisor = _supervisor(request)
+        if supervisor is None:
+            raise HTTPException(
+                status_code=400, detail="Engine supervisor is unavailable"
+            )
+        state = request.app.state
+        worker = getattr(state, "worker", None)
+        pending = getattr(state, "graceful_restart_task", None)
+        if pending is not None and not pending.done():
+            return {
+                "scheduled": True,
+                "restarted": False,
+                "status": supervisor.status(),
+            }
+        if worker is not None and int(worker.active_slots or 0) > 0:
+            was_paused = bool(worker.is_paused)
+            worker.pause()
+
+            async def _restart_when_idle() -> None:
+                deadline = time.monotonic() + 120.0
+                try:
+                    while (
+                        int(worker.active_slots or 0) > 0
+                        and time.monotonic() < deadline
+                    ):
+                        await asyncio.sleep(0.05)
+                    await asyncio.to_thread(supervisor.restart, wait=False)
+                finally:
+                    if not was_paused:
+                        worker.resume()
+                    state.graceful_restart_task = None
+
+            state.graceful_restart_task = asyncio.create_task(
+                _restart_when_idle()
+            )
+            return {
+                "scheduled": True,
+                "restarted": False,
+                "status": supervisor.status(),
+            }
+        await asyncio.to_thread(supervisor.restart, wait=False)
+        return {
+            "scheduled": False,
+            "restarted": True,
+            "status": supervisor.status(),
         }
 
     @router.post("/engine/{action}")
@@ -252,10 +667,20 @@ def create_desktop_router() -> APIRouter:
         state = request.app.state
         config = _config(state)
         path = _config_path(state)
+        pack_store = getattr(state, "pack_store", None)
+        active_data_dir = (
+            Path(pack_store.data_dir)
+            if pack_store is not None
+            else config.resolved_data_dir()
+        )
         return {
             "config": masked_config_dict(config),
             "configPath": str(path),
             "workspaceDir": str(resolve_workspace_dir(path)),
+            "resolvedDataDir": str(active_data_dir),
+            "resolvedExportDir": str(
+                config.resolved_export_dir(active_data_dir)
+            ),
         }
 
     @router.put("/config")
@@ -269,6 +694,13 @@ def create_desktop_router() -> APIRouter:
         save_config(new_config, path)
         for field in dataclasses.fields(StudioConfig):
             setattr(config, field.name, getattr(new_config, field.name))
+        voice_store = getattr(state, "voice_store", None)
+        update_dirs = getattr(voice_store, "update_dirs", None)
+        if callable(update_dirs):
+            update_dirs(
+                config.resolved_voices_dir(),
+                config.resolved_seed_wavs_dir(),
+            )
         supervisor = _supervisor(request)
         if supervisor is not None:
             supervisor.update_config(config)
@@ -626,8 +1058,34 @@ def create_desktop_router() -> APIRouter:
             raise HTTPException(
                 status_code=400, detail="contentDigests must be a list"
             )
-        output_dir = _text(body.get("outputDir"), "") or None
+        output_dir = (
+            _text(body.get("outputDir"), "")
+            or str(config.resolved_export_dir(pack_store.data_dir))
+        )
         bitrate = _text(body.get("bitrate"), config.mp3_bitrate)
+
+        title = _text(body.get("title"), "")
+        author = _text(body.get("author"), "")
+        cover_path = _text(body.get("coverPath"), "")
+        if cover_path and not Path(cover_path).expanduser().is_file():
+            raise HTTPException(
+                status_code=400,
+                detail=f"Cover image not found: {cover_path}",
+            )
+        raw_gap = body.get("chapterGapMs", 0)
+        if raw_gap is None:
+            raw_gap = 0
+        if isinstance(raw_gap, bool) or not isinstance(raw_gap, int):
+            raise HTTPException(
+                status_code=400,
+                detail="chapterGapMs must be an integer between 0 and 5000",
+            )
+        chapter_gap_ms = int(raw_gap)
+        if not 0 <= chapter_gap_ms <= 5000:
+            raise HTTPException(
+                status_code=400,
+                detail="chapterGapMs must be between 0 and 5000",
+            )
 
         async def runner(ctx: TaskContext) -> dict[str, Any]:
             try:
@@ -640,6 +1098,10 @@ def create_desktop_router() -> APIRouter:
                     output_dir=output_dir,
                     ffmpeg_bin=config.ffmpeg_bin,
                     bitrate=bitrate,
+                    title=title,
+                    author=author,
+                    cover_path=cover_path,
+                    chapter_gap_ms=chapter_gap_ms,
                     on_progress=lambda current, total, message: ctx.update(
                         current=current, total=total, message=message
                     ),
@@ -692,6 +1154,18 @@ def create_desktop_router() -> APIRouter:
         speaker = payload.get("speaker")
         voice_id = payload.get("voiceId")
         emotion = payload.get("emotion")
+        try:
+            cfg_scale = _optional_segment_cfg(
+                payload.get("cfgScale", payload.get("cfg_scale"))
+            )
+            raw_pause = payload.get(
+                "pauseAfterMs", payload.get("pause_after_ms")
+            )
+            pause_after_ms = (
+                None if raw_pause is None else _optional_pause_ms(raw_pause)
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         async def runner(ctx: TaskContext) -> dict[str, Any]:
             latest_pack_version = 0
@@ -706,6 +1180,8 @@ def create_desktop_router() -> APIRouter:
                     speaker=speaker,
                     voice_id=voice_id,
                     emotion=emotion,
+                    cfg_scale=cfg_scale,
+                    pause_after_ms=pause_after_ms,
                 )
                 latest_pack_version = int(
                     (result or {}).get("packVersion") or latest_pack_version
@@ -730,6 +1206,114 @@ def create_desktop_router() -> APIRouter:
             total=len(segment_ids),
             message="Batch regenerating segments",
         )
+
+    # ------------------------------------------------------------------
+    # 11b. Single-segment timing and take history
+    # ------------------------------------------------------------------
+    @router.patch(
+        "/packs/{book_hash}/{content_digest}/segments/{segment_id}/timing"
+    )
+    async def update_segment_timing(
+        request: Request,
+        book_hash: str,
+        content_digest: str,
+        segment_id: str,
+        payload: dict[str, Any] = Body(...),
+    ) -> SegmentRegenResponse:
+        worker: StudioWorker = request.app.state.worker
+        raw_pause = payload.get("pauseAfterMs")
+        if raw_pause is None:
+            raise HTTPException(
+                status_code=400, detail="pauseAfterMs is required"
+            )
+        try:
+            pause_after_ms = _optional_pause_ms(raw_pause)
+            result = await worker.update_segment_timing(
+                book_hash, content_digest, segment_id, pause_after_ms
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(
+                status_code=404, detail=str(exc) or "Pack not found"
+            ) from exc
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=404, detail=f"Segment not found: {exc}"
+            ) from exc
+        return SegmentRegenResponse.model_validate(result)
+
+    @router.get(
+        "/packs/{book_hash}/{content_digest}/segments/{segment_id}/takes",
+        response_model=SegmentTakesResponse,
+    )
+    async def list_segment_takes(
+        request: Request,
+        book_hash: str,
+        content_digest: str,
+        segment_id: str,
+    ) -> SegmentTakesResponse:
+        pack_store: PackStore = request.app.state.pack_store
+        try:
+            payload = pack_store.load_takes(
+                book_hash, content_digest, segment_id
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return SegmentTakesResponse.model_validate(payload)
+
+    @router.get(
+        "/packs/{book_hash}/{content_digest}/segments/{segment_id}"
+        "/takes/{take_id}.opus"
+    )
+    async def get_segment_take_audio(
+        request: Request,
+        book_hash: str,
+        content_digest: str,
+        segment_id: str,
+        take_id: str,
+    ) -> Response:
+        pack_store: PackStore = request.app.state.pack_store
+        try:
+            data = pack_store.read_take_bytes(
+                book_hash, content_digest, segment_id, take_id
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(
+                status_code=404, detail=str(exc) or "Take not found"
+            ) from exc
+        return Response(content=data, media_type="audio/ogg")
+
+    @router.post(
+        "/packs/{book_hash}/{content_digest}/segments/{segment_id}"
+        "/takes/{take_id}/activate",
+        response_model=SegmentRegenResponse,
+    )
+    async def activate_segment_take(
+        request: Request,
+        book_hash: str,
+        content_digest: str,
+        segment_id: str,
+        take_id: str,
+    ) -> SegmentRegenResponse:
+        worker: StudioWorker = request.app.state.worker
+        try:
+            result = await worker.activate_segment_take(
+                book_hash, content_digest, segment_id, take_id
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(
+                status_code=404, detail=str(exc) or "Take not found"
+            ) from exc
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=404, detail=f"Take not found: {exc}"
+            ) from exc
+        return SegmentRegenResponse.model_validate(result)
 
     # ------------------------------------------------------------------
     # 12. Cast-wide regeneration
@@ -946,6 +1530,7 @@ def create_desktop_router() -> APIRouter:
         else:
             selected = list(DEFAULT_VOICES)
         force = _coerce_bool(body.get("force"), default=False)
+        overrides = _validate_bake_overrides(body.get("overrides"))
 
         async def runner(ctx: TaskContext) -> dict[str, Any]:
             known = [dict(entry) for entry in voice_store.load_catalog()]
@@ -962,11 +1547,16 @@ def create_desktop_router() -> APIRouter:
                         message=f"Skipped existing voice: {preset.name}",
                     )
                     continue
+                override = overrides.get(preset.voice_id) or {}
+                description = override.get("description", preset.description)
+                sample_text = override.get("sampleText", preset.sample_text)
+                seed = override.get("seed", preset.seed)
+                cfg_scale = override.get("cfgScale", config.default_design_cfg)
                 raw = await provider.synthesize_design_pcm(
-                    text=preset.sample_text,
-                    voice_description=preset.description,
-                    cfg_scale=config.default_design_cfg,
-                    seed=preset.seed,
+                    text=sample_text,
+                    voice_description=description,
+                    cfg_scale=cfg_scale,
+                    seed=seed,
                 )
                 pcm, rate = strip_wav_header_if_needed(raw, SAMPLE_RATE)
                 wav = pcm_to_wav_bytes(pcm, rate)
@@ -978,15 +1568,15 @@ def create_desktop_router() -> APIRouter:
                 registered = await provider.register_voice(
                     name=preset.name,
                     ref_audio_wav=wav,
-                    ref_text=preset.sample_text,
-                    description=preset.description,
+                    ref_text=sample_text,
+                    description=description,
                     metadata={
                         "voice_id": voice_id,
                         "voice_type": "personal",
                         "gender": preset.gender,
                         "age": preset.age,
-                        "cfg_scale": str(config.default_design_cfg),
-                        "seed": str(preset.seed),
+                        "cfg_scale": str(cfg_scale),
+                        "seed": str(seed),
                     },
                 )
                 upstream_id = _text(
@@ -995,17 +1585,36 @@ def create_desktop_router() -> APIRouter:
                 )
                 if upstream_id and voice_store.is_safe_voice_id(upstream_id):
                     voice_id = upstream_id
+                extra: dict[str, Any] = {
+                    "language": preset.language,
+                    "category": preset.category,
+                    "source": "preset",
+                }
+                if "cfgScale" in override:
+                    extra["default_cfg"] = cfg_scale
                 saved = voice_store.save_voice_metadata(
                     voice_id=voice_id,
                     name=preset.name,
-                    description=preset.description,
+                    description=description,
                     voice_type="personal",
                     gender=preset.gender,
                     age=preset.age,
-                    sample_text=preset.sample_text,
+                    sample_text=sample_text,
                     tags=list(preset.tags),
                     is_narrator=preset.is_narrator,
+                    **extra,
                 )
+                # A missing sample cache must never block the saved voice.
+                try:
+                    opus = await asyncio.to_thread(
+                        postprocess_pcm_to_opus,
+                        pcm,
+                        rate,
+                        ffmpeg_bin=config.ffmpeg_bin,
+                    )
+                    voice_store.write_sample_opus(voice_id, opus)
+                except Exception:  # noqa: BLE001 - sample cache is best effort
+                    pass
                 known.append(dict(saved))
                 baked += 1
                 ctx.update(
@@ -1033,19 +1642,194 @@ def create_desktop_router() -> APIRouter:
     # ------------------------------------------------------------------
     # 15. Personal voice clone / custom voice delete
     # ------------------------------------------------------------------
+    @router.post("/voices/clone/inspect")
+    async def inspect_clone_reference(request: Request) -> dict[str, Any]:
+        state = request.app.state
+        voice_store: VoiceStore = state.voice_store
+        config: StudioConfig = state.config
+
+        start_sec: float | None = None
+        end_sec: float | None = None
+        if _content_type(request) == "multipart/form-data":
+            form = await request.form()
+            upload = form.get("file")
+            if upload is None or not hasattr(upload, "read"):
+                raise HTTPException(
+                    status_code=400, detail="file upload is required"
+                )
+            audio_bytes = await upload.read()
+            raw_start = (
+                form.get("startSec")
+                if form.get("startSec") is not None
+                else form.get("start_sec")
+            )
+            raw_end = (
+                form.get("endSec")
+                if form.get("endSec") is not None
+                else form.get("end_sec")
+            )
+            try:
+                start_sec = _optional_seconds(raw_start, "startSec")
+                end_sec = _optional_seconds(raw_end, "endSec")
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        else:
+            body = await _request_payload(request)
+            file_path = _text(body.get("filePath"))
+            if not file_path:
+                raise HTTPException(
+                    status_code=400, detail="filePath is required"
+                )
+            try:
+                audio_bytes = Path(file_path).expanduser().read_bytes()
+            except FileNotFoundError as exc:
+                raise HTTPException(
+                    status_code=400, detail=f"Audio file not found: {file_path}"
+                ) from exc
+            except OSError as exc:
+                raise HTTPException(
+                    status_code=400, detail=f"Unable to read audio file: {exc}"
+                ) from exc
+            try:
+                start_sec = _optional_seconds(body.get("startSec"), "startSec")
+                end_sec = _optional_seconds(body.get("endSec"), "endSec")
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        if not audio_bytes:
+            raise HTTPException(status_code=400, detail="Audio file is empty")
+
+        try:
+            wav_bytes, original_sec, trimmed_sec = await asyncio.to_thread(
+                transcode_and_trim_to_wav,
+                audio_bytes,
+                start_sec=start_sec,
+                end_sec=end_sec,
+                ffmpeg_bin=config.ffmpeg_bin,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        try:
+            report = await asyncio.to_thread(inspect_reference_audio, wav_bytes)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        inspect_id = f"insp_{secrets.token_hex(6)}"
+        try:
+            voice_store.seed_wavs_dir.mkdir(parents=True, exist_ok=True)
+            (voice_store.seed_wavs_dir / f"{inspect_id}.wav").write_bytes(
+                wav_bytes
+            )
+        except OSError as exc:
+            raise HTTPException(
+                status_code=500, detail=f"Unable to store inspect audio: {exc}"
+            ) from exc
+
+        return {
+            "inspectId": inspect_id,
+            "originalDurationSec": original_sec,
+            "trimmedDurationSec": trimmed_sec,
+            "sampleRate": report["sampleRate"],
+            "channels": report["channels"],
+            "rmsDb": report["rmsDb"],
+            "peakDb": report["peakDb"],
+            "clippingRatio": report["clippingRatio"],
+            "silenceRatio": report["silenceRatio"],
+            "verdict": report["verdict"],
+            "issues": report["issues"],
+            "audioUrl": f"/api/desktop/voices/clone/inspect/{inspect_id}.wav",
+        }
+
+    @router.get("/voices/clone/inspect/{inspect_id}.wav")
+    async def get_inspect_audio(request: Request, inspect_id: str) -> Response:
+        voice_store: VoiceStore = request.app.state.voice_store
+        path = _inspect_wav_path(voice_store, inspect_id)
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="Inspect audio not found")
+        try:
+            content = path.read_bytes()
+        except OSError as exc:
+            raise HTTPException(
+                status_code=404, detail=f"Unable to read inspect audio: {exc}"
+            ) from exc
+        return Response(
+            content=content,
+            media_type="audio/wav",
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    @router.get("/voices/clone/inspect/{inspect_path:path}")
+    async def get_inspect_audio_with_path(
+        request: Request, inspect_path: str
+    ) -> Response:
+        # Any value containing path separators is by definition an illegal ID.
+        voice_store: VoiceStore = request.app.state.voice_store
+        token = (
+            inspect_path[: -len(".wav")]
+            if inspect_path.endswith(".wav")
+            else inspect_path
+        )
+        _inspect_wav_path(voice_store, token)
+        raise HTTPException(status_code=404, detail="Inspect audio not found")
+
+    @router.post("/voices/clone/transcribe")
+    async def transcribe_inspect_audio(request: Request) -> dict[str, Any]:
+        state = request.app.state
+        voice_store: VoiceStore = state.voice_store
+        config: StudioConfig = state.config
+        body = await _request_payload(request)
+        inspect_id = _text(body.get("inspectId"))
+        path = _inspect_wav_path(voice_store, inspect_id)
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="Inspect audio not found")
+        try:
+            wav_bytes = path.read_bytes()
+        except OSError as exc:
+            raise HTTPException(
+                status_code=404, detail=f"Unable to read inspect audio: {exc}"
+            ) from exc
+
+        try:
+            text = await asyncio.to_thread(
+                transcribe_wav_bytes,
+                wav_bytes,
+                model_name=config.asr_check_model,
+                device=config.asr_check_device,
+                compute_type=config.asr_check_compute_type,
+            )
+        except (ImportError, ModuleNotFoundError) as exc:
+            raise HTTPException(
+                status_code=501,
+                detail=f"faster-whisper is not installed: {exc}",
+            ) from exc
+        except Exception as exc:  # noqa: BLE001 - transcription failure
+            raise HTTPException(
+                status_code=500, detail=f"Transcription failed: {exc}"
+            ) from exc
+        return {"text": str(text or ""), "model": config.asr_check_model}
+
     @router.post("/voices/clone")
     async def clone_voice(request: Request) -> dict[str, Any]:
         state = request.app.state
         provider: TtsProvider = state.provider
         voice_store: VoiceStore = state.voice_store
+        config: StudioConfig = state.config
         supervisor = _supervisor(request)
 
         if _content_type(request) == "multipart/form-data":
             form = await request.form()
             upload = form.get("file")
-            if upload is None or not hasattr(upload, "read"):
-                raise HTTPException(status_code=400, detail="file upload is required")
-            wav_bytes = await upload.read()
+            inspect_id = _text(
+                form.get("inspectId") or form.get("inspect_id")
+            )
+            if upload is not None and hasattr(upload, "read"):
+                wav_bytes = await upload.read()
+            elif inspect_id:
+                wav_bytes = _read_inspect_wav(voice_store, inspect_id)
+            else:
+                raise HTTPException(
+                    status_code=400, detail="file upload is required"
+                )
             name = _text(form.get("name"))
             ref_text = _text(form.get("refText") or form.get("ref_text"))
             voice_id = _text(form.get("voiceId") or form.get("voice_id"))
@@ -1054,8 +1838,14 @@ def create_desktop_router() -> APIRouter:
             age = _text(form.get("age"), "adult")
             tags = _coerce_tags(form.get("tags"))
             is_narrator = _coerce_bool(form.get("isNarrator") or form.get("is_narrator"))
-            if not wav_bytes:
-                raise HTTPException(status_code=400, detail="WAV file is empty")
+            language = _text(form.get("language"), "zh")
+            category = _text(form.get("category"), "character")
+            try:
+                default_cfg = _parse_form_cfg(form.get("defaultCfg"))
+                start_sec = _optional_seconds(form.get("startSec"), "startSec")
+                end_sec = _optional_seconds(form.get("endSec"), "endSec")
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
         else:
             body = await _request_payload(request)
             name = _text(body.get("name"))
@@ -1066,22 +1856,46 @@ def create_desktop_router() -> APIRouter:
             age = _text(body.get("age"), "adult")
             tags = _coerce_tags(body.get("tags"))
             is_narrator = _coerce_bool(body.get("isNarrator"))
-            wav_path = _text(body.get("wavPath"))
-            if not wav_path:
-                raise HTTPException(status_code=400, detail="wavPath is required")
+            language = _text(body.get("language"), "zh")
+            category = _text(body.get("category"), "character")
+            cfg_value = (
+                body.get("defaultCfg")
+                if "defaultCfg" in body
+                else body.get("default_cfg")
+            )
             try:
-                wav_bytes = Path(wav_path).expanduser().read_bytes()
-            except FileNotFoundError as exc:
+                default_cfg = _require_cfg(cfg_value, field="defaultCfg")
+                start_sec = _optional_seconds(body.get("startSec"), "startSec")
+                end_sec = _optional_seconds(body.get("endSec"), "endSec")
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            inspect_id = _text(body.get("inspectId"))
+            wav_path = _text(body.get("wavPath"))
+            if inspect_id:
+                wav_bytes = _read_inspect_wav(voice_store, inspect_id)
+            elif wav_path:
+                try:
+                    wav_bytes = Path(wav_path).expanduser().read_bytes()
+                except FileNotFoundError as exc:
+                    raise HTTPException(
+                        status_code=400, detail=f"WAV file not found: {wav_path}"
+                    ) from exc
+                except OSError as exc:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Unable to read WAV file: {exc}",
+                    ) from exc
+            else:
                 raise HTTPException(
-                    status_code=400, detail=f"WAV file not found: {wav_path}"
-                ) from exc
-            except OSError as exc:
-                raise HTTPException(
-                    status_code=400, detail=f"Unable to read WAV file: {exc}"
-                ) from exc
-            if not wav_bytes:
-                raise HTTPException(status_code=400, detail="WAV file is empty")
+                    status_code=400, detail="wavPath or inspectId is required"
+                )
 
+        wav_bytes = await _prepare_clone_audio(
+            wav_bytes,
+            start_sec=start_sec,
+            end_sec=end_sec,
+            config=config,
+        )
         if not name:
             raise HTTPException(status_code=400, detail="name is required")
         if not ref_text:
@@ -1128,15 +1942,365 @@ def create_desktop_router() -> APIRouter:
             sample_text=ref_text,
             tags=tags,
             is_narrator=is_narrator,
+            source="cloned",
+            language=language,
+            category=category,
+            default_cfg=default_cfg,
         )
+        try:
+            pcm, rate, opus = await _encode_opus(wav_bytes, SAMPLE_RATE, config)
+            voice_store.write_sample_opus(final_voice_id, opus)
+        except Exception:  # noqa: BLE001 - sample cache is best effort
+            pass
         if supervisor is not None:
             supervisor.mark_voices_changed()
+        entry = voice_store.get_voice(final_voice_id) or {
+            "voice_id": final_voice_id,
+            "name": name,
+        }
         return {
             "saved": True,
             "voice_id": final_voice_id,
             "name": name,
             "needs_engine_restart": True,
+            "voice": _voice_profile(voice_store, entry).model_dump(),
         }
+
+    @router.patch("/voices/{voice_id}")
+    async def patch_voice(
+        request: Request,
+        voice_id: str,
+        payload: dict[str, Any] | None = Body(default=None),
+    ) -> dict[str, Any]:
+        state = request.app.state
+        voice_store: VoiceStore = state.voice_store
+        provider: TtsProvider = state.provider
+        if not voice_store.is_safe_voice_id(voice_id):
+            raise HTTPException(status_code=400, detail="Invalid voice_id")
+
+        body = payload or {}
+        updates = _validate_patch_updates(body)
+
+        entry = voice_store.get_voice(voice_id)
+        if entry is None:
+            upstream: dict[str, Any] | None = None
+            try:
+                server_voices = await asyncio.wait_for(
+                    provider.list_voices(), timeout=1.0
+                )
+            except Exception:  # noqa: BLE001 - upstream lookup is best effort
+                server_voices = []
+            if isinstance(server_voices, list):
+                for candidate in server_voices:
+                    if not isinstance(candidate, dict):
+                        continue
+                    candidate_id = _text(
+                        candidate.get("voice_id") or candidate.get("id")
+                    )
+                    if candidate_id == voice_id:
+                        upstream = candidate
+                        break
+            if upstream is None:
+                raise HTTPException(status_code=404, detail="Voice not found")
+            voice_store.save_voice_metadata(
+                voice_id=voice_id,
+                name=_text(upstream.get("name"), voice_id),
+                description=_text(upstream.get("description")),
+                voice_type=_text(upstream.get("voice_type"), "personal"),
+                gender=_text(upstream.get("gender"), "U"),
+                age=_text(
+                    upstream.get("age")
+                    or upstream.get("ageGroup")
+                    or upstream.get("age_group")
+                ),
+                tags=_coerce_tags(upstream.get("tags")),
+                is_narrator=_coerce_bool(upstream.get("is_narrator")),
+            )
+
+        updated = voice_store.update_voice_metadata(voice_id, updates)
+        if updated is None:
+            raise HTTPException(status_code=404, detail="Voice not found")
+        return {
+            "updated": True,
+            "voice": _voice_profile(voice_store, updated).model_dump(),
+        }
+
+    @router.get("/voices/{voice_id}/sample")
+    async def voice_sample(request: Request, voice_id: str, refresh: bool = False):
+        state = request.app.state
+        voice_store: VoiceStore = state.voice_store
+        provider: TtsProvider = state.provider
+        config: StudioConfig = state.config
+        if not voice_store.is_safe_voice_id(voice_id):
+            raise HTTPException(status_code=400, detail="Invalid voice_id")
+
+        if not refresh and voice_store.has_sample(voice_id):
+            cached = voice_store.sample_opus_path(voice_id).read_bytes()
+            return Response(
+                content=cached,
+                media_type="audio/ogg",
+                headers={"Cache-Control": "no-cache"},
+            )
+
+        entry = voice_store.get_voice(voice_id)
+        preset = _find_preset(voice_id)
+        upstream: dict[str, Any] | None = None
+        if entry is None and preset is None:
+            try:
+                server_voices = await asyncio.wait_for(
+                    provider.list_voices(), timeout=1.0
+                )
+            except Exception:  # noqa: BLE001 - upstream lookup is best effort
+                server_voices = []
+            if isinstance(server_voices, list):
+                for candidate in server_voices:
+                    if not isinstance(candidate, dict):
+                        continue
+                    candidate_id = _text(
+                        candidate.get("voice_id") or candidate.get("id")
+                    )
+                    if candidate_id == voice_id:
+                        upstream = candidate
+                        break
+        if entry is None and preset is None and upstream is None:
+            raise HTTPException(status_code=404, detail="Voice not found")
+
+        source = entry or upstream or {}
+        sample_text = (
+            _text(source.get("sample_text"))
+            or (_text(preset.sample_text) if preset is not None else "")
+            or _DEFAULT_SAMPLE_TEXT
+        )
+        default_cfg = _legal_cfg(source.get("default_cfg"))
+
+        gate = getattr(state, "gate", None)
+        try:
+            if gate is not None:
+                async with gate.hold():
+                    pcm = await provider.synthesize_pcm(
+                        text=sample_text,
+                        voice_id=voice_id,
+                        cfg_scale=default_cfg,
+                    )
+            else:
+                pcm = await provider.synthesize_pcm(
+                    text=sample_text,
+                    voice_id=voice_id,
+                    cfg_scale=default_cfg,
+                )
+        except Exception as exc:  # noqa: BLE001 - engine unavailable
+            raise HTTPException(
+                status_code=503, detail=f"Voice sample synthesis failed: {exc}"
+            ) from exc
+
+        try:
+            _pcm, _rate, opus = await _encode_opus(pcm, SAMPLE_RATE, config)
+            voice_store.write_sample_opus(voice_id, opus)
+        except Exception as exc:  # noqa: BLE001 - encoding failure
+            raise HTTPException(
+                status_code=500, detail=f"Voice sample encoding failed: {exc}"
+            ) from exc
+        return Response(
+            content=opus,
+            media_type="audio/ogg",
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    @router.post("/voices/save-preview")
+    async def save_preview(request: Request) -> dict[str, Any]:
+        state = request.app.state
+        provider: TtsProvider = state.provider
+        voice_store: VoiceStore = state.voice_store
+        config: StudioConfig = state.config
+        supervisor = _supervisor(request)
+        body = await _request_payload(request)
+
+        preview_id = _text(body.get("previewId"))
+        name = _text(body.get("name"))
+        if not preview_id:
+            raise HTTPException(status_code=400, detail="previewId is required")
+        if not name:
+            raise HTTPException(status_code=400, detail="name is required")
+        try:
+            default_cfg = _require_cfg(body.get("defaultCfg"), field="defaultCfg")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        try:
+            wav_bytes, info = voice_store.read_preview(preview_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Preview not found") from exc
+
+        metadata = info.get("metadata")
+        if not isinstance(metadata, dict):
+            metadata = {}
+        description = _text(body.get("description")) or _text(
+            metadata.get("voice_description")
+        )
+        ref_text = _text(info.get("transcript"))
+        gender = _text(body.get("gender")) or _text(metadata.get("gender")) or "U"
+        age = _text(body.get("age")) or _text(metadata.get("age")) or "adult"
+        language = _text(body.get("language"), "zh")
+        category = _text(body.get("category"), "character")
+        tags = _coerce_tags(body.get("tags"))
+        is_narrator = _coerce_bool(body.get("isNarrator"))
+
+        voice_id = voice_store.generate_char_voice_id()
+        register_metadata: dict[str, str] = {
+            "voice_id": voice_id,
+            "voice_type": "personal",
+            "preview_id": preview_id,
+            "gender": gender,
+            "age": age,
+        }
+        guidance = metadata.get("guidance_scale")
+        if guidance is not None:
+            register_metadata["cfg_scale"] = str(guidance)
+        seed = metadata.get("seed")
+        if seed is not None:
+            register_metadata["seed"] = str(seed)
+        try:
+            registered = await provider.register_voice(
+                name=name,
+                ref_audio_wav=wav_bytes,
+                ref_text=ref_text,
+                description=description,
+                metadata=register_metadata,
+            )
+        except NotImplementedError as exc:
+            raise HTTPException(status_code=501, detail=str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001 - upstream failure
+            raise HTTPException(
+                status_code=502, detail=f"Voice registration failed: {exc}"
+            ) from exc
+
+        upstream_id = _text(
+            (registered or {}).get("voice_id") or (registered or {}).get("id")
+        )
+        if upstream_id and voice_store.is_safe_voice_id(upstream_id):
+            voice_id = upstream_id
+
+        entry = voice_store.save_voice_metadata(
+            voice_id=voice_id,
+            name=name,
+            description=description,
+            voice_type="personal",
+            gender=gender,
+            age=age,
+            sample_text=ref_text,
+            tags=tags,
+            is_narrator=is_narrator,
+            preview_id=preview_id,
+            source="designed",
+            language=language,
+            category=category,
+            default_cfg=default_cfg,
+        )
+        try:
+            _pcm, _rate, opus = await _encode_opus(wav_bytes, SAMPLE_RATE, config)
+            voice_store.write_sample_opus(voice_id, opus)
+        except Exception:  # noqa: BLE001 - sample cache is best effort
+            pass
+        if supervisor is not None:
+            supervisor.mark_voices_changed()
+        profile = _voice_profile(voice_store, voice_store.get_voice(voice_id) or entry)
+        return {
+            "saved": True,
+            "voice_id": voice_id,
+            "name": name,
+            "needs_engine_restart": True,
+            "voice": profile.model_dump(),
+        }
+
+    @router.post("/voices/audition-batch")
+    async def audition_batch(request: Request) -> dict[str, Any]:
+        state = request.app.state
+        provider: TtsProvider = state.provider
+        voice_store: VoiceStore = state.voice_store
+        config: StudioConfig = state.config
+        body = await _request_payload(request)
+
+        raw_ids = body.get("voiceIds")
+        if not isinstance(raw_ids, list) or not 1 <= len(raw_ids) <= 4:
+            raise HTTPException(
+                status_code=400, detail="voiceIds must contain 1 to 4 voices"
+            )
+        voice_ids: list[str] = []
+        for raw_id in raw_ids:
+            candidate = _text(raw_id)
+            if not candidate or not voice_store.is_safe_voice_id(candidate):
+                raise HTTPException(status_code=400, detail="Invalid voice_id")
+            voice_ids.append(candidate)
+
+        text = _text(body.get("text"))
+        if not text:
+            raise HTTPException(status_code=400, detail="text is required")
+        raw_instruction = body.get("instruction")
+        if raw_instruction is not None and not isinstance(raw_instruction, str):
+            raise HTTPException(
+                status_code=400, detail="instruction must be a string"
+            )
+        instruction = raw_instruction or ""
+        try:
+            cfg_scale = _require_cfg(body.get("cfgScale"), field="cfgScale")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raw_seed = body.get("seed")
+        if raw_seed is not None and (
+            isinstance(raw_seed, bool) or not isinstance(raw_seed, int)
+        ):
+            raise HTTPException(status_code=400, detail="seed must be an integer")
+        seed = raw_seed
+
+        gate = getattr(state, "gate", None)
+
+        async def synthesize_all() -> list[bytes]:
+            chunks: list[bytes] = []
+            for vid in voice_ids:
+                chunks.append(
+                    await provider.synthesize_pcm(
+                        text=text,
+                        voice_id=vid,
+                        instruction=instruction,
+                        cfg_scale=cfg_scale,
+                        seed=seed,
+                    )
+                )
+            return chunks
+
+        try:
+            if gate is not None:
+                async with gate.hold():
+                    pcm_chunks = await synthesize_all()
+            else:
+                pcm_chunks = await synthesize_all()
+        except Exception as exc:  # noqa: BLE001 - upstream failure
+            raise HTTPException(
+                status_code=502, detail=f"Audition synthesis failed: {exc}"
+            ) from exc
+
+        items: list[dict[str, Any]] = []
+        for vid, pcm in zip(voice_ids, pcm_chunks):
+            try:
+                raw_pcm, rate, opus = await _encode_opus(pcm, SAMPLE_RATE, config)
+            except Exception as exc:  # noqa: BLE001 - postprocessing failure
+                raise HTTPException(
+                    status_code=500, detail=f"Audition encoding failed: {exc}"
+                ) from exc
+            duration_ms = ogg_opus_duration_ms(opus)
+            if duration_ms is None:
+                duration_ms = pcm_duration_ms(raw_pcm, rate)
+            items.append(
+                {
+                    "voiceId": vid,
+                    "durationMs": duration_ms,
+                    "audioBase64": base64.b64encode(opus).decode("ascii"),
+                    "mimeType": "audio/ogg",
+                }
+            )
+        return {"items": items}
 
     @router.delete("/voices/{voice_id}")
     async def delete_voice(request: Request, voice_id: str) -> dict[str, Any]:
@@ -1154,6 +2318,202 @@ def create_desktop_router() -> APIRouter:
             "deleted": True,
             "voice_id": voice_id,
             "needs_engine_restart": True,
+        }
+
+    # ------------------------------------------------------------------
+    # 20. Playground synthesis (single voice / dialogue)
+    # ------------------------------------------------------------------
+    @router.post("/playground/synthesize")
+    async def playground_synthesize(request: Request) -> dict[str, Any]:
+        state = request.app.state
+        provider: TtsProvider = state.provider
+        voice_store: VoiceStore = state.voice_store
+        config: StudioConfig = state.config
+        body = await _request_payload(request)
+
+        voice_id = _text(body.get("voiceId"))
+        if not voice_store.is_safe_voice_id(voice_id):
+            raise HTTPException(status_code=400, detail="Invalid voiceId")
+        text = _text(body.get("text"))
+        if not text:
+            raise HTTPException(status_code=400, detail="text is required")
+        instruction = _text(body.get("instruction"))
+        try:
+            cfg_scale = _require_cfg(body.get("cfgScale"), field="cfgScale")
+            seed = _optional_seed(body.get("seed"))
+            fmt = _playground_format(body.get("format"))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        gate = getattr(state, "gate", None)
+        try:
+            if gate is not None:
+                async with gate.hold():
+                    pcm = await provider.synthesize_pcm(
+                        text=text,
+                        voice_id=voice_id,
+                        instruction=instruction,
+                        cfg_scale=cfg_scale,
+                        seed=seed,
+                    )
+            else:
+                pcm = await provider.synthesize_pcm(
+                    text=text,
+                    voice_id=voice_id,
+                    instruction=instruction,
+                    cfg_scale=cfg_scale,
+                    seed=seed,
+                )
+        except Exception as exc:  # noqa: BLE001 - upstream failure
+            raise HTTPException(
+                status_code=502, detail=f"Synthesis failed: {exc}"
+            ) from exc
+
+        raw_pcm, rate = strip_wav_header_if_needed(pcm, SAMPLE_RATE)
+        if not raw_pcm:
+            raise HTTPException(
+                status_code=502, detail="Synthesis returned empty audio"
+            )
+        duration_ms = pcm_duration_ms(raw_pcm, rate)
+        try:
+            encoded, mime_type = await asyncio.to_thread(
+                encode_pcm_to_format,
+                raw_pcm,
+                fmt=fmt,
+                sample_rate=rate,
+                ffmpeg_bin=config.ffmpeg_bin,
+            )
+        except Exception as exc:  # noqa: BLE001 - encoding failure
+            raise HTTPException(
+                status_code=500, detail=f"Audio encoding failed: {exc}"
+            ) from exc
+
+        return {
+            "audioBase64": base64.b64encode(encoded).decode("ascii"),
+            "mimeType": mime_type,
+            "durationMs": int(duration_ms),
+            "seed": int(seed) if seed is not None else 0,
+            "cfgScale": float(
+                cfg_scale
+                if cfg_scale is not None
+                else config.default_dialogue_cfg
+            ),
+        }
+
+    @router.post("/playground/dialogue")
+    async def playground_dialogue(request: Request) -> dict[str, Any]:
+        state = request.app.state
+        provider: TtsProvider = state.provider
+        voice_store: VoiceStore = state.voice_store
+        config: StudioConfig = state.config
+        body = await _request_payload(request)
+
+        raw_lines = body.get("lines")
+        if not isinstance(raw_lines, list) or not 1 <= len(raw_lines) <= _MAX_DIALOGUE_LINES:
+            raise HTTPException(
+                status_code=400,
+                detail="lines must contain 1 to 30 entries",
+            )
+        try:
+            fmt = _playground_format(body.get("format"))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        lines: list[dict[str, Any]] = []
+        try:
+            for index, raw_line in enumerate(raw_lines):
+                if not isinstance(raw_line, dict):
+                    raise ValueError(f"lines[{index}] must be an object")
+                voice_id = _text(raw_line.get("voiceId"))
+                if not voice_store.is_safe_voice_id(voice_id):
+                    raise ValueError(f"lines[{index}].voiceId is invalid")
+                text = _text(raw_line.get("text"))
+                if not text:
+                    raise ValueError(f"lines[{index}].text is required")
+                lines.append(
+                    {
+                        "voiceId": voice_id,
+                        "text": text,
+                        "instruction": _text(raw_line.get("instruction")),
+                        "cfgScale": _require_cfg(
+                            raw_line.get("cfgScale"),
+                            field=f"lines[{index}].cfgScale",
+                        ),
+                        "seed": _optional_seed(raw_line.get("seed")),
+                        "pauseAfterMs": _optional_pause_ms(
+                            raw_line.get("pauseAfterMs")
+                        ),
+                    }
+                )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        gate = getattr(state, "gate", None)
+
+        async def _synthesize_lines() -> list[tuple[bytes, int, int]]:
+            results: list[tuple[bytes, int, int]] = []
+            for line in lines:
+                pcm = await provider.synthesize_pcm(
+                    text=line["text"],
+                    voice_id=line["voiceId"],
+                    instruction=line["instruction"],
+                    cfg_scale=line["cfgScale"],
+                    seed=line["seed"],
+                )
+                raw_pcm, rate = strip_wav_header_if_needed(pcm, SAMPLE_RATE)
+                if not raw_pcm:
+                    raise ValueError("Synthesis returned empty audio")
+                results.append((raw_pcm, rate, int(line["pauseAfterMs"])))
+            return results
+
+        try:
+            if gate is not None:
+                async with gate.hold():
+                    synthesized = await _synthesize_lines()
+            else:
+                synthesized = await _synthesize_lines()
+        except Exception as exc:  # noqa: BLE001 - upstream failure
+            raise HTTPException(
+                status_code=502, detail=f"Dialogue synthesis failed: {exc}"
+            ) from exc
+
+        line_timings: list[dict[str, int]] = []
+        cursor_ms = 0
+        for index, (raw_pcm, rate, pause_ms) in enumerate(synthesized):
+            duration_ms = pcm_duration_ms(raw_pcm, rate)
+            line_timings.append(
+                {
+                    "index": index,
+                    "startMs": int(cursor_ms),
+                    "durationMs": int(duration_ms),
+                    "pauseAfterMs": pause_ms,
+                }
+            )
+            cursor_ms += duration_ms + pause_ms
+
+        combined = concatenate_pcm_with_pauses(
+            [(raw_pcm, pause_ms) for raw_pcm, _rate, pause_ms in synthesized],
+            SAMPLE_RATE,
+        )
+        total_duration_ms = pcm_duration_ms(combined, SAMPLE_RATE)
+        try:
+            encoded, mime_type = await asyncio.to_thread(
+                encode_pcm_to_format,
+                combined,
+                fmt=fmt,
+                sample_rate=SAMPLE_RATE,
+                ffmpeg_bin=config.ffmpeg_bin,
+            )
+        except Exception as exc:  # noqa: BLE001 - encoding failure
+            raise HTTPException(
+                status_code=500, detail=f"Dialogue encoding failed: {exc}"
+            ) from exc
+
+        return {
+            "audioBase64": base64.b64encode(encoded).decode("ascii"),
+            "mimeType": mime_type,
+            "totalDurationMs": int(total_duration_ms),
+            "lineTimings": line_timings,
         }
 
     return router

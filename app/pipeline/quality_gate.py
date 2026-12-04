@@ -287,6 +287,37 @@ def _transcribe_audio(
     return _run_whisper(model, str(audio_data))
 
 
+def transcribe_wav_bytes(
+    wav_bytes: bytes,
+    *,
+    model_name: str = "tiny",
+    device: str = "cpu",
+    compute_type: str = "int8",
+    cpu_threads: int = 4,
+) -> str:
+    """Transcribe WAV bytes through the shared faster-whisper model cache.
+
+    ``ImportError``/``ModuleNotFoundError`` propagate so HTTP callers can
+    report the missing optional dependency.
+    """
+    model = _load_whisper_model(
+        model_name,
+        device=device,
+        compute_type=compute_type,
+        cpu_threads=cpu_threads,
+    )
+    fd, temp_name = tempfile.mkstemp(prefix="breeze_inspect_", suffix=".wav")
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(bytes(wav_bytes))
+        return _run_whisper(model, temp_name)
+    finally:
+        try:
+            os.unlink(temp_name)
+        except OSError:
+            pass
+
+
 def evaluate_asr_quality(
     audio_data: bytes | Path | str,
     expected_text: str,
@@ -352,4 +383,5 @@ __all__ = [
     "evaluate_speech_speed",
     "normalize_asr_text",
     "should_run_asr_check",
+    "transcribe_wav_bytes",
 ]

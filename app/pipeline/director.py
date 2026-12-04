@@ -486,11 +486,13 @@ def _normalize_gender(value: Any) -> str:
 
 def _normalize_age(value: Any) -> str:
     text = _as_str(value).lower()
+    if text in {"child", "kid", "童声", "儿童", "孩童", "幼童"}:
+        return "child"
     if text in {"elder", "old", "senior", "老年", "长者", "老人"}:
         return "elder"
     if text in {"youth", "young", "teen", "少年", "青年", "少女"}:
         return "youth"
-    if text in {"adult", "mature", "成年", "中年"}:
+    if text in {"adult", "mature", "成年", "middle", "中年", "大叔"}:
         return "adult"
     return ""
 
@@ -2158,6 +2160,7 @@ class ChapterDirector:
         persona_tags: Sequence[str] = (),
         elder_fallback: bool = False,
         allow_dialect: bool = False,
+        child_fallback: bool = False,
     ) -> int:
         """Score how well a voice matches the character profile.
 
@@ -2168,7 +2171,20 @@ class ChapterDirector:
         value = 0
         if voice.voice_type == "personal":
             value += 10
-        if age_group == "elder":
+        if age_group == "child":
+            if child_fallback:
+                if voice.age_group == "youth":
+                    value += 15
+                elif voice.age_group == "elder":
+                    value -= 25
+            else:
+                if voice.age_group == "child":
+                    value += 25
+                elif voice.age_group == "youth":
+                    value += 5
+                elif voice.age_group == "elder":
+                    value -= 25
+        elif age_group == "elder":
             value += 25 if voice.age_group == "elder" else -10
         elif age_group == "youth":
             if voice.age_group == "youth":
@@ -2255,6 +2271,9 @@ class ChapterDirector:
 
         persona_tags = tuple(_as_str_list(persona_tags))
         allow_dialect = "方言" in persona or "口音" in persona
+        child_fallback = age_group == "child" and not any(
+            voice.age_group == "child" for voice in pool
+        )
 
         def score(voice: _VoiceInfo) -> int:
             value = self._voice_profile_score(
@@ -2264,6 +2283,7 @@ class ChapterDirector:
                 persona_tags=persona_tags,
                 elder_fallback=elder_fallback,
                 allow_dialect=allow_dialect,
+                child_fallback=child_fallback,
             )
             if voice.voice_id in blocked:
                 value -= 1000

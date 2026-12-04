@@ -72,6 +72,7 @@ export interface ManifestSegment {
   pauseAfterMs: number;
   qualityFlag: string;
   qualityNote: string;
+  cfgScale?: number | null;
 }
 
 export interface ChapterManifest {
@@ -127,6 +128,13 @@ export interface VoiceProfile {
   age: string;
   tags: string[];
   is_narrator: boolean;
+  language?: string;
+  category?: string;
+  source?: string;
+  favorite?: boolean;
+  default_cfg?: number | null;
+  sample_text?: string;
+  has_sample?: boolean;
 }
 
 export interface DefaultVoicePreset {
@@ -174,6 +182,7 @@ export interface DesktopConfigValues {
   default_dialogue_cfg?: number;
   default_design_cfg?: number;
   data_dir?: string;
+  export_dir?: string;
   llm_base_url?: string;
   llm_api_key_masked?: string;
   has_llm_api_key?: boolean;
@@ -214,6 +223,8 @@ export interface DesktopConfigResponse {
   config: DesktopConfigValues;
   configPath: string;
   workspaceDir: string;
+  resolvedDataDir?: string;
+  resolvedExportDir?: string;
 }
 
 export interface PairInfo {
@@ -326,6 +337,8 @@ export interface SegmentRegenRequest {
   vocalTag?: string;
   ttsText?: string;
   seed?: number;
+  cfgScale?: number | null;
+  pauseAfterMs?: number | null;
 }
 
 export interface CastAliasMergeRequest {
@@ -378,6 +391,10 @@ export interface ExportBookRequest {
   contentDigests?: string[];
   outputDir?: string;
   bitrate?: string;
+  title?: string;
+  author?: string;
+  coverPath?: string;
+  chapterGapMs?: number;
 }
 
 export interface BatchRegenRequest {
@@ -385,6 +402,8 @@ export interface BatchRegenRequest {
   speaker?: string;
   voiceId?: string;
   emotion?: string;
+  cfgScale?: number | null;
+  pauseAfterMs?: number | null;
 }
 
 export interface CastRegenAllRequest {
@@ -395,6 +414,15 @@ export interface CastRegenAllRequest {
 export interface BakeDefaultVoicesRequest {
   voiceIds?: string[];
   force?: boolean;
+  overrides?: Record<
+    string,
+    {
+      seed?: number;
+      description?: string;
+      sampleText?: string;
+      cfgScale?: number;
+    }
+  >;
 }
 
 export interface CloneVoiceRequest {
@@ -407,6 +435,47 @@ export interface CloneVoiceRequest {
   tags?: string[];
   isNarrator?: boolean;
   wavPath?: string;
+  language?: string;
+  category?: string;
+  defaultCfg?: number | null;
+  inspectId?: string;
+  startSec?: number;
+  endSec?: number;
+}
+
+export interface PatchVoiceRequest {
+  name?: string;
+  description?: string;
+  gender?: string;
+  age?: string;
+  language?: string;
+  category?: string;
+  tags?: string[];
+  is_narrator?: boolean;
+  favorite?: boolean;
+  default_cfg?: number | null;
+  sample_text?: string;
+}
+
+export interface SavePreviewVoiceRequest {
+  previewId: string;
+  name: string;
+  description?: string;
+  gender?: string;
+  age?: string;
+  language?: string;
+  category?: string;
+  tags?: string[];
+  isNarrator?: boolean;
+  defaultCfg?: number | null;
+}
+
+export interface AuditionBatchRequest {
+  voiceIds: string[];
+  text: string;
+  instruction?: string;
+  cfgScale?: number | null;
+  seed?: number | null;
 }
 
 export interface ImportEnqueueRequest {
@@ -459,6 +528,33 @@ export interface SegmentRegenResponse {
   warnCount: number;
   segment: ManifestSegment;
   segmentAudioUrl: string;
+}
+
+export interface UpdateSegmentTimingResponse {
+  bookHash: string;
+  contentDigest: string;
+  packVersion: number;
+  warnCount: number;
+  segment: ManifestSegment;
+  segmentAudioUrl: string;
+}
+
+export interface SegmentTakeItem {
+  takeId: string;
+  audioFile: string;
+  durationMs: number;
+  qualityFlag: string;
+  qualityNote: string;
+  seed: number;
+  cfgScale: number | null;
+  pauseAfterMs: number;
+  createdAt: number;
+}
+
+export interface SegmentTakesResponse {
+  segmentId: string;
+  activeTakeId: string;
+  takes: SegmentTakeItem[];
 }
 
 export interface JobSubmitResponse {
@@ -556,6 +652,92 @@ export interface CloneVoiceResult {
   voice_id: string;
   name: string;
   needs_engine_restart: boolean;
+  voice?: VoiceProfile;
+}
+
+export interface CloneInspectResponse {
+  inspectId: string;
+  originalDurationSec: number;
+  trimmedDurationSec: number;
+  sampleRate: number;
+  channels: number;
+  rmsDb: number;
+  peakDb: number;
+  clippingRatio: number;
+  silenceRatio: number;
+  verdict: "good" | "warn" | "bad";
+  issues: string[];
+  audioUrl: string;
+}
+
+export interface CloneTranscribeResponse {
+  text: string;
+  model: string;
+}
+
+export interface PlaygroundSynthesizeRequest {
+  voiceId: string;
+  text: string;
+  instruction?: string;
+  cfgScale?: number | null;
+  seed?: number | null;
+  format?: "opus" | "mp3" | "wav";
+}
+
+export interface PlaygroundSynthesizeResponse {
+  audioBase64: string;
+  mimeType: string;
+  durationMs: number;
+  seed: number;
+  cfgScale: number;
+}
+
+export interface PlaygroundDialogueLine {
+  voiceId: string;
+  speaker?: string;
+  text: string;
+  instruction?: string;
+  cfgScale?: number | null;
+  seed?: number | null;
+  pauseAfterMs?: number;
+}
+
+export interface PlaygroundDialogueLineTiming {
+  index: number;
+  startMs: number;
+  durationMs: number;
+  pauseAfterMs: number;
+}
+
+export interface PlaygroundDialogueResponse {
+  audioBase64: string;
+  mimeType: string;
+  totalDurationMs: number;
+  lineTimings: PlaygroundDialogueLineTiming[];
+}
+
+export interface PatchVoiceResult {
+  updated: boolean;
+  voice: VoiceProfile;
+}
+
+export interface SavePreviewVoiceResult {
+  saved: boolean;
+  voice_id: string;
+  name: string;
+  needs_engine_restart: boolean;
+  voice: VoiceProfile;
+}
+
+export interface AuditionBatchItem {
+  voiceId: string;
+  durationMs: number;
+  audioBase64: string;
+  mimeType: string;
+}
+
+export interface AuditionBatchResponse {
+  items: AuditionBatchItem[];
 }
 
 export interface DeleteVoiceResult {
@@ -917,6 +1099,16 @@ export const api = {
       );
     },
 
+    updateBookCast(
+      bookHash: string,
+      payload: BookCastPayload,
+    ): Promise<BookCastPayload> {
+      return apiJson<BookCastPayload>(
+        `/api/studio/books/${enc(bookHash)}/cast`,
+        { method: "PUT", body: JSON.stringify(payload) },
+      );
+    },
+
     mergeCastAlias(
       bookHash: string,
       primaryName: string,
@@ -1081,6 +1273,18 @@ export const api = {
       });
     },
 
+    gracefulRestartEngine(): Promise<{
+      scheduled: boolean;
+      restarted: boolean;
+      status: EngineStatus;
+    }> {
+      return apiJson<{
+        scheduled: boolean;
+        restarted: boolean;
+        status: EngineStatus;
+      }>("/api/desktop/engine/graceful-restart", { method: "POST" });
+    },
+
     logs(
       channel = "studio",
       since = 0,
@@ -1204,6 +1408,66 @@ export const api = {
       );
     },
 
+    updateSegmentTiming(
+      bookHash: string,
+      contentDigest: string,
+      segmentId: string,
+      pauseAfterMs: number,
+    ): Promise<UpdateSegmentTimingResponse> {
+      return apiJson<UpdateSegmentTimingResponse>(
+        `/api/desktop/packs/${enc(bookHash)}/${enc(
+          contentDigest,
+        )}/segments/${enc(segmentId)}/timing`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ pauseAfterMs }),
+        },
+      );
+    },
+
+    listSegmentTakes(
+      bookHash: string,
+      contentDigest: string,
+      segmentId: string,
+    ): Promise<SegmentTakesResponse> {
+      return apiJson<SegmentTakesResponse>(
+        `/api/desktop/packs/${enc(bookHash)}/${enc(
+          contentDigest,
+        )}/segments/${enc(segmentId)}/takes`,
+      );
+    },
+
+    fetchSegmentTakeBlobUrl(
+      bookHash: string,
+      contentDigest: string,
+      segmentId: string,
+      takeId: string,
+    ): Promise<string> {
+      return apiFetchBlobUrl(
+        `/api/desktop/packs/${enc(bookHash)}/${enc(
+          contentDigest,
+        )}/segments/${enc(segmentId)}/takes/${encodeURIComponent(
+          takeId,
+        )}.opus`,
+      );
+    },
+
+    activateSegmentTake(
+      bookHash: string,
+      contentDigest: string,
+      segmentId: string,
+      takeId: string,
+    ): Promise<SegmentRegenResponse> {
+      return apiJson<SegmentRegenResponse>(
+        `/api/desktop/packs/${enc(bookHash)}/${enc(
+          contentDigest,
+        )}/segments/${enc(segmentId)}/takes/${encodeURIComponent(
+          takeId,
+        )}/activate`,
+        { method: "POST" },
+      );
+    },
+
     regenCast(
       bookHash: string,
       characterName: string,
@@ -1248,6 +1512,97 @@ export const api = {
         body:
           payload instanceof FormData ? payload : JSON.stringify(payload),
       });
+    },
+
+    inspectCloneAudio(
+      payload:
+        | FormData
+        | { filePath: string; startSec?: number; endSec?: number },
+    ): Promise<CloneInspectResponse> {
+      return apiJson<CloneInspectResponse>(
+        "/api/desktop/voices/clone/inspect",
+        {
+          method: "POST",
+          body:
+            payload instanceof FormData ? payload : JSON.stringify(payload),
+        },
+      );
+    },
+
+    fetchInspectWavBlobUrl(inspectId: string): Promise<string> {
+      return apiFetchBlobUrl(
+        "/api/desktop/voices/clone/inspect/" +
+          encodeURIComponent(inspectId) +
+          ".wav",
+      );
+    },
+
+    transcribeCloneInspect(
+      inspectId: string,
+    ): Promise<CloneTranscribeResponse> {
+      return apiJson<CloneTranscribeResponse>(
+        "/api/desktop/voices/clone/transcribe",
+        { method: "POST", body: JSON.stringify({ inspectId }) },
+      );
+    },
+
+    patchVoice(
+      voiceId: string,
+      payload: PatchVoiceRequest,
+    ): Promise<PatchVoiceResult> {
+      return apiJson<PatchVoiceResult>(
+        `/api/desktop/voices/${enc(voiceId)}`,
+        { method: "PATCH", body: JSON.stringify(payload) },
+      );
+    },
+
+    voiceSampleUrl(voiceId: string, refresh = false): string {
+      const base = `/api/desktop/voices/${enc(voiceId)}/sample`;
+      return `${base}${refresh ? "?refresh=true" : ""}`;
+    },
+
+    fetchVoiceSampleBlobUrl(
+      voiceId: string,
+      refresh = false,
+    ): Promise<string> {
+      return apiFetchBlobUrl(api.desktop.voiceSampleUrl(voiceId, refresh));
+    },
+
+    savePreviewVoice(
+      payload: SavePreviewVoiceRequest,
+    ): Promise<SavePreviewVoiceResult> {
+      return apiJson<SavePreviewVoiceResult>(
+        "/api/desktop/voices/save-preview",
+        { method: "POST", body: JSON.stringify(payload) },
+      );
+    },
+
+    auditionBatch(
+      payload: AuditionBatchRequest,
+    ): Promise<AuditionBatchResponse> {
+      return apiJson<AuditionBatchResponse>(
+        "/api/desktop/voices/audition-batch",
+        { method: "POST", body: JSON.stringify(payload) },
+      );
+    },
+
+    playgroundSynthesize(
+      payload: PlaygroundSynthesizeRequest,
+    ): Promise<PlaygroundSynthesizeResponse> {
+      return apiJson<PlaygroundSynthesizeResponse>(
+        "/api/desktop/playground/synthesize",
+        { method: "POST", body: JSON.stringify(payload) },
+      );
+    },
+
+    playgroundDialogue(payload: {
+      lines: PlaygroundDialogueLine[];
+      format?: "opus" | "mp3" | "wav";
+    }): Promise<PlaygroundDialogueResponse> {
+      return apiJson<PlaygroundDialogueResponse>(
+        "/api/desktop/playground/dialogue",
+        { method: "POST", body: JSON.stringify(payload) },
+      );
     },
 
     deleteVoice(voiceId: string): Promise<DeleteVoiceResult> {

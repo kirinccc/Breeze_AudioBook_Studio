@@ -258,12 +258,14 @@ class StudioWorker:
         *,
         cast_store: CastStore | None = None,
         asr_transcriber: Callable[[Any], str] | None = None,
+        supervisor: Any = None,
     ) -> None:
         self.pack_store = pack_store
         self.provider = provider
         self.voice_store = voice_store
         self.priority_gate = priority_gate or _ImmediateGate()
         self.config = config or StudioConfig()
+        self.supervisor = supervisor
         self.cast_store = (
             cast_store if cast_store is not None else CastStore(pack_store.data_dir)
         )
@@ -283,6 +285,10 @@ class StudioWorker:
         )
 
     # -- queue controls -------------------------------------------------
+    @property
+    def active_slots(self) -> int:
+        return self._active_slots
+
     @property
     def is_paused(self) -> bool:
         return self._paused
@@ -370,6 +376,17 @@ class StudioWorker:
                 self._wake.clear()
                 try:
                     await asyncio.wait_for(self._wake.wait(), timeout=2.0)
+                except asyncio.TimeoutError:
+                    pass
+                continue
+            if (
+                self.supervisor is not None
+                and str(getattr(self.supervisor, "state", "") or "").lower()
+                == "starting"
+            ):
+                self._wake.clear()
+                try:
+                    await asyncio.wait_for(self._wake.wait(), timeout=1.0)
                 except asyncio.TimeoutError:
                     pass
                 continue
@@ -1013,7 +1030,7 @@ class StudioWorker:
                             text=segment.ttsText,
                             voice_id=segment.voiceId,
                             instruction=segment.emotion,
-                            cfg_scale=None,
+                            cfg_scale=getattr(segment, "cfgScale", None),
                             seed=seed,
                             split_chars=int(self.config.max_segment_chars or 150),
                         )
@@ -1026,7 +1043,7 @@ class StudioWorker:
                         text=segment.ttsText,
                         voice_id=segment.voiceId,
                         instruction=segment.emotion,
-                        cfg_scale=None,
+                        cfg_scale=getattr(segment, "cfgScale", None),
                         seed=seed,
                         split_chars=int(self.config.max_segment_chars or 150),
                     )
@@ -1199,6 +1216,10 @@ class StudioWorker:
         merged["qualityFlag"] = str(result.get("qualityFlag") or "ok")
         merged["qualityNote"] = str(result.get("qualityNote") or "")
         merged["seed"] = int(result.get("seed") or segment.seed or 42)
+        merged["pauseAfterMs"] = int(
+            result.get("pauseAfterMs", segment.pauseAfterMs) or 0
+        )
+        merged["cfgScale"] = getattr(segment, "cfgScale", None)
         return merged
 
     async def regenerate_segment(
@@ -1213,11 +1234,21 @@ class StudioWorker:
         vocal_tag: str | None = None,
         tts_text: str | None = None,
         seed: int | None = None,
+        cfg_scale: float | None = None,
+        pause_after_ms: int | None = None,
     ) -> dict[str, Any]:
         """Re-synthesise one existing segment and refresh every pack artefact."""
         book_hash = self.pack_store.validate_book_hash(book_hash)
         content_digest = self.pack_store.validate_content_digest(content_digest)
         segment_id = self.pack_store.validate_segment_id(segment_id)
+        if cfg_scale is not None:
+            cfg_scale = float(cfg_scale)
+            if not 1.0 <= cfg_scale <= 3.5:
+                raise ValueError("cfg_scale must be between 1.0 and 3.5")
+        if pause_after_ms is not None:
+            pause_after_ms = int(pause_after_ms)
+            if not 0 <= pause_after_ms <= 3000:
+                raise ValueError("pause_after_ms must be between 0 and 3000")
 
         manifest = self.pack_store.load_manifest(book_hash, content_digest)
         if not manifest:
@@ -1269,15 +1300,32 @@ class StudioWorker:
                 )
         if tts_text is not None:
             data["ttsText"] = str(tts_text)
+        if cfg_scale is not None:
+            data["cfgScale"] = cfg_scale
+        if pause_after_ms is not None:
+            data["pauseAfterMs"] = pause_after_ms
         segment = ManifestSegment(**data)
 
         seed_base = (
             int(seed) if seed is not None else int(segment.seed or 42) + 1
         )
+        existing_meta = (
+            dict(manifest_segments[target_index])
+            if isinstance(manifest_segments[target_index], dict)
+            else {}
+        )
         result = await self._synthesize_segment(segment, forced_seed=seed_base)
         opus = result.pop("opus")
+        result["cfgScale"] = segment.cfgScale
+        result["pauseAfterMs"] = int(segment.pauseAfterMs or 0)
+        self.pack_store.archive_existing_take_if_needed(
+            book_hash, content_digest, segment_id, existing_meta
+        )
         self.pack_store.write_segment(
             book_hash, content_digest, segment_id, opus
+        )
+        self.pack_store.record_new_take(
+            book_hash, content_digest, segment_id, opus, dict(result)
         )
 
         results = self.pack_store.load_segment_results(book_hash, content_digest)
@@ -1344,6 +1392,219 @@ class StudioWorker:
             "segmentAudioUrl": (
                 f"/api/studio/packs/{book_hash}/{content_digest}"
                 f"/segments/{segment_id}.opus?v={pack_version}"
+            ),
+        }
+
+    @staticmethod
+    def _apply_take_meta(
+        item: dict[str, Any], meta: dict[str, Any], segment_id: str
+    ) -> dict[str, Any]:
+        updated = dict(item)
+        updated["segmentId"] = segment_id
+        updated["audioFile"] = f"{segment_id}.opus"
+        updated["durationMs"] = int(meta.get("durationMs") or 0)
+        updated["qualityFlag"] = str(meta.get("qualityFlag") or "ok")
+        updated["qualityNote"] = str(meta.get("qualityNote") or "")
+        updated["seed"] = int(meta.get("seed") or 42)
+        updated["cfgScale"] = meta.get("cfgScale")
+        updated["pauseAfterMs"] = int(meta.get("pauseAfterMs") or 0)
+        return updated
+
+    @staticmethod
+    def _segment_audio_url(
+        book_hash: str, content_digest: str, segment_id: str, pack_version: int
+    ) -> str:
+        return (
+            f"/api/studio/packs/{book_hash}/{content_digest}"
+            f"/segments/{segment_id}.opus?v={pack_version}"
+        )
+
+    async def update_segment_timing(
+        self,
+        book_hash: str,
+        content_digest: str,
+        segment_id: str,
+        pause_after_ms: int,
+    ) -> dict[str, Any]:
+        """Change only the inter-segment pause; no TTS inference is triggered."""
+        book_hash = self.pack_store.validate_book_hash(book_hash)
+        content_digest = self.pack_store.validate_content_digest(content_digest)
+        segment_id = self.pack_store.validate_segment_id(segment_id)
+        pause_after_ms = int(pause_after_ms)
+        if not 0 <= pause_after_ms <= 3000:
+            raise ValueError("pause_after_ms must be between 0 and 3000")
+
+        manifest = self.pack_store.load_manifest(book_hash, content_digest)
+        if not manifest:
+            raise FileNotFoundError(
+                f"Pack manifest not found for {book_hash}/{content_digest}"
+            )
+        segments = manifest.get("segments")
+        if not isinstance(segments, list):
+            segments = []
+        target_index = next(
+            (
+                index
+                for index, item in enumerate(segments)
+                if self._segment_identifier(item) == segment_id
+            ),
+            -1,
+        )
+        if target_index < 0:
+            raise KeyError(segment_id)
+        updated_segments = [
+            dict(item) if isinstance(item, dict) else item for item in segments
+        ]
+        updated_segments[target_index]["pauseAfterMs"] = pause_after_ms
+
+        plan = self.pack_store.load_plan(book_hash, content_digest)
+        if isinstance(plan, dict):
+            plan_segments = plan.get("segments")
+            if isinstance(plan_segments, list):
+                for index, item in enumerate(plan_segments):
+                    if self._segment_identifier(item) == segment_id:
+                        plan_segments[index] = dict(item)
+                        plan_segments[index]["pauseAfterMs"] = pause_after_ms
+                self.pack_store.save_plan(book_hash, content_digest, plan)
+
+        results = self.pack_store.load_segment_results(book_hash, content_digest)
+        existing_result = results.get(segment_id)
+        result_item = (
+            dict(existing_result) if isinstance(existing_result, dict) else {}
+        )
+        result_item["pauseAfterMs"] = pause_after_ms
+        results[segment_id] = result_item
+        self.pack_store.save_segment_results(
+            book_hash, content_digest, results
+        )
+
+        row = self.pack_store.get_chapter_status(book_hash, content_digest) or {}
+        old_version = max(
+            int(manifest.get("packVersion") or 0),
+            int(row.get("pack_version") or 0),
+        )
+        pack_version = max(int(time.time()), old_version + 1)
+        warn_count = int(manifest.get("warnCount") or 0)
+
+        updated_manifest = dict(manifest)
+        updated_manifest["packVersion"] = pack_version
+        updated_manifest["warnCount"] = warn_count
+        updated_manifest["segments"] = updated_segments
+        self.pack_store.save_manifest_atomic(
+            book_hash, content_digest, updated_manifest
+        )
+        self.pack_store.mark_chapter_ready(
+            book_hash, content_digest, pack_version, warn_count
+        )
+        response_segment = _coerce_segment(
+            updated_segments[target_index], target_index
+        )
+        return {
+            "bookHash": book_hash,
+            "contentDigest": content_digest,
+            "packVersion": pack_version,
+            "warnCount": warn_count,
+            "segment": response_segment.model_dump(),
+            "segmentAudioUrl": self._segment_audio_url(
+                book_hash, content_digest, segment_id, pack_version
+            ),
+        }
+
+    async def activate_segment_take(
+        self,
+        book_hash: str,
+        content_digest: str,
+        segment_id: str,
+        take_id: str,
+    ) -> dict[str, Any]:
+        """Roll the audio and metadata of a segment back to one archived take."""
+        book_hash = self.pack_store.validate_book_hash(book_hash)
+        content_digest = self.pack_store.validate_content_digest(content_digest)
+        segment_id = self.pack_store.validate_segment_id(segment_id)
+        take_id = self.pack_store.validate_take_id(take_id)
+
+        manifest = self.pack_store.load_manifest(book_hash, content_digest)
+        if not manifest:
+            raise FileNotFoundError(
+                f"Pack manifest not found for {book_hash}/{content_digest}"
+            )
+        meta = self.pack_store.activate_take(
+            book_hash, content_digest, segment_id, take_id
+        )
+
+        segments = manifest.get("segments")
+        if not isinstance(segments, list):
+            segments = []
+        target_index = next(
+            (
+                index
+                for index, item in enumerate(segments)
+                if self._segment_identifier(item) == segment_id
+            ),
+            -1,
+        )
+        if target_index < 0:
+            raise KeyError(segment_id)
+        updated_segments: list[Any] = []
+        warn_count = 0
+        for index, item in enumerate(segments):
+            base = dict(item) if isinstance(item, dict) else {}
+            if index == target_index:
+                base = self._apply_take_meta(base, meta, segment_id)
+            updated_segments.append(base)
+            if str(base.get("qualityFlag") or "ok") != "ok":
+                warn_count += 1
+
+        plan = self.pack_store.load_plan(book_hash, content_digest)
+        if isinstance(plan, dict):
+            plan_segments = plan.get("segments")
+            if isinstance(plan_segments, list):
+                for index, item in enumerate(plan_segments):
+                    if self._segment_identifier(item) == segment_id:
+                        plan_segments[index] = self._apply_take_meta(
+                            dict(item), meta, segment_id
+                        )
+                self.pack_store.save_plan(book_hash, content_digest, plan)
+
+        results = self.pack_store.load_segment_results(book_hash, content_digest)
+        existing_result = results.get(segment_id)
+        result_item = (
+            dict(existing_result) if isinstance(existing_result, dict) else {}
+        )
+        results[segment_id] = self._apply_take_meta(
+            result_item, meta, segment_id
+        )
+        self.pack_store.save_segment_results(
+            book_hash, content_digest, results
+        )
+
+        row = self.pack_store.get_chapter_status(book_hash, content_digest) or {}
+        old_version = max(
+            int(manifest.get("packVersion") or 0),
+            int(row.get("pack_version") or 0),
+        )
+        pack_version = max(int(time.time()), old_version + 1)
+        updated_manifest = dict(manifest)
+        updated_manifest["packVersion"] = pack_version
+        updated_manifest["warnCount"] = warn_count
+        updated_manifest["segments"] = updated_segments
+        self.pack_store.save_manifest_atomic(
+            book_hash, content_digest, updated_manifest
+        )
+        self.pack_store.mark_chapter_ready(
+            book_hash, content_digest, pack_version, warn_count
+        )
+        response_segment = _coerce_segment(
+            updated_segments[target_index], target_index
+        )
+        return {
+            "bookHash": book_hash,
+            "contentDigest": content_digest,
+            "packVersion": pack_version,
+            "warnCount": warn_count,
+            "segment": response_segment.model_dump(),
+            "segmentAudioUrl": self._segment_audio_url(
+                book_hash, content_digest, segment_id, pack_version
             ),
         }
 

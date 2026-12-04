@@ -109,6 +109,7 @@ class StudioConfig:
 
     # -- Stage 2 offline pack pipeline ----------------------------------
     data_dir: str = ""
+    export_dir: str = ""
     llm_base_url: str = ""
     llm_api_key: str = ""
     llm_model: str = ""
@@ -175,6 +176,13 @@ class StudioConfig:
             return Path(self.data_dir).expanduser()
         base = Path(root) if root is not None else resolve_workspace_dir()
         return base / "data"
+
+    def resolved_export_dir(self, data_dir: Path | None = None) -> Path:
+        """Export output directory, defaulting to ``<data_dir>/exports``."""
+        if self.export_dir:
+            return Path(self.export_dir).expanduser()
+        base = Path(data_dir) if data_dir is not None else self.resolved_data_dir()
+        return base / "exports"
 
     def resolved_asr_check_mode(self) -> str:
         """Normalised ASR check mode, honouring the legacy ``enabled`` flag."""

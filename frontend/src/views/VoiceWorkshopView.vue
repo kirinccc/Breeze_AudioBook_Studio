@@ -1,25 +1,60 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  ref,
+  type Component,
+} from "vue";
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  FlaskConical,
+  GitCompareArrows,
+  Grid3x3,
+  Layers,
+  LoaderCircle,
+  MicVocal,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  RefreshCw,
+  Save,
+  Search,
+  Shuffle,
+  Sparkles,
+  Star,
+  Trash2,
+  Waves,
+  X,
+} from "lucide-vue-next";
 
 import {
   api,
-  bridge,
-  type CloneVoiceRequest,
-  type CloneVoiceResult,
+  type BakeDefaultVoicesRequest,
   type DefaultVoicePreset,
   type DesktopTask,
-  type VoiceBakeRequest,
+  type PatchVoiceRequest,
   type VoiceProfile,
 } from "../api/client";
 import InkSwitch from "../components/InkSwitch.vue";
+import StudioSelect from "../components/studio/StudioSelect.vue";
+import StudioSlider from "../components/studio/StudioSlider.vue";
+import VoiceClonePanel from "../components/studio/VoiceClonePanel.vue";
+import VoiceDesignPanel from "../components/studio/VoiceDesignPanel.vue";
+import WaveformCanvas from "../components/studio/WaveformCanvas.vue";
 import {
   appStore,
   pushToast,
   refreshEngineStatus,
   refreshTasks,
 } from "../stores/appStore";
+import * as audioHub from "../utils/audioHub";
 
-type WorkshopTab = "defaults" | "custom" | "design" | "clone";
+type WorkshopTab = "all" | "defaults" | "design" | "clone";
 
 interface PresetGroup {
   key: string;
@@ -27,80 +62,171 @@ interface PresetGroup {
   hint: string;
 }
 
-const TABS: ReadonlyArray<{ key: WorkshopTab; label: string }> = [
-  { key: "defaults", label: "标准音色" },
-  { key: "custom", label: "自定义音色" },
-  { key: "design", label: "音色设计" },
-  { key: "clone", label: "声纹克隆" },
+interface FilterOption {
+  value: string;
+  label: string;
+}
+
+interface SampleEntry {
+  url: string;
+  peaks: number[];
+  loading: boolean;
+  duration: number;
+  progress: number;
+  playing: boolean;
+  revision: number;
+}
+
+interface AuditionResultView {
+  voiceId: string;
+  name: string;
+  durationMs: number;
+  url: string;
+  peaks: number[];
+  progress: number;
+  playing: boolean;
+}
+
+const TABS: ReadonlyArray<{
+  key: WorkshopTab;
+  label: string;
+  icon: Component;
+}> = [
+  { key: "all", label: "全部音色", icon: Grid3x3 },
+  { key: "defaults", label: "标准预设矩阵", icon: Layers },
+  { key: "design", label: "音色设计", icon: Sparkles },
+  { key: "clone", label: "声纹克隆", icon: MicVocal },
 ];
 
 const PRESET_GROUPS: ReadonlyArray<PresetGroup> = [
   { key: "narrator", title: "旁白", hint: "叙事主线，先定旁白" },
-  { key: "male", title: "男声", hint: "男性角色声线" },
-  { key: "female", title: "女声", hint: "女性角色声线" },
-  { key: "system", title: "系统音", hint: "中性 / 特殊声线" },
+  { key: "male", title: "男声角色", hint: "男性角色与少年声线" },
+  { key: "female", title: "女声角色", hint: "女性角色与少女声线" },
+  { key: "special", title: "童声 · 播客 · 系统", hint: "特殊场景与功能音色" },
 ];
 
-const GENDER_LABELS: Record<string, string> = {
-  M: "男",
-  F: "女",
-  U: "中性",
-};
+const GENDER_OPTIONS: FilterOption[] = [
+  { value: "all", label: "全部性别" },
+  { value: "M", label: "男 M" },
+  { value: "F", label: "女 F" },
+  { value: "U", label: "中性 U" },
+];
 
-const AGE_LABELS: Record<string, string> = {
-  youth: "少年",
-  adult: "成年",
-  elder: "老年",
-};
+const AGE_OPTIONS: FilterOption[] = [
+  { value: "all", label: "全部年龄" },
+  { value: "child", label: "童声 child" },
+  { value: "youth", label: "青年 youth" },
+  { value: "adult", label: "成年 adult" },
+  { value: "middle", label: "中年 middle" },
+  { value: "elder", label: "老年 elder" },
+];
 
+const LANGUAGE_OPTIONS: FilterOption[] = [
+  { value: "all", label: "全部语种" },
+  { value: "zh", label: "中文 zh" },
+  { value: "zh-en", label: "双语 zh-en" },
+  { value: "en", label: "英文 en" },
+];
+
+const CATEGORY_OPTIONS: FilterOption[] = [
+  { value: "all", label: "全部分类" },
+  { value: "narrator", label: "旁白 narrator" },
+  { value: "character", label: "角色 character" },
+  { value: "podcast", label: "播客 podcast" },
+  { value: "system", label: "系统 system" },
+];
+
+const FORM_GENDER_OPTIONS = GENDER_OPTIONS.filter(
+  (option) => option.value !== "all",
+);
+const FORM_AGE_OPTIONS = AGE_OPTIONS.filter(
+  (option) => option.value !== "all",
+);
+const FORM_LANGUAGE_OPTIONS = LANGUAGE_OPTIONS.filter(
+  (option) => option.value !== "all",
+);
+const FORM_CATEGORY_OPTIONS = CATEGORY_OPTIONS.filter(
+  (option) => option.value !== "all",
+);
+
+const EMOTIONS: ReadonlyArray<string> = [
+  "平静自然",
+  "开心轻快",
+  "低沉克制",
+  "惊讶激昂",
+];
+
+const VOCAL_TAGS: ReadonlyArray<string> = ["[breath]", "[sigh]", "[laughter]"];
+
+const AUDITION_TEXT =
+  "你好，这是一段音色试听。愿这段声音，陪你听完整个故事。";
 const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
-const AUDITION_TEXT = "你好，这是一段音色试听。愿这段声音，陪你听完整个故事。";
 
-const activeTab = ref<WorkshopTab>("defaults");
+const activeTab = ref<WorkshopTab>("all");
 const defaultVoices = ref<DefaultVoicePreset[]>([]);
 const voices = ref<VoiceProfile[]>([]);
 const presetsLoading = ref(true);
 const voicesLoading = ref(false);
 const selectedPresetIds = ref<Set<string>>(new Set());
-const auditioningId = ref("");
 const submittingBake = ref(false);
 const bakeTask = ref<DesktopTask | null>(null);
+const favoriteBusyId = ref("");
 const deletingId = ref("");
-const designBusy = ref<"" | "preview" | "save">("");
-const cloneBusy = ref(false);
-const cloneFile = ref<File | null>(null);
-const wavFileInput = ref<HTMLInputElement | null>(null);
 
-const design = reactive({
+const search = ref("");
+const genderFilter = ref("all");
+const ageFilter = ref("all");
+const languageFilter = ref("all");
+const categoryFilter = ref("all");
+const narratorOnly = ref(false);
+const favoriteOnly = ref(false);
+
+const samples = reactive<Record<string, SampleEntry>>({});
+const compareIds = ref<string[]>([]);
+const trayCollapsed = ref(false);
+
+const auditionText = ref(AUDITION_TEXT);
+const auditionInstruction = ref("");
+const auditionCfg = ref(3);
+const auditionBusy = ref(false);
+const auditionResults = ref<AuditionResultView[]>([]);
+
+const editDrawer = reactive({
+  open: false,
+  voiceId: "",
   name: "",
-  voice_description: "",
+  description: "",
   gender: "U",
   age: "adult",
+  language: "zh",
+  category: "character",
   tags: "",
-  sample_text: "",
-  seed: 42,
-  is_narrator: false,
+  isNarrator: false,
+  cfgEnabled: false,
+  cfgScale: 3,
+  sampleText: "",
+  busy: false,
 });
 
-const clone = reactive({
-  wavPath: "",
+const bakeEditor = reactive({
+  open: false,
+  busy: false,
+  voiceId: "",
   name: "",
-  refText: "",
-  gender: "U",
-  age: "adult",
-  tags: "",
-  is_narrator: false,
+  seed: 42,
+  description: "",
+  sampleText: "",
+  cfgScale: 3,
 });
 
 let bakeTimer: number | null = null;
-let player: HTMLAudioElement | null = null;
-let playerUrl = "";
+let disposed = false;
 
 const presetsByGroup = computed(() =>
   PRESET_GROUPS.map((group) => ({
     ...group,
     voices: defaultVoices.value.filter(
-      (preset) => presetGroup(preset) === group.key,
+      (preset) => presetGroupKey(preset) === group.key,
     ),
   })),
 );
@@ -115,6 +241,10 @@ const missingCount = computed(
 
 const selectedCount = computed(() => selectedPresetIds.value.size);
 
+const favoriteCount = computed(
+  () => voices.value.filter((voice) => voice.favorite).length,
+);
+
 const presetIdSet = computed(() => {
   const ids = new Set<string>();
   for (const preset of defaultVoices.value) {
@@ -126,8 +256,81 @@ const presetIdSet = computed(() => {
   return ids;
 });
 
-const customVoices = computed(() =>
-  voices.value.filter((voice) => !presetIdSet.value.has(voice.voice_id)),
+const filteredVoices = computed(() => {
+  const keyword = search.value.trim().toLocaleLowerCase();
+  return voices.value.filter((voice) => {
+    if (narratorOnly.value && !voice.is_narrator) {
+      return false;
+    }
+    if (favoriteOnly.value && !voice.favorite) {
+      return false;
+    }
+    if (
+      genderFilter.value !== "all" &&
+      normalizeKey(voice.gender) !== genderFilter.value
+    ) {
+      return false;
+    }
+    if (
+      ageFilter.value !== "all" &&
+      normalizeKey(voice.age) !== ageFilter.value
+    ) {
+      return false;
+    }
+    if (!matchesLanguage(voice, languageFilter.value)) {
+      return false;
+    }
+    if (
+      categoryFilter.value !== "all" &&
+      voiceCategory(voice) !== categoryFilter.value
+    ) {
+      return false;
+    }
+    if (!keyword) {
+      return true;
+    }
+    const haystack = [
+      voice.name,
+      voice.description,
+      voice.voice_id,
+      languageLabel(voice.language),
+      categoryLabel(voiceCategory(voice)),
+      ...voiceTags(voice),
+    ]
+      .join(" ")
+      .toLocaleLowerCase();
+    return haystack.includes(keyword);
+  });
+});
+
+const activeFilterCount = computed(() => {
+  let count = 0;
+  if (search.value.trim()) {
+    count += 1;
+  }
+  for (const value of [
+    genderFilter.value,
+    ageFilter.value,
+    languageFilter.value,
+    categoryFilter.value,
+  ]) {
+    if (value !== "all") {
+      count += 1;
+    }
+  }
+  if (narratorOnly.value) {
+    count += 1;
+  }
+  if (favoriteOnly.value) {
+    count += 1;
+  }
+  return count;
+});
+
+const compareVoices = computed(() =>
+  compareIds.value
+    .map((id) => voices.value.find((voice) => voice.voice_id === id))
+    .filter((voice): voice is VoiceProfile => Boolean(voice)),
 );
 
 const runningBakeTask = computed<DesktopTask | null>(() => {
@@ -162,13 +365,37 @@ const bakePercent = computed(() => {
   return 0;
 });
 
+const canRunAudition = computed(
+  () =>
+    compareIds.value.length > 0 &&
+    auditionText.value.trim().length > 0 &&
+    !auditionBusy.value,
+);
+
+const scrollPaddingClass = computed(() => {
+  if (!compareIds.value.length) {
+    return "pb-6";
+  }
+  return trayCollapsed.value ? "pb-32" : "pb-[28rem]";
+});
+
+function normalizeKey(value: string | undefined): string {
+  return String(value ?? "").trim().toLocaleLowerCase();
+}
+
 function isTerminal(status: string): boolean {
   return TERMINAL_STATUSES.has(String(status ?? ""));
 }
 
-function presetGroup(preset: DefaultVoicePreset): string {
+function presetGroupKey(preset: DefaultVoicePreset): string {
   if (preset.isNarrator) {
     return "narrator";
+  }
+  if (preset.age === "child") {
+    return "special";
+  }
+  if (preset.tags.includes("播客") || preset.tags.includes("系统")) {
+    return "special";
   }
   if (preset.gender === "M") {
     return "male";
@@ -176,16 +403,112 @@ function presetGroup(preset: DefaultVoicePreset): string {
   if (preset.gender === "F") {
     return "female";
   }
-  return "system";
+  return "special";
+}
+
+function presetSampleId(preset: DefaultVoicePreset): string {
+  return preset.existingVoiceId || preset.voiceId;
+}
+
+function voiceTags(voice: VoiceProfile): string[] {
+  return Array.isArray(voice.tags) ? voice.tags : [];
 }
 
 function genderLabel(gender: string): string {
-  return GENDER_LABELS[String(gender ?? "").toUpperCase()] ?? "中性";
+  const key = normalizeKey(gender).toUpperCase();
+  if (key === "M") {
+    return "男";
+  }
+  if (key === "F") {
+    return "女";
+  }
+  return "中性";
 }
 
 function ageLabel(age: string): string {
-  const key = String(age ?? "").toLowerCase();
-  return AGE_LABELS[key] || key || "—";
+  const key = normalizeKey(age);
+  const labels: Record<string, string> = {
+    child: "童声",
+    youth: "青年",
+    adult: "成年",
+    middle: "中年",
+    elder: "老年",
+  };
+  return labels[key] ?? (key || "未标注");
+}
+
+function voiceCategory(voice: VoiceProfile): string {
+  const key = normalizeKey(voice.category);
+  if (key) {
+    return key;
+  }
+  return voice.is_narrator ? "narrator" : "character";
+}
+
+function categoryLabel(category: string): string {
+  const labels: Record<string, string> = {
+    narrator: "旁白",
+    character: "角色",
+    podcast: "播客",
+    system: "系统",
+  };
+  return labels[normalizeKey(category)] ?? (category || "角色");
+}
+
+function languageLabel(language: string | undefined): string {
+  const key = normalizeKey(language);
+  if (!key) {
+    return "中文";
+  }
+  if (key.includes("zh") && key.includes("en")) {
+    return "双语";
+  }
+  if (key === "zh" || key.startsWith("zh-")) {
+    return "中文";
+  }
+  if (key.startsWith("en")) {
+    return "英文";
+  }
+  return language ?? key;
+}
+
+function matchesLanguage(voice: VoiceProfile, filter: string): boolean {
+  if (filter === "all") {
+    return true;
+  }
+  const key = normalizeKey(voice.language) || "zh";
+  if (filter === "zh-en") {
+    return key.includes("zh") && key.includes("en");
+  }
+  if (filter === "zh") {
+    return key.startsWith("zh") && !key.includes("en");
+  }
+  if (filter === "en") {
+    return key.startsWith("en");
+  }
+  return key === filter;
+}
+
+function sourceLabel(voice: VoiceProfile): string {
+  if (voice.source === "preset" || presetIdSet.value.has(voice.voice_id)) {
+    return "标准预设";
+  }
+  if (voice.source === "designed") {
+    return "音色设计";
+  }
+  if (voice.source === "cloned") {
+    return "声纹克隆";
+  }
+  if (voice.voice_type === "personal") {
+    return "个人音色";
+  }
+  return "引擎音色";
+}
+
+function canDeleteVoice(voice: VoiceProfile): boolean {
+  return (
+    !presetIdSet.value.has(voice.voice_id) && voice.source !== "preset"
+  );
 }
 
 function splitTags(text: string): string[] {
@@ -199,11 +522,29 @@ function splitTags(text: string): string[] {
   return tags;
 }
 
+function clampCfg(value: number): number {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) {
+    return 3;
+  }
+  return Math.min(4.5, Math.max(1, Math.round(numeric * 10) / 10));
+}
+
 function failureText(error: unknown): string {
   if (error instanceof Error) {
     return error.message;
   }
   return String(error);
+}
+
+function resetFilters(): void {
+  search.value = "";
+  genderFilter.value = "all";
+  ageFilter.value = "all";
+  languageFilter.value = "all";
+  categoryFilter.value = "all";
+  narratorOnly.value = false;
+  favoriteOnly.value = false;
 }
 
 async function loadDefaultVoices(silent = false): Promise<void> {
@@ -242,76 +583,301 @@ async function loadVoices(silent = false): Promise<void> {
   }
 }
 
-function stopPlayer(): void {
-  if (player) {
-    player.pause();
-    player.removeAttribute("src");
-    player.load();
+// ---------------------------------------------------------------------------
+// Static sample fast playback
+// ---------------------------------------------------------------------------
+
+function ensureSample(voiceId: string): SampleEntry {
+  const existing = samples[voiceId];
+  if (existing) {
+    return existing;
   }
-  if (playerUrl) {
-    URL.revokeObjectURL(playerUrl);
-    playerUrl = "";
-  }
+  const created: SampleEntry = {
+    url: "",
+    peaks: [],
+    loading: false,
+    duration: 0,
+    progress: 0,
+    playing: false,
+    revision: 0,
+  };
+  samples[voiceId] = created;
+  return samples[voiceId];
 }
 
-function playAudioUrl(url: string): void {
-  if (!player) {
-    player = new Audio();
-  }
-  player.pause();
-  if (playerUrl && playerUrl !== url) {
-    URL.revokeObjectURL(playerUrl);
-  }
-  playerUrl = url;
-  player.src = url;
-  void player.play().catch(() => pushToast("音频播放失败", "err"));
+function sampleOwner(voiceId: string): string {
+  return `voice-sample:${voiceId}`;
 }
 
-function playBase64Wav(audioBase64: string): void {
-  const binary = atob(audioBase64);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
-  playAudioUrl(
-    URL.createObjectURL(new Blob([bytes], { type: "audio/wav" })),
-  );
+function sampleLoading(voiceId: string): boolean {
+  return samples[voiceId]?.loading ?? false;
 }
 
-async function auditionPreset(preset: DefaultVoicePreset): Promise<void> {
-  if (!preset.ready || auditioningId.value) {
+function samplePlaying(voiceId: string): boolean {
+  return samples[voiceId]?.playing ?? false;
+}
+
+function samplePeaks(voiceId: string): number[] {
+  return samples[voiceId]?.peaks ?? [];
+}
+
+function sampleProgress(voiceId: string): number {
+  return samples[voiceId]?.progress ?? 0;
+}
+
+function sampleCallbacks(voiceId: string): audioHub.AudioPlayCallbacks {
+  return {
+    onPlay: () => {
+      const state = samples[voiceId];
+      if (state) {
+        state.playing = true;
+      }
+    },
+    onPause: () => {
+      const state = samples[voiceId];
+      if (state) {
+        state.playing = false;
+      }
+    },
+    onEnded: () => {
+      const state = samples[voiceId];
+      if (state) {
+        state.playing = false;
+        state.progress = 0;
+      }
+    },
+    onTimeUpdate: (current: number, duration: number) => {
+      const state = samples[voiceId];
+      if (!state) {
+        return;
+      }
+      state.duration = duration;
+      state.progress = duration > 0 ? current / duration : 0;
+    },
+    onError: (reason: string) => {
+      const state = samples[voiceId];
+      if (state) {
+        state.playing = false;
+      }
+      pushToast(`样音播放失败：${reason}`, "err");
+    },
+  };
+}
+
+async function toggleSample(voiceId: string, refresh = false): Promise<void> {
+  if (!voiceId) {
     return;
   }
-  const targetId = preset.existingVoiceId || preset.voiceId;
-  auditioningId.value = preset.voiceId;
+  const state = ensureSample(voiceId);
+  const owner = sampleOwner(voiceId);
+  if (!refresh && state.url) {
+    if (state.playing) {
+      audioHub.pauseOwner(owner);
+      return;
+    }
+    void audioHub.playExclusive(owner, state.url, 1, sampleCallbacks(voiceId));
+    return;
+  }
+  if (state.loading) {
+    return;
+  }
+  state.loading = true;
+  audioHub.pauseOwner(owner);
   try {
-    const url = await api.v1.synthesizeStream(targetId, {
-      text: preset.sampleText || AUDITION_TEXT,
-    });
-    playAudioUrl(url);
+    const url = await api.desktop.fetchVoiceSampleBlobUrl(voiceId, refresh);
+    if (disposed) {
+      URL.revokeObjectURL(url);
+      return;
+    }
+    if (state.url) {
+      URL.revokeObjectURL(state.url);
+    }
+    state.url = url;
+    state.revision += 1;
+    state.duration = 0;
+    state.progress = 0;
+    state.peaks = await audioHub.extractWaveformPeaks(
+      `voice-sample:${voiceId}:${state.revision}`,
+      url,
+      56,
+    );
+    if (disposed) {
+      return;
+    }
+    void audioHub.playExclusive(owner, url, 1, sampleCallbacks(voiceId));
   } catch (error) {
-    pushToast(`试听失败：${failureText(error)}`, "err");
+    pushToast(`读取样音失败：${failureText(error)}`, "err");
   } finally {
-    auditioningId.value = "";
+    state.loading = false;
   }
 }
 
-async function auditionCustom(voice: VoiceProfile): Promise<void> {
-  if (auditioningId.value) {
+function refreshSample(voiceId: string): void {
+  void toggleSample(voiceId, true);
+}
+
+function seekSample(voiceId: string, ratio: number): void {
+  const state = samples[voiceId];
+  if (!state?.url) {
     return;
   }
-  auditioningId.value = voice.voice_id;
-  try {
-    const url = await api.v1.synthesizeStream(voice.voice_id, {
-      text: AUDITION_TEXT,
+  const owner = sampleOwner(voiceId);
+  state.progress = ratio;
+  if (state.playing) {
+    audioHub.seekOwner(owner, ratio * (state.duration || 0));
+    return;
+  }
+  void audioHub
+    .playExclusive(owner, state.url, 1, sampleCallbacks(voiceId))
+    .then(() => {
+      if (state.duration > 0) {
+        audioHub.seekOwner(owner, ratio * state.duration);
+      }
     });
-    playAudioUrl(url);
+}
+
+function revokeSample(voiceId: string): void {
+  const state = samples[voiceId];
+  if (!state) {
+    return;
+  }
+  audioHub.pauseOwner(sampleOwner(voiceId));
+  if (state.url) {
+    URL.revokeObjectURL(state.url);
+  }
+  state.url = "";
+  state.peaks = [];
+  state.progress = 0;
+  state.playing = false;
+  state.duration = 0;
+}
+
+// ---------------------------------------------------------------------------
+// Favorites / online metadata editing / deletion
+// ---------------------------------------------------------------------------
+
+async function toggleFavorite(voice: VoiceProfile): Promise<void> {
+  if (favoriteBusyId.value) {
+    return;
+  }
+  favoriteBusyId.value = voice.voice_id;
+  try {
+    const result = await api.desktop.patchVoice(voice.voice_id, {
+      favorite: !voice.favorite,
+    });
+    voice.favorite = Boolean(result.voice.favorite);
   } catch (error) {
-    pushToast(`试听失败：${failureText(error)}`, "err");
+    pushToast(`更新收藏失败：${failureText(error)}`, "err");
   } finally {
-    auditioningId.value = "";
+    favoriteBusyId.value = "";
   }
 }
+
+function openEdit(voice: VoiceProfile): void {
+  editDrawer.open = true;
+  editDrawer.voiceId = voice.voice_id;
+  editDrawer.name = voice.name || "";
+  editDrawer.description = voice.description || "";
+  editDrawer.gender = normalizeKey(voice.gender).toUpperCase() || "U";
+  editDrawer.age = normalizeKey(voice.age) || "adult";
+  editDrawer.language = normalizeKey(voice.language) || "zh";
+  editDrawer.category = voiceCategory(voice);
+  editDrawer.tags = voiceTags(voice).join(", ");
+  editDrawer.isNarrator = Boolean(voice.is_narrator);
+  editDrawer.cfgEnabled =
+    voice.default_cfg !== null && voice.default_cfg !== undefined;
+  editDrawer.cfgScale = clampCfg(Number(voice.default_cfg ?? 3));
+  editDrawer.sampleText = voice.sample_text || "";
+  editDrawer.busy = false;
+}
+
+function closeEdit(): void {
+  if (editDrawer.busy) {
+    return;
+  }
+  editDrawer.open = false;
+}
+
+async function saveEdit(): Promise<void> {
+  if (editDrawer.busy) {
+    return;
+  }
+  const name = editDrawer.name.trim();
+  if (!name) {
+    pushToast("请填写音色名称", "warn");
+    return;
+  }
+  const payload: PatchVoiceRequest = {
+    name,
+    description: editDrawer.description.trim(),
+    gender: editDrawer.gender,
+    age: editDrawer.age,
+    language: editDrawer.language,
+    category: editDrawer.category,
+    tags: splitTags(editDrawer.tags),
+    is_narrator: editDrawer.isNarrator,
+    default_cfg: editDrawer.cfgEnabled
+      ? clampCfg(editDrawer.cfgScale)
+      : null,
+    sample_text: editDrawer.sampleText.trim(),
+  };
+  editDrawer.busy = true;
+  try {
+    const result = await api.desktop.patchVoice(
+      editDrawer.voiceId,
+      payload,
+    );
+    const index = voices.value.findIndex(
+      (voice) => voice.voice_id === editDrawer.voiceId,
+    );
+    if (index >= 0) {
+      voices.value[index] = result.voice;
+    }
+    editDrawer.open = false;
+    pushToast(`音色「${result.voice.name}」已更新`, "ok");
+    await Promise.all([loadVoices(true), loadDefaultVoices(true)]);
+  } catch (error) {
+    pushToast(`保存音色信息失败：${failureText(error)}`, "err");
+  } finally {
+    editDrawer.busy = false;
+  }
+}
+
+async function deleteCustomVoice(voice: VoiceProfile): Promise<void> {
+  if (deletingId.value || !canDeleteVoice(voice)) {
+    return;
+  }
+  if (
+    !window.confirm(
+      `确定删除音色「${voice.name || voice.voice_id}」吗？删除后需重启引擎生效。`,
+    )
+  ) {
+    return;
+  }
+  deletingId.value = voice.voice_id;
+  try {
+    await api.desktop.deleteVoice(voice.voice_id);
+    revokeSample(voice.voice_id);
+    compareIds.value = compareIds.value.filter(
+      (id) => id !== voice.voice_id,
+    );
+    removeAuditionResult(voice.voice_id);
+    await Promise.all([loadVoices(true), loadDefaultVoices(true)]);
+    await refreshEngineStatus();
+    pushToast(
+      `已删除音色「${voice.name || voice.voice_id}」，重启引擎后生效`,
+      "ok",
+    );
+  } catch (error) {
+    pushToast(`删除音色失败：${failureText(error)}`, "err");
+  } finally {
+    deletingId.value = "";
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Standard preset matrix baking
+// ---------------------------------------------------------------------------
 
 function togglePreset(preset: DefaultVoicePreset): void {
   if (preset.ready) {
@@ -332,7 +898,7 @@ function selectMissing(): void {
     .map((preset) => preset.voiceId);
   selectedPresetIds.value = new Set(missing);
   if (!missing.length) {
-    pushToast("24 个标准音色都已就绪", "info");
+    pushToast("36 个标准音色都已就绪", "info");
   }
 }
 
@@ -375,231 +941,368 @@ async function pollBakeTask(taskId: string): Promise<void> {
       "ok",
     );
   } else if (task.status === "failed") {
-    pushToast(
-      `标准音色烘焙失败：${task.error || "未知错误"}`,
-      "err",
-    );
+    pushToast(`标准音色烘焙失败：${task.error || "未知错误"}`, "err");
   } else {
     pushToast("标准音色烘焙任务已取消", "warn");
   }
 }
 
-async function bakeSelected(): Promise<void> {
-  const voiceIds = Array.from(selectedPresetIds.value);
-  if (!voiceIds.length || submittingBake.value || runningBakeTask.value) {
-    return;
+async function submitBake(
+  payload: BakeDefaultVoicesRequest,
+  successText: string,
+): Promise<boolean> {
+  if (submittingBake.value || runningBakeTask.value) {
+    return false;
   }
   submittingBake.value = true;
   try {
-    const task = await api.desktop.bakeDefaultVoices({ voiceIds });
+    const task = await api.desktop.bakeDefaultVoices(payload);
     bakeTask.value = task;
-    selectedPresetIds.value = new Set();
-    pushToast(`已提交 ${voiceIds.length} 个标准音色烘焙任务`, "ok");
+    pushToast(successText, "ok");
     await refreshTasks();
     watchBakeTask(task.task_id);
+    return true;
   } catch (error) {
     pushToast(`提交烘焙失败：${failureText(error)}`, "err");
+    return false;
   } finally {
     submittingBake.value = false;
   }
 }
 
-function designPayload(): VoiceBakeRequest | null {
-  const name = design.name.trim();
-  const description = design.voice_description.trim();
-  const sampleText = design.sample_text.trim();
-  if (!name) {
-    pushToast("请填写音色名称", "warn");
-    return null;
-  }
-  if (!description) {
-    pushToast("请填写音色描述词", "warn");
-    return null;
-  }
-  if (!sampleText) {
-    pushToast("请填写示例文本", "warn");
-    return null;
-  }
-  const seed = Number(design.seed);
-  return {
-    name,
-    description,
-    sample_text: sampleText,
-    gender: design.gender,
-    age: design.age,
-    tags: splitTags(design.tags),
-    seed: Number.isFinite(seed) ? Math.trunc(seed) : 42,
-    is_narrator: design.is_narrator,
-  };
-}
-
-async function previewDesign(): Promise<void> {
-  if (designBusy.value) {
+async function bakeSelected(): Promise<void> {
+  const voiceIds = Array.from(selectedPresetIds.value);
+  if (!voiceIds.length) {
+    pushToast("请先勾选未烘焙的标准音色", "warn");
     return;
   }
-  const payload = designPayload();
-  if (!payload) {
-    return;
-  }
-  designBusy.value = "preview";
-  try {
-    const result = await api.studio.bakeVoice({ ...payload, save: false });
-    if (result.audio_base64) {
-      playBase64Wav(result.audio_base64);
-    } else {
-      pushToast("试听已生成，但未返回音频", "warn");
-    }
-  } catch (error) {
-    pushToast(`生成试听失败：${failureText(error)}`, "err");
-  } finally {
-    designBusy.value = "";
+  const ok = await submitBake(
+    { voiceIds },
+    `已提交 ${voiceIds.length} 个标准音色烘焙任务`,
+  );
+  if (ok) {
+    selectedPresetIds.value = new Set();
   }
 }
 
-async function saveDesign(): Promise<void> {
-  if (designBusy.value) {
-    return;
-  }
-  const payload = designPayload();
-  if (!payload) {
-    return;
-  }
-  designBusy.value = "save";
-  try {
-    const result = await api.studio.bakeVoice({ ...payload, save: true });
-    await Promise.all([loadVoices(true), loadDefaultVoices(true)]);
-    await refreshEngineStatus();
-    pushToast(
-      `已保存音色「${result.name || payload.name}」，重启引擎后生效`,
-      "ok",
-    );
-  } catch (error) {
-    pushToast(`保存音色失败：${failureText(error)}`, "err");
-  } finally {
-    designBusy.value = "";
-  }
-}
-
-async function chooseWav(): Promise<void> {
-  if (bridge.isAvailable()) {
-    const path = await bridge.pickFile("选择参考 WAV", ["wav"]);
-    if (path) {
-      clone.wavPath = path;
-      cloneFile.value = null;
-    }
-    return;
-  }
-  wavFileInput.value?.click();
-}
-
-function onWavFileChange(event: Event): void {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0] ?? null;
-  cloneFile.value = file;
-  if (file) {
-    clone.wavPath = file.name;
-  }
-}
-
-function onWavPathInput(): void {
-  cloneFile.value = null;
-}
-
-function clonePayload(): CloneVoiceRequest | null {
-  const name = clone.name.trim();
-  const refText = clone.refText.trim();
-  if (!name) {
-    pushToast("请填写音色名称", "warn");
-    return null;
-  }
-  if (!refText) {
-    pushToast("请填写参考文本", "warn");
-    return null;
-  }
-  return {
-    name,
-    refText,
-    gender: clone.gender,
-    age: clone.age,
-    tags: splitTags(clone.tags),
-    isNarrator: clone.is_narrator,
-  };
-}
-
-async function submitClone(): Promise<void> {
-  if (cloneBusy.value) {
-    return;
-  }
-  const common = clonePayload();
-  if (!common) {
-    return;
-  }
-  const file = cloneFile.value;
-  const wavPath = clone.wavPath.trim();
-  if (!file && !wavPath) {
-    pushToast("请选择或填写 WAV 文件路径", "warn");
-    return;
-  }
-  cloneBusy.value = true;
-  try {
-    let result: CloneVoiceResult;
-    if (file) {
-      const form = new FormData();
-      form.append("file", file);
-      form.append("name", common.name);
-      form.append("refText", common.refText);
-      if (common.gender) {
-        form.append("gender", common.gender);
-      }
-      if (common.age) {
-        form.append("age", common.age);
-      }
-      if (common.tags?.length) {
-        form.append("tags", common.tags.join(","));
-      }
-      form.append("isNarrator", common.isNarrator ? "true" : "false");
-      result = await api.desktop.cloneVoice(form);
-    } else {
-      result = await api.desktop.cloneVoice({ ...common, wavPath });
-    }
-    await Promise.all([loadVoices(true), loadDefaultVoices(true)]);
-    await refreshEngineStatus();
-    pushToast(
-      `声纹「${result.name || common.name}」已保存，请重启引擎后使用`,
-      "ok",
-    );
-  } catch (error) {
-    pushToast(`克隆声纹失败：${failureText(error)}`, "err");
-  } finally {
-    cloneBusy.value = false;
-  }
-}
-
-async function deleteCustomVoice(voice: VoiceProfile): Promise<void> {
-  if (deletingId.value) {
-    return;
-  }
+async function bakeAll(): Promise<void> {
   if (
     !window.confirm(
-      `确定删除自定义音色「${voice.name || voice.voice_id}」吗？`,
+      "全量重烘将重新生成全部 36 个标准音色，耗时较长，确定继续吗？",
     )
   ) {
     return;
   }
-  deletingId.value = voice.voice_id;
-  try {
-    await api.desktop.deleteVoice(voice.voice_id);
-    await Promise.all([loadVoices(true), loadDefaultVoices(true)]);
-    await refreshEngineStatus();
-    pushToast(
-      `已删除音色「${voice.name || voice.voice_id}」，重启引擎后生效`,
-      "ok",
-    );
-  } catch (error) {
-    pushToast(`删除音色失败：${failureText(error)}`, "err");
-  } finally {
-    deletingId.value = "";
+  await submitBake(
+    { force: true },
+    "已提交全量标准音色烘焙任务",
+  );
+}
+
+function openBakeEditor(preset: DefaultVoicePreset): void {
+  if (!preset.ready) {
+    return;
   }
+  bakeEditor.open = true;
+  bakeEditor.busy = false;
+  bakeEditor.voiceId = preset.voiceId;
+  bakeEditor.name = preset.name;
+  bakeEditor.seed = preset.seed;
+  bakeEditor.description = preset.description;
+  bakeEditor.sampleText = preset.sampleText;
+  bakeEditor.cfgScale = 3;
+}
+
+function closeBakeEditor(): void {
+  if (bakeEditor.busy) {
+    return;
+  }
+  bakeEditor.open = false;
+}
+
+function randomizeSeed(): void {
+  bakeEditor.seed = Math.floor(Math.random() * 1_000_000);
+}
+
+async function submitBakeOverride(): Promise<void> {
+  if (bakeEditor.busy) {
+    return;
+  }
+  const seed = Number(bakeEditor.seed);
+  if (!Number.isFinite(seed) || seed < 0) {
+    pushToast("请填写有效的 seed", "warn");
+    return;
+  }
+  const description = bakeEditor.description.trim();
+  const sampleText = bakeEditor.sampleText.trim();
+  if (!description) {
+    pushToast("请填写音色描述", "warn");
+    return;
+  }
+  if (!sampleText) {
+    pushToast("请填写示例文本", "warn");
+    return;
+  }
+  bakeEditor.busy = true;
+  try {
+    const task = await api.desktop.bakeDefaultVoices({
+      voiceIds: [bakeEditor.voiceId],
+      force: true,
+      overrides: {
+        [bakeEditor.voiceId]: {
+          seed: Math.trunc(seed),
+          description,
+          sampleText,
+          cfgScale: clampCfg(bakeEditor.cfgScale),
+        },
+      },
+    });
+    bakeTask.value = task;
+    bakeEditor.open = false;
+    pushToast(`已提交「${bakeEditor.name}」重烘任务`, "ok");
+    await refreshTasks();
+    watchBakeTask(task.task_id);
+  } catch (error) {
+    pushToast(`提交重烘失败：${failureText(error)}`, "err");
+  } finally {
+    bakeEditor.busy = false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// A/B comparison tray
+// ---------------------------------------------------------------------------
+
+function isCompared(voiceId: string): boolean {
+  return compareIds.value.includes(voiceId);
+}
+
+function toggleCompare(voiceId: string): void {
+  if (compareIds.value.includes(voiceId)) {
+    removeCompare(voiceId);
+    return;
+  }
+  if (compareIds.value.length >= 4) {
+    pushToast("A/B 对比托盘最多放入 4 个音色", "warn");
+    return;
+  }
+  compareIds.value = [...compareIds.value, voiceId];
+  trayCollapsed.value = false;
+}
+
+function removeCompare(voiceId: string): void {
+  compareIds.value = compareIds.value.filter((id) => id !== voiceId);
+  removeAuditionResult(voiceId);
+}
+
+function clearCompare(): void {
+  compareIds.value = [];
+  clearAuditionAudio();
+}
+
+function base64ToBlobUrl(audioBase64: string, mimeType: string): string {
+  const binary = atob(audioBase64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return URL.createObjectURL(
+    new Blob([bytes], { type: mimeType || "audio/wav" }),
+  );
+}
+
+function hasEmotion(label: string): boolean {
+  return auditionInstruction.value
+    .split(/[，,、]/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .includes(label);
+}
+
+function toggleEmotion(label: string): void {
+  const parts = auditionInstruction.value
+    .split(/[，,、]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const index = parts.indexOf(label);
+  if (index >= 0) {
+    parts.splice(index, 1);
+  } else {
+    parts.push(label);
+  }
+  auditionInstruction.value = parts.join("，");
+}
+
+function insertVocalTag(tag: string): void {
+  const current = auditionText.value.trimEnd();
+  auditionText.value = current ? `${current} ${tag}` : tag;
+}
+
+function voiceName(voiceId: string): string {
+  const match =
+    voices.value.find((voice) => voice.voice_id === voiceId) ??
+    compareVoices.value.find((voice) => voice.voice_id === voiceId);
+  return match?.name || voiceId;
+}
+
+function auditionOwner(voiceId: string): string {
+  return `voice-audition:${voiceId}`;
+}
+
+function auditionCallbacks(
+  voiceId: string,
+): audioHub.AudioPlayCallbacks {
+  const currentView = (): AuditionResultView | undefined =>
+    auditionResults.value.find((item) => item.voiceId === voiceId);
+  return {
+    onPlay: () => {
+      const view = currentView();
+      if (view) {
+        view.playing = true;
+      }
+    },
+    onPause: () => {
+      const view = currentView();
+      if (view) {
+        view.playing = false;
+      }
+    },
+    onEnded: () => {
+      const view = currentView();
+      if (view) {
+        view.playing = false;
+        view.progress = 0;
+      }
+    },
+    onTimeUpdate: (current: number, duration: number) => {
+      const view = currentView();
+      if (!view) {
+        return;
+      }
+      const seconds = duration > 0 ? duration : view.durationMs / 1000;
+      view.progress = seconds > 0 ? Math.min(1, current / seconds) : 0;
+    },
+    onError: (reason: string) => {
+      const view = currentView();
+      if (view) {
+        view.playing = false;
+      }
+      pushToast(`对比试听播放失败：${reason}`, "err");
+    },
+  };
+}
+
+function toggleAudition(view: AuditionResultView): void {
+  const owner = auditionOwner(view.voiceId);
+  if (view.playing) {
+    audioHub.pauseOwner(owner);
+    return;
+  }
+  void audioHub.playExclusive(
+    owner,
+    view.url,
+    1,
+    auditionCallbacks(view.voiceId),
+  );
+}
+
+function seekAudition(view: AuditionResultView, ratio: number): void {
+  const seconds = view.durationMs > 0 ? view.durationMs / 1000 : 0;
+  view.progress = ratio;
+  audioHub.seekOwner(auditionOwner(view.voiceId), ratio * seconds);
+}
+
+function removeAuditionResult(voiceId: string): void {
+  const index = auditionResults.value.findIndex(
+    (item) => item.voiceId === voiceId,
+  );
+  if (index < 0) {
+    return;
+  }
+  const [item] = auditionResults.value.splice(index, 1);
+  if (item) {
+    audioHub.pauseOwner(auditionOwner(item.voiceId));
+    URL.revokeObjectURL(item.url);
+  }
+}
+
+function clearAuditionAudio(): void {
+  for (const item of auditionResults.value) {
+    audioHub.pauseOwner(auditionOwner(item.voiceId));
+    URL.revokeObjectURL(item.url);
+  }
+  auditionResults.value = [];
+}
+
+async function runAudition(): Promise<void> {
+  const voiceIds = compareIds.value.slice(0, 4);
+  if (!voiceIds.length) {
+    pushToast("请先把音色加入 A/B 对比托盘", "warn");
+    return;
+  }
+  const text = auditionText.value.trim();
+  if (!text) {
+    pushToast("请填写对比台词", "warn");
+    return;
+  }
+  if (auditionBusy.value) {
+    return;
+  }
+  auditionBusy.value = true;
+  clearAuditionAudio();
+  try {
+    const response = await api.desktop.auditionBatch({
+      voiceIds,
+      text,
+      instruction: auditionInstruction.value.trim(),
+      cfgScale: clampCfg(auditionCfg.value),
+    });
+    if (disposed) {
+      return;
+    }
+    const views: AuditionResultView[] = [];
+    try {
+      for (const item of response.items ?? []) {
+        views.push({
+          voiceId: item.voiceId,
+          name: voiceName(item.voiceId),
+          durationMs: item.durationMs,
+          url: base64ToBlobUrl(
+            item.audioBase64,
+            item.mimeType || "audio/ogg",
+          ),
+          peaks: [],
+          progress: 0,
+          playing: false,
+        });
+      }
+    } catch (error) {
+      for (const view of views) {
+        URL.revokeObjectURL(view.url);
+      }
+      throw error;
+    }
+    auditionResults.value = views;
+    void Promise.all(
+      auditionResults.value.map(async (view) => {
+        view.peaks = await audioHub.extractWaveformPeaks(
+          `voice-audition:${view.voiceId}:${view.durationMs}`,
+          view.url,
+          48,
+        );
+      }),
+    );
+    pushToast(`已完成 ${views.length} 个音色的横向对比试听`, "ok");
+  } catch (error) {
+    pushToast(`对比试听失败：${failureText(error)}`, "err");
+  } finally {
+    auditionBusy.value = false;
+  }
+}
+
+async function handleSubPanelSaved(): Promise<void> {
+  await Promise.all([loadVoices(true), loadDefaultVoices(true)]);
+  await refreshEngineStatus();
 }
 
 onMounted(() => {
@@ -620,300 +1323,276 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  disposed = true;
   stopBakeWatch();
-  stopPlayer();
+  for (const voiceId of Object.keys(samples)) {
+    revokeSample(voiceId);
+  }
+  clearAuditionAudio();
 });
 </script>
 
 <template>
-  <section class="flex h-full min-h-0 flex-col bg-ink-bg text-ink-text">
-    <header class="border-b border-ink-line bg-ink-surface px-4 py-3">
+  <section class="relative flex h-full min-h-0 flex-col bg-ink-bg text-ink-text">
+    <header class="shrink-0 border-b border-ink-line bg-ink-surface px-4 py-3">
       <div class="flex flex-wrap items-center gap-3">
-        <div class="min-w-0">
-          <h2 class="font-serif-book text-base">音色工坊</h2>
-          <p class="font-mono-num mt-0.5 text-[11px] text-ink-secondary">
-            标准 {{ defaultVoices.length }} · 就绪 {{ readyCount }} · 自定义
-            {{ customVoices.length }}
-          </p>
+        <div class="flex min-w-0 items-center gap-2.5">
+          <span
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--studio-accent-soft)] text-[var(--studio-accent)]"
+          >
+            <Waves :size="18" :stroke-width="1.75" aria-hidden="true" />
+          </span>
+          <div class="min-w-0">
+            <h1 class="truncate text-sm font-semibold tracking-tight">
+              音色库
+            </h1>
+            <p
+              class="font-mono-num mt-0.5 truncate text-[11px] text-ink-secondary"
+            >
+              音色 {{ voices.length }} · 收藏 {{ favoriteCount }} · 预设就绪
+              {{ readyCount }}/{{ defaultVoices.length }}
+            </p>
+          </div>
         </div>
 
         <nav
-          class="ml-auto flex flex-wrap items-center gap-1"
-          aria-label="音色工坊分区"
+          class="ml-auto flex flex-wrap items-center gap-1 rounded-full border border-ink-line bg-ink-surface-subtle p-1"
+          aria-label="音色库分区"
         >
           <button
             v-for="tab in TABS"
             :key="tab.key"
             type="button"
-            class="rounded-full border px-2.5 py-1 text-[11px] transition-colors"
+            class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11.5px] transition-colors"
             :class="
               activeTab === tab.key
-                ? 'border-ink-text bg-ink-chip text-ink-text'
-                : 'border-ink-line text-ink-secondary hover:text-ink-text'
+                ? 'bg-ink-surface font-medium text-ink-text shadow-studio-sm'
+                : 'text-ink-secondary hover:text-ink-text'
             "
             :aria-pressed="activeTab === tab.key"
             @click="activeTab = tab.key"
           >
-            {{ tab.label }}
+            <component
+              :is="tab.icon"
+              :size="14"
+              :stroke-width="1.75"
+              aria-hidden="true"
+            />
+            <span>{{ tab.label }}</span>
           </button>
         </nav>
       </div>
     </header>
 
-    <div class="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-      <!-- 24 标准中文音色矩阵 -->
-      <section v-if="activeTab === 'defaults'" class="ink-card p-4">
-        <div class="flex flex-wrap items-center gap-2">
-          <div>
-            <h3 class="font-serif-book text-sm">24 标准中文音色矩阵</h3>
-            <p class="font-mono-num mt-0.5 text-[11px] text-ink-secondary">
-              未烘焙 {{ missingCount }} · 已选 {{ selectedCount }}
-            </p>
-          </div>
-          <div class="ml-auto flex flex-wrap items-center gap-1.5">
+    <div
+      class="min-h-0 flex-1 overflow-y-auto px-4 py-4"
+      :class="scrollPaddingClass"
+    >
+      <!-- All voices -->
+      <section v-if="activeTab === 'all'" class="flex flex-col gap-3">
+        <div class="ink-card p-4">
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="relative min-w-[240px] flex-1">
+              <Search
+                class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-tertiary"
+                :size="15"
+                :stroke-width="1.75"
+                aria-hidden="true"
+              />
+              <input
+                v-model="search"
+                type="search"
+                class="ink-input pl-9"
+                placeholder="搜索名称、描述、标签或音色 ID"
+                aria-label="搜索音色"
+              />
+            </div>
             <button
+              v-if="activeFilterCount"
               type="button"
-              class="ink-btn px-2.5 py-1 text-xs"
-              :disabled="presetsLoading || !missingCount"
-              @click="selectMissing"
+              class="ink-btn px-2.5 py-1.5 text-xs"
+              @click="resetFilters"
             >
-              勾选全部未烘焙
+              <X :size="14" :stroke-width="1.75" aria-hidden="true" />
+              重置筛选
             </button>
             <button
               type="button"
-              class="ink-btn ink-btn-solid px-2.5 py-1 text-xs"
-              :disabled="
-                !selectedCount ||
-                submittingBake ||
-                Boolean(runningBakeTask)
-              "
-              @click="bakeSelected"
-            >
-              一键批量烘焙 ({{ selectedCount }})
-            </button>
-            <button
-              type="button"
-              class="ink-btn px-2.5 py-1 text-xs"
-              :disabled="presetsLoading"
-              @click="loadDefaultVoices()"
-            >
-              刷新
-            </button>
-          </div>
-        </div>
-
-        <div
-          v-if="runningBakeTask"
-          class="mt-3 rounded border border-ink-line bg-ink-subtle px-3 py-2"
-        >
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-[11px] text-ink-secondary">
-              {{ runningBakeTask.message || "正在烘焙标准音色…" }}
-            </span>
-            <span class="font-mono-num text-[11px] text-ink-secondary">
-              {{ runningBakeTask.current }} / {{ runningBakeTask.total }} ·
-              {{ bakePercent }}%
-            </span>
-          </div>
-          <div
-            class="mt-1.5 h-[2px] overflow-hidden bg-ink-line"
-            role="progressbar"
-            :aria-valuenow="bakePercent"
-            aria-valuemin="0"
-            aria-valuemax="100"
-          >
-            <div
-              class="h-full bg-ink-text transition-[width] duration-300"
-              :style="{ width: `${bakePercent}%` }"
-            ></div>
-          </div>
-        </div>
-
-        <p
-          v-if="presetsLoading"
-          class="font-serif-book py-12 text-center text-sm text-ink-secondary"
-        >
-          正在读取标准音色…
-        </p>
-
-        <div v-else class="mt-4 flex flex-col gap-4">
-          <template v-for="group in presetsByGroup" :key="group.key">
-            <section v-if="group.voices.length">
-              <div class="mb-1.5 flex flex-wrap items-baseline gap-2">
-                <h4 class="font-serif-book text-xs">
-                  {{ group.title }}
-                </h4>
-                <span class="font-mono-num text-[10px] text-ink-secondary">
-                  {{ group.voices.length }}
-                </span>
-                <span class="text-[10px] text-ink-tertiary">
-                  {{ group.hint }}
-                </span>
-              </div>
-
-              <div
-                class="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3"
-              >
-                <article
-                  v-for="preset in group.voices"
-                  :key="preset.voiceId"
-                  class="ink-card flex flex-col gap-2 p-3"
-                  :title="preset.description"
-                >
-                  <div class="flex items-start gap-2">
-                    <input
-                      type="checkbox"
-                      class="mt-0.5 h-3.5 w-3.5 shrink-0 accent-ink-text"
-                      :checked="selectedPresetIds.has(preset.voiceId)"
-                      :disabled="preset.ready"
-                      :aria-label="`选择 ${preset.name}`"
-                      @change="togglePreset(preset)"
-                    />
-                    <div class="min-w-0 flex-1">
-                      <h5
-                        class="font-serif-book truncate text-sm"
-                        :title="preset.name"
-                      >
-                        {{ preset.name }}
-                      </h5>
-                      <p
-                        class="font-mono-num truncate text-[10px] text-ink-tertiary"
-                        :title="preset.voiceId"
-                      >
-                        {{ preset.voiceId }}
-                      </p>
-                    </div>
-                    <span
-                      class="flex shrink-0 items-center gap-1.5 text-[10px] leading-none"
-                    >
-                      <span
-                        class="inline-block h-1.5 w-1.5 rounded-full"
-                        :class="
-                          preset.ready ? 'bg-ink-ok' : 'bg-ink-line'
-                        "
-                        aria-hidden="true"
-                      ></span>
-                      <span
-                        :class="
-                          preset.ready
-                            ? 'text-ink-secondary'
-                            : 'text-ink-tertiary'
-                        "
-                      >
-                        {{ preset.ready ? "已就绪" : "未烘焙" }}
-                      </span>
-                    </span>
-                  </div>
-
-                  <div class="flex flex-wrap gap-1">
-                    <span
-                      class="rounded-full border border-ink-line bg-ink-chip px-1.5 py-0.5 text-[10px] leading-none text-ink-secondary"
-                    >
-                      {{ ageLabel(preset.age) }}
-                    </span>
-                    <span
-                      v-for="tag in preset.tags"
-                      :key="tag"
-                      class="rounded-full border border-ink-line px-1.5 py-0.5 text-[10px] leading-none text-ink-secondary"
-                    >
-                      {{ tag }}
-                    </span>
-                  </div>
-
-                  <div class="mt-auto flex items-center justify-between gap-2 pt-1">
-                    <span class="font-mono-num text-[10px] text-ink-tertiary">
-                      seed {{ preset.seed }}
-                    </span>
-                    <button
-                      type="button"
-                      class="ink-btn px-2 py-0.5 text-[11px]"
-                      :disabled="!preset.ready || Boolean(auditioningId)"
-                      @click="auditionPreset(preset)"
-                    >
-                      {{
-                        auditioningId === preset.voiceId
-                          ? "试听中…"
-                          : "试听"
-                      }}
-                    </button>
-                  </div>
-                </article>
-              </div>
-            </section>
-          </template>
-        </div>
-      </section>
-
-      <!-- 自定义音色列表 -->
-      <section v-else-if="activeTab === 'custom'" class="ink-card p-4">
-        <div class="flex flex-wrap items-center gap-2">
-          <div>
-            <h3 class="font-serif-book text-sm">自定义音色列表</h3>
-            <p class="mt-0.5 text-[11px] text-ink-secondary">
-              非标准音色的个人声纹，可试听或删除。
-            </p>
-          </div>
-          <div class="ml-auto flex flex-wrap items-center gap-1.5">
-            <span class="font-mono-num text-[11px] text-ink-secondary">
-              {{ customVoices.length }} 个
-            </span>
-            <button
-              type="button"
-              class="ink-btn px-2.5 py-1 text-xs"
+              class="ink-btn px-2.5 py-1.5 text-xs"
               :disabled="voicesLoading"
               @click="loadVoices()"
             >
+              <RefreshCw
+                :size="14"
+                :stroke-width="1.75"
+                :class="{ 'animate-spin': voicesLoading }"
+                aria-hidden="true"
+              />
               刷新
             </button>
+          </div>
+
+          <div class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <StudioSelect
+              v-model="genderFilter"
+              :options="GENDER_OPTIONS"
+              aria-label="按性别筛选"
+            />
+            <StudioSelect
+              v-model="ageFilter"
+              :options="AGE_OPTIONS"
+              aria-label="按年龄筛选"
+            />
+            <StudioSelect
+              v-model="languageFilter"
+              :options="LANGUAGE_OPTIONS"
+              aria-label="按语种筛选"
+            />
+            <StudioSelect
+              v-model="categoryFilter"
+              :options="CATEGORY_OPTIONS"
+              aria-label="按分类筛选"
+            />
+          </div>
+
+          <div class="mt-3 flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              class="rounded-full border px-3 py-1 text-[11px] transition-colors"
+              :class="
+                narratorOnly
+                  ? 'border-[var(--studio-accent)] bg-[var(--studio-accent-soft)] text-[var(--studio-accent)]'
+                  : 'border-ink-line text-ink-secondary hover:text-ink-text'
+              "
+              :aria-pressed="narratorOnly"
+              @click="narratorOnly = !narratorOnly"
+            >
+              仅旁白
+            </button>
+            <button
+              type="button"
+              class="rounded-full border px-3 py-1 text-[11px] transition-colors"
+              :class="
+                favoriteOnly
+                  ? 'border-[var(--studio-accent)] bg-[var(--studio-accent-soft)] text-[var(--studio-accent)]'
+                  : 'border-ink-line text-ink-secondary hover:text-ink-text'
+              "
+              :aria-pressed="favoriteOnly"
+              @click="favoriteOnly = !favoriteOnly"
+            >
+              <span class="inline-flex items-center gap-1">
+                <Star
+                  :size="12"
+                  :stroke-width="1.75"
+                  :fill="favoriteOnly ? 'currentColor' : 'none'"
+                  aria-hidden="true"
+                />
+                仅收藏
+              </span>
+            </button>
+            <span class="ml-auto text-[11px] text-ink-secondary">
+              显示 {{ filteredVoices.length }} / {{ voices.length }}
+            </span>
           </div>
         </div>
 
         <p
           v-if="voicesLoading"
-          class="font-serif-book py-12 text-center text-sm text-ink-secondary"
+          class="ink-card flex items-center justify-center gap-2 py-16 text-sm text-ink-secondary"
         >
+          <LoaderCircle
+            class="animate-spin"
+            :size="16"
+            :stroke-width="1.75"
+            aria-hidden="true"
+          />
           正在读取音色库…
         </p>
-        <p
-          v-else-if="!customVoices.length"
-          class="font-serif-book py-12 text-center text-sm text-ink-secondary"
+        <div
+          v-else-if="!filteredVoices.length"
+          class="ink-card flex flex-col items-center justify-center gap-2 py-16 text-center"
         >
-          音色库中暂无自定义音色，可在「音色设计」或「声纹克隆」中创建。
-        </p>
+          <Waves
+            :size="26"
+            :stroke-width="1.75"
+            class="text-ink-tertiary"
+            aria-hidden="true"
+          />
+          <p class="text-sm text-ink-secondary">
+            {{ voices.length ? "没有符合筛选条件的音色" : "音色库暂无音色" }}
+          </p>
+          <p class="text-[11px] text-ink-tertiary">
+            可在「音色设计」或「声纹克隆」中创建新的音色资产。
+          </p>
+        </div>
         <div
           v-else
-          class="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3"
+          class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
         >
           <article
-            v-for="voice in customVoices"
+            v-for="voice in filteredVoices"
             :key="voice.voice_id"
-            class="ink-card flex flex-col gap-2 p-3"
+            class="ink-card flex flex-col gap-2.5 p-4"
           >
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0">
-                <h4 class="font-serif-book truncate text-sm">
+            <div class="flex items-start gap-2">
+              <div class="min-w-0 flex-1">
+                <h3 class="truncate text-sm font-semibold">
                   {{ voice.name || voice.voice_id }}
-                </h4>
+                </h3>
                 <p
-                  class="font-mono-num truncate text-[10px] text-ink-tertiary"
+                  class="font-mono-num mt-0.5 truncate text-[10px] text-ink-tertiary"
                   :title="voice.voice_id"
                 >
                   {{ voice.voice_id }}
                 </p>
               </div>
-              <span
-                class="shrink-0 rounded-full border border-ink-line bg-ink-chip px-1.5 py-0.5 text-[10px] leading-none text-ink-secondary"
-              >
-                {{ voice.voice_type === "personal" ? "个人" : "音色" }}
-              </span>
+              <div class="flex shrink-0 items-center gap-0.5">
+                <button
+                  type="button"
+                  class="flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-ink-chip disabled:opacity-40"
+                  :class="
+                    voice.favorite
+                      ? 'text-[var(--studio-accent)]'
+                      : 'text-ink-tertiary'
+                  "
+                  :disabled="favoriteBusyId === voice.voice_id"
+                  :title="voice.favorite ? '取消收藏' : '收藏音色'"
+                  :aria-label="voice.favorite ? '取消收藏' : '收藏音色'"
+                  @click="toggleFavorite(voice)"
+                >
+                  <Star
+                    :size="15"
+                    :stroke-width="1.75"
+                    :fill="voice.favorite ? 'currentColor' : 'none'"
+                    aria-hidden="true"
+                  />
+                </button>
+                <button
+                  type="button"
+                  class="flex h-7 w-7 items-center justify-center rounded-lg text-ink-tertiary transition-colors hover:bg-ink-chip hover:text-ink-text"
+                  title="在线编辑音色信息"
+                  aria-label="在线编辑音色信息"
+                  @click="openEdit(voice)"
+                >
+                  <Pencil :size="14" :stroke-width="1.75" aria-hidden="true" />
+                </button>
+                <button
+                  v-if="canDeleteVoice(voice)"
+                  type="button"
+                  class="flex h-7 w-7 items-center justify-center rounded-lg text-ink-tertiary transition-colors hover:bg-ink-chip hover:text-ink-err disabled:opacity-40"
+                  :disabled="deletingId === voice.voice_id"
+                  title="删除自定义音色"
+                  aria-label="删除自定义音色"
+                  @click="deleteCustomVoice(voice)"
+                >
+                  <Trash2
+                    :size="14"
+                    :stroke-width="1.75"
+                    aria-hidden="true"
+                  />
+                </button>
+              </div>
             </div>
-
-            <p
-              v-if="voice.description"
-              class="font-serif-book text-xs leading-relaxed text-ink-secondary"
-            >
-              {{ voice.description }}
-            </p>
 
             <div class="flex flex-wrap gap-1">
               <span
@@ -927,299 +1606,1016 @@ onBeforeUnmount(() => {
                 {{ ageLabel(voice.age) }}
               </span>
               <span
-                v-if="voice.is_narrator"
-                class="rounded-full border border-ink-line px-1.5 py-0.5 text-[10px] leading-none text-ink-secondary"
+                class="rounded-full border border-ink-line bg-ink-chip px-1.5 py-0.5 text-[10px] leading-none text-ink-secondary"
               >
-                旁白
+                {{ languageLabel(voice.language) }}
               </span>
               <span
-                v-for="tag in voice.tags"
+                class="rounded-full border border-ink-line bg-ink-chip px-1.5 py-0.5 text-[10px] leading-none text-ink-secondary"
+              >
+                {{ categoryLabel(voiceCategory(voice)) }}
+              </span>
+              <span
+                class="rounded-full border border-[var(--studio-accent)]/30 bg-[var(--studio-accent-soft)] px-1.5 py-0.5 text-[10px] leading-none text-[var(--studio-accent)]"
+              >
+                {{ sourceLabel(voice) }}
+              </span>
+            </div>
+
+            <p
+              v-if="voice.description"
+              class="line-clamp-2 text-xs leading-relaxed text-ink-secondary"
+              :title="voice.description"
+            >
+              {{ voice.description }}
+            </p>
+
+            <div
+              v-if="voiceTags(voice).length"
+              class="flex flex-wrap gap-1"
+            >
+              <span
+                v-for="tag in voiceTags(voice)"
                 :key="tag"
-                class="rounded-full border border-ink-line px-1.5 py-0.5 text-[10px] leading-none text-ink-secondary"
+                class="rounded-md border border-ink-line px-1.5 py-0.5 text-[10px] leading-none text-ink-tertiary"
               >
                 {{ tag }}
               </span>
             </div>
 
-            <div class="mt-auto flex items-center gap-1.5 pt-1">
-              <button
-                type="button"
-                class="ink-btn px-2 py-0.5 text-[11px]"
-                :disabled="Boolean(auditioningId)"
-                @click="auditionCustom(voice)"
+            <div class="rounded-[10px] border border-ink-line bg-ink-bg p-2">
+              <div class="flex items-center gap-2">
+                <button
+                  type="button"
+                  class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-ink-line bg-ink-surface text-ink-text transition-colors hover:bg-ink-chip disabled:opacity-40"
+                  :disabled="sampleLoading(voice.voice_id)"
+                  :title="
+                    samplePlaying(voice.voice_id) ? '暂停样音' : '播放样音'
+                  "
+                  :aria-label="
+                    samplePlaying(voice.voice_id) ? '暂停样音' : '播放样音'
+                  "
+                  @click="toggleSample(voice.voice_id)"
+                >
+                  <LoaderCircle
+                    v-if="sampleLoading(voice.voice_id)"
+                    class="animate-spin"
+                    :size="14"
+                    :stroke-width="1.75"
+                    aria-hidden="true"
+                  />
+                  <Pause
+                    v-else-if="samplePlaying(voice.voice_id)"
+                    :size="14"
+                    :stroke-width="1.75"
+                    aria-hidden="true"
+                  />
+                  <Play
+                    v-else
+                    :size="14"
+                    :stroke-width="1.75"
+                    aria-hidden="true"
+                  />
+                </button>
+
+                <div class="min-w-0 flex-1">
+                  <WaveformCanvas
+                    v-if="samplePeaks(voice.voice_id).length"
+                    :peaks="samplePeaks(voice.voice_id)"
+                    :progress="sampleProgress(voice.voice_id)"
+                    :height="26"
+                    @seek="seekSample(voice.voice_id, $event)"
+                  />
+                  <div
+                    v-else
+                    class="flex h-[26px] items-center text-[10px] text-ink-tertiary"
+                  >
+                    点击播放获取样音
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-ink-tertiary transition-colors hover:bg-ink-chip hover:text-ink-text disabled:opacity-40"
+                  :disabled="sampleLoading(voice.voice_id)"
+                  title="刷新样音"
+                  aria-label="刷新样音"
+                  @click="refreshSample(voice.voice_id)"
+                >
+                  <RefreshCw
+                    :size="13"
+                    :stroke-width="1.75"
+                    aria-hidden="true"
+                  />
+                </button>
+              </div>
+            </div>
+
+            <div class="mt-auto flex flex-wrap items-center gap-1.5 pt-0.5">
+              <span
+                class="font-mono-num rounded-full border border-ink-line px-2 py-0.5 text-[10px] text-ink-tertiary"
               >
                 {{
-                  auditioningId === voice.voice_id ? "试听中…" : "试听"
+                  voice.default_cfg !== null &&
+                  voice.default_cfg !== undefined
+                    ? `cfg ${voice.default_cfg}`
+                    : "cfg 默认"
                 }}
-              </button>
+              </span>
               <button
                 type="button"
-                class="ink-btn ml-auto px-2 py-0.5 text-[11px]"
-                :disabled="Boolean(deletingId)"
-                @click="deleteCustomVoice(voice)"
+                class="ink-btn ml-auto px-2.5 py-1 text-[11px]"
+                :class="
+                  isCompared(voice.voice_id)
+                    ? 'border-[var(--studio-accent)] text-[var(--studio-accent)]'
+                    : ''
+                "
+                :aria-pressed="isCompared(voice.voice_id)"
+                @click="toggleCompare(voice.voice_id)"
               >
-                {{ deletingId === voice.voice_id ? "删除中…" : "删除" }}
+                <Check
+                  v-if="isCompared(voice.voice_id)"
+                  :size="13"
+                  :stroke-width="1.75"
+                  aria-hidden="true"
+                />
+                <Plus
+                  v-else
+                  :size="13"
+                  :stroke-width="1.75"
+                  aria-hidden="true"
+                />
+                {{ isCompared(voice.voice_id) ? "已加入对比" : "加入对比" }}
               </button>
             </div>
           </article>
         </div>
       </section>
 
-      <!-- 自定义音色设计 -->
-      <section v-else-if="activeTab === 'design'" class="ink-card p-4">
-        <div>
-          <h3 class="font-serif-book text-sm">自定义音色设计</h3>
-          <p class="mt-0.5 text-[11px] text-ink-secondary">
-            用描述词塑造声线，先试听，满意后再保存至音色库。
-          </p>
-        </div>
-
-        <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <label class="block">
-            <span class="mb-1 block text-[11px] text-ink-secondary">
-              音色名称
-            </span>
-            <input
-              v-model="design.name"
-              type="text"
-              class="ink-input"
-              placeholder="例如：清冷御姐"
-            />
-          </label>
-
-          <div class="grid grid-cols-2 gap-3">
-            <label class="block">
-              <span class="mb-1 block text-[11px] text-ink-secondary">
-                性别
+      <!-- Standard preset matrix -->
+      <section
+        v-else-if="activeTab === 'defaults'"
+        class="flex flex-col gap-3"
+      >
+        <div class="ink-card p-4">
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-2">
+              <span
+                class="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--studio-accent-soft)] text-[var(--studio-accent)]"
+              >
+                <Layers :size="16" :stroke-width="1.75" aria-hidden="true" />
               </span>
-              <select v-model="design.gender" class="ink-input">
-                <option value="M">M · 男</option>
-                <option value="F">F · 女</option>
-                <option value="U">U · 中性</option>
-              </select>
-            </label>
-            <label class="block">
-              <span class="mb-1 block text-[11px] text-ink-secondary">
-                年龄
-              </span>
-              <select v-model="design.age" class="ink-input">
-                <option value="youth">youth · 少年</option>
-                <option value="adult">adult · 成年</option>
-                <option value="elder">elder · 老年</option>
-              </select>
-            </label>
+              <div>
+                <h2 class="text-sm font-semibold">36 标准预设矩阵</h2>
+                <p
+                  class="font-mono-num mt-0.5 text-[11px] text-ink-secondary"
+                >
+                  就绪 {{ readyCount }} · 未烘焙 {{ missingCount }} · 已选
+                  {{ selectedCount }}
+                </p>
+              </div>
+            </div>
+            <div class="ml-auto flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                class="ink-btn px-2.5 py-1 text-xs"
+                :disabled="presetsLoading || !missingCount"
+                @click="selectMissing"
+              >
+                勾选全部未烘焙
+              </button>
+              <button
+                type="button"
+                class="ink-btn px-2.5 py-1 text-xs"
+                :disabled="
+                  !selectedCount ||
+                  submittingBake ||
+                  Boolean(runningBakeTask)
+                "
+                @click="bakeSelected"
+              >
+                <FlaskConical
+                  :size="13"
+                  :stroke-width="1.75"
+                  aria-hidden="true"
+                />
+                批量烘焙 ({{ selectedCount }})
+              </button>
+              <button
+                type="button"
+                class="ink-btn px-2.5 py-1 text-xs"
+                :disabled="submittingBake || Boolean(runningBakeTask)"
+                @click="bakeAll"
+              >
+                <RefreshCw
+                  :size="13"
+                  :stroke-width="1.75"
+                  aria-hidden="true"
+                />
+                全量烘焙
+              </button>
+              <button
+                type="button"
+                class="ink-btn px-2.5 py-1 text-xs"
+                :disabled="presetsLoading"
+                @click="loadDefaultVoices()"
+              >
+                刷新
+              </button>
+            </div>
           </div>
 
-          <label class="block sm:col-span-2">
-            <span class="mb-1 block text-[11px] text-ink-secondary">
-              音色描述词
-            </span>
-            <textarea
-              v-model="design.voice_description"
-              rows="3"
-              class="ink-input resize-y"
-              placeholder="例如：低沉沙哑的成熟男声，语速偏慢，气息稳重，标准普通话。"
-            ></textarea>
-          </label>
-
-          <label class="block">
-            <span class="mb-1 block text-[11px] text-ink-secondary">
-              人设标签（逗号分隔）
-            </span>
-            <input
-              v-model="design.tags"
-              type="text"
-              class="ink-input"
-              placeholder="例如：沉稳, 低沉, 说书"
-            />
-          </label>
-
-          <label class="block">
-            <span class="mb-1 block text-[11px] text-ink-secondary">
-              seed
-            </span>
-            <input
-              v-model.number="design.seed"
-              type="number"
-              class="ink-input font-mono-num"
-            />
-          </label>
-
-          <label class="block sm:col-span-2">
-            <span class="mb-1 block text-[11px] text-ink-secondary">
-              示例文本
-            </span>
-            <textarea
-              v-model="design.sample_text"
-              rows="3"
-              class="ink-input font-serif-book resize-y"
-              placeholder="输入用于试听与烘焙的样音台词。"
-            ></textarea>
-          </label>
-
-          <div class="flex items-center gap-2 sm:col-span-2">
-            <InkSwitch
-              v-model="design.is_narrator"
-              aria-label="设为旁白音色"
-            />
-            <span class="text-xs text-ink-secondary">旁白音色</span>
-            <span class="text-[10px] text-ink-tertiary">
-              开启后会出现在旁白候选中
-            </span>
+          <div
+            v-if="runningBakeTask"
+            class="mt-3 rounded-[10px] border border-ink-line bg-ink-subtle px-3 py-2"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[11px] text-ink-secondary">
+                {{ runningBakeTask.message || "正在烘焙标准音色…" }}
+              </span>
+              <span
+                class="font-mono-num text-[11px] text-ink-secondary"
+              >
+                {{ runningBakeTask.current }} / {{ runningBakeTask.total }} ·
+                {{ bakePercent }}%
+              </span>
+            </div>
+            <div
+              class="mt-1.5 h-1 overflow-hidden rounded-full bg-ink-line"
+              role="progressbar"
+              :aria-valuenow="bakePercent"
+              aria-valuemin="0"
+              aria-valuemax="100"
+            >
+              <div
+                class="h-full rounded-full bg-[var(--studio-accent)] transition-[width] duration-300"
+                :style="{ width: `${bakePercent}%` }"
+              ></div>
+            </div>
           </div>
         </div>
 
-        <div class="mt-4 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            class="ink-btn px-3 py-1.5 text-xs"
-            :disabled="designBusy !== ''"
-            @click="previewDesign"
+        <p
+          v-if="presetsLoading"
+          class="ink-card flex items-center justify-center gap-2 py-16 text-sm text-ink-secondary"
+        >
+          <LoaderCircle
+            class="animate-spin"
+            :size="16"
+            :stroke-width="1.75"
+            aria-hidden="true"
+          />
+          正在读取标准音色…
+        </p>
+
+        <div v-else class="flex flex-col gap-4">
+          <section
+            v-for="group in presetsByGroup"
+            :key="group.key"
+            v-show="group.voices.length"
           >
-            {{ designBusy === "preview" ? "生成中…" : "试听生成" }}
-          </button>
-          <button
-            type="button"
-            class="ink-btn ink-btn-solid px-3 py-1.5 text-xs"
-            :disabled="designBusy !== ''"
-            @click="saveDesign"
-          >
-            {{ designBusy === "save" ? "保存中…" : "保存至音色库" }}
-          </button>
-          <span class="text-[10px] text-ink-tertiary">
-            保存后需重启引擎才能在所有任务中生效。
-          </span>
+            <div class="mb-2 flex flex-wrap items-baseline gap-2">
+              <h3 class="text-xs font-semibold">{{ group.title }}</h3>
+              <span
+                class="font-mono-num text-[10px] text-ink-secondary"
+              >
+                {{ group.voices.length }}
+              </span>
+              <span class="text-[10px] text-ink-tertiary">
+                {{ group.hint }}
+              </span>
+            </div>
+
+            <div
+              class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
+            >
+              <article
+                v-for="preset in group.voices"
+                :key="preset.voiceId"
+                class="ink-card flex flex-col gap-2 p-3.5"
+                :class="{ 'opacity-80': !preset.ready }"
+                :title="preset.description"
+              >
+                <div class="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    class="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--studio-accent)]"
+                    :checked="selectedPresetIds.has(preset.voiceId)"
+                    :disabled="preset.ready"
+                    :aria-label="`选择 ${preset.name}`"
+                    @change="togglePreset(preset)"
+                  />
+                  <div class="min-w-0 flex-1">
+                    <h4 class="truncate text-[13px] font-medium">
+                      {{ preset.name }}
+                    </h4>
+                    <p
+                      class="font-mono-num truncate text-[10px] text-ink-tertiary"
+                      :title="preset.voiceId"
+                    >
+                      {{ preset.voiceId }}
+                    </p>
+                  </div>
+                  <span
+                    class="flex shrink-0 items-center gap-1.5 text-[10px] leading-none"
+                  >
+                    <span
+                      class="inline-block h-1.5 w-1.5 rounded-full"
+                      :class="preset.ready ? 'bg-ink-ok' : 'bg-ink-line'"
+                      aria-hidden="true"
+                    ></span>
+                    <span
+                      :class="
+                        preset.ready
+                          ? 'text-ink-secondary'
+                          : 'text-ink-tertiary'
+                      "
+                    >
+                      {{ preset.ready ? "已就绪" : "未烘焙" }}
+                    </span>
+                  </span>
+                </div>
+
+                <div class="flex flex-wrap gap-1">
+                  <span
+                    class="rounded-full border border-ink-line bg-ink-chip px-1.5 py-0.5 text-[10px] leading-none text-ink-secondary"
+                  >
+                    {{ genderLabel(preset.gender) }}
+                  </span>
+                  <span
+                    class="rounded-full border border-ink-line bg-ink-chip px-1.5 py-0.5 text-[10px] leading-none text-ink-secondary"
+                  >
+                    {{ ageLabel(preset.age) }}
+                  </span>
+                  <span
+                    v-for="tag in preset.tags.slice(0, 3)"
+                    :key="tag"
+                    class="rounded-full border border-ink-line px-1.5 py-0.5 text-[10px] leading-none text-ink-tertiary"
+                  >
+                    {{ tag }}
+                  </span>
+                </div>
+
+                <p class="line-clamp-2 text-[11px] leading-relaxed text-ink-secondary">
+                  {{ preset.description }}
+                </p>
+
+                <div class="mt-auto flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <button
+                    type="button"
+                    class="ink-btn px-2 py-0.5 text-[11px]"
+                    :disabled="sampleLoading(presetSampleId(preset))"
+                    @click="toggleSample(presetSampleId(preset))"
+                  >
+                    <LoaderCircle
+                      v-if="sampleLoading(presetSampleId(preset))"
+                      class="animate-spin"
+                      :size="12"
+                      :stroke-width="1.75"
+                      aria-hidden="true"
+                    />
+                    <Pause
+                      v-else-if="samplePlaying(presetSampleId(preset))"
+                      :size="12"
+                      :stroke-width="1.75"
+                      aria-hidden="true"
+                    />
+                    <Play
+                      v-else
+                      :size="12"
+                      :stroke-width="1.75"
+                      aria-hidden="true"
+                    />
+                    {{
+                      samplePlaying(presetSampleId(preset))
+                        ? "暂停"
+                        : "试听"
+                    }}
+                  </button>
+                  <button
+                    v-if="preset.ready"
+                    type="button"
+                    class="ink-btn px-2 py-0.5 text-[11px]"
+                    :disabled="Boolean(runningBakeTask) || submittingBake"
+                    @click="openBakeEditor(preset)"
+                  >
+                    <Shuffle
+                      :size="12"
+                      :stroke-width="1.75"
+                      aria-hidden="true"
+                    />
+                    换 Seed 重烘
+                  </button>
+                  <span
+                    class="font-mono-num ml-auto text-[10px] text-ink-tertiary"
+                  >
+                    seed {{ preset.seed }}
+                  </span>
+                </div>
+              </article>
+            </div>
+          </section>
         </div>
       </section>
 
-      <!-- 个人干声克隆 -->
-      <section v-else class="ink-card p-4">
-        <div>
-          <h3 class="font-serif-book text-sm">个人干声克隆</h3>
-          <p class="mt-0.5 text-[11px] text-ink-secondary">
-            用一段干净人声与对应文本创建声纹，保存后需重启引擎。
-          </p>
+      <!-- Voice design -->
+      <VoiceDesignPanel
+        v-else-if="activeTab === 'design'"
+        @saved="handleSubPanelSaved"
+      />
+
+      <!-- Voice cloning -->
+      <VoiceClonePanel v-else @saved="handleSubPanelSaved" />
+    </div>
+
+    <!-- Floating A/B comparison tray -->
+    <div
+      v-if="compareIds.length"
+      class="pointer-events-none absolute inset-x-0 bottom-0 z-30 px-3 pb-3"
+    >
+      <div
+        class="pointer-events-auto mx-auto w-full max-w-[1180px] overflow-hidden rounded-[16px] border border-ink-line bg-ink-surface shadow-studio-md"
+      >
+        <div
+          class="flex flex-wrap items-center gap-2 border-b border-ink-line px-3 py-2"
+        >
+          <GitCompareArrows
+            :size="15"
+            :stroke-width="1.75"
+            class="text-[var(--studio-accent)]"
+            aria-hidden="true"
+          />
+          <span class="text-xs font-semibold">A/B 试音对比托盘</span>
+          <span
+            class="font-mono-num rounded-full border border-ink-line bg-ink-chip px-1.5 py-0.5 text-[10px] text-ink-secondary"
+          >
+            {{ compareIds.length }} / 4
+          </span>
+          <div class="ml-auto flex items-center gap-1">
+            <button
+              type="button"
+              class="flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] text-ink-secondary transition-colors hover:bg-ink-chip hover:text-ink-text"
+              @click="clearCompare"
+            >
+              <X :size="12" :stroke-width="1.75" aria-hidden="true" />
+              清空
+            </button>
+            <button
+              type="button"
+              class="flex h-7 w-7 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-ink-chip hover:text-ink-text"
+              :title="trayCollapsed ? '展开对比托盘' : '收起对比托盘'"
+              :aria-label="trayCollapsed ? '展开对比托盘' : '收起对比托盘'"
+              @click="trayCollapsed = !trayCollapsed"
+            >
+              <ChevronUp
+                v-if="trayCollapsed"
+                :size="15"
+                :stroke-width="1.75"
+                aria-hidden="true"
+              />
+              <ChevronDown
+                v-else
+                :size="15"
+                :stroke-width="1.75"
+                aria-hidden="true"
+              />
+            </button>
+          </div>
         </div>
 
-        <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div class="sm:col-span-2">
-            <span class="mb-1 block text-[11px] text-ink-secondary">
-              WAV 文件路径
-            </span>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <input
-                v-model="clone.wavPath"
-                type="text"
-                class="ink-input min-w-[220px] flex-1"
-                placeholder="例如：D:\voices\sample.wav"
-                @input="onWavPathInput"
+        <div class="flex flex-wrap items-center gap-1.5 px-3 py-2">
+          <span
+            v-for="voice in compareVoices"
+            :key="voice.voice_id"
+            class="inline-flex items-center gap-1 rounded-full border border-ink-line bg-ink-chip py-1 pl-2.5 pr-1 text-[11px] text-ink-text"
+          >
+            {{ voice.name || voice.voice_id }}
+            <button
+              type="button"
+              class="flex h-4 w-4 items-center justify-center rounded-full text-ink-tertiary transition-colors hover:bg-ink-line hover:text-ink-text"
+              :aria-label="`将 ${voice.name || voice.voice_id} 移出对比`"
+              @click="removeCompare(voice.voice_id)"
+            >
+              <X :size="11" :stroke-width="1.75" aria-hidden="true" />
+            </button>
+          </span>
+          <span
+            v-if="!compareVoices.length"
+            class="text-[11px] text-ink-tertiary"
+          >
+            已选音色已不在当前列表中
+          </span>
+          <span class="text-[10px] text-ink-tertiary">
+            最多 4 个，建议 2–4 个
+          </span>
+        </div>
+
+        <div
+          v-if="!trayCollapsed"
+          class="max-h-[48vh] overflow-y-auto border-t border-ink-line p-3"
+        >
+          <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            <div class="flex flex-col gap-2">
+              <label class="block">
+                <span class="mb-1 block text-[11px] text-ink-secondary">
+                  对比台词
+                </span>
+                <textarea
+                  v-model="auditionText"
+                  rows="3"
+                  class="ink-input resize-y text-xs"
+                  placeholder="输入用于横向试听的台词"
+                ></textarea>
+              </label>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-[10px] text-ink-tertiary">情绪预设</span>
+                <button
+                  v-for="emotion in EMOTIONS"
+                  :key="emotion"
+                  type="button"
+                  class="rounded-full border px-2.5 py-0.5 text-[11px] transition-colors"
+                  :class="
+                    hasEmotion(emotion)
+                      ? 'border-[var(--studio-accent)] bg-[var(--studio-accent-soft)] text-[var(--studio-accent)]'
+                      : 'border-ink-line text-ink-secondary hover:text-ink-text'
+                  "
+                  :aria-pressed="hasEmotion(emotion)"
+                  @click="toggleEmotion(emotion)"
+                >
+                  {{ emotion }}
+                </button>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-[10px] text-ink-tertiary">气口标签</span>
+                <button
+                  v-for="tag in VOCAL_TAGS"
+                  :key="tag"
+                  type="button"
+                  class="rounded-md border border-ink-line bg-ink-surface-subtle px-2 py-0.5 text-[10px] text-ink-secondary transition-colors hover:text-ink-text"
+                  @click="insertVocalTag(tag)"
+                >
+                  {{ tag }}
+                </button>
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-2">
+              <label class="block">
+                <span class="mb-1 block text-[11px] text-ink-secondary">
+                  instruction
+                </span>
+                <input
+                  v-model="auditionInstruction"
+                  type="text"
+                  class="ink-input text-xs"
+                  placeholder="例如：平静自然，语速稍慢"
+                />
+              </label>
+              <StudioSlider
+                v-model="auditionCfg"
+                :min="1"
+                :max="4.5"
+                :step="0.1"
+                label="cfgScale"
+                :marks="[
+                  { value: 1, label: '1.0' },
+                  { value: 3, label: '3.0' },
+                  { value: 4.5, label: '4.5' },
+                ]"
               />
               <button
                 type="button"
-                class="ink-btn shrink-0 px-2.5 py-1.5 text-xs"
-                @click="chooseWav"
+                class="ink-btn ink-btn-solid px-3 py-1.5 text-xs"
+                :disabled="!canRunAudition"
+                @click="runAudition"
               >
-                选择 WAV
+                <LoaderCircle
+                  v-if="auditionBusy"
+                  class="animate-spin"
+                  :size="14"
+                  :stroke-width="1.75"
+                  aria-hidden="true"
+                />
+                <GitCompareArrows
+                  v-else
+                  :size="14"
+                  :stroke-width="1.75"
+                  aria-hidden="true"
+                />
+                {{
+                  auditionBusy
+                    ? "正在合成对比音频…"
+                    : "一键横向对比试听"
+                }}
               </button>
-              <input
-                ref="wavFileInput"
-                type="file"
-                accept=".wav"
-                class="hidden"
-                @change="onWavFileChange"
+              <p class="text-[10px] leading-relaxed text-ink-tertiary">
+                对比结果仅在当前页面保留，重新对比或离开页面时会自动释放音频缓存。
+              </p>
+            </div>
+          </div>
+
+          <div
+            v-if="auditionResults.length"
+            class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4"
+          >
+            <article
+              v-for="item in auditionResults"
+              :key="item.voiceId"
+              class="rounded-[12px] border border-ink-line bg-ink-bg p-2.5"
+            >
+              <div class="flex items-center gap-2">
+                <div class="min-w-0 flex-1">
+                  <p class="truncate text-xs font-medium">
+                    {{ item.name }}
+                  </p>
+                  <p
+                    class="font-mono-num text-[10px] text-ink-tertiary"
+                  >
+                    {{ item.durationMs }} ms
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-ink-line bg-ink-surface text-ink-text transition-colors hover:bg-ink-chip"
+                  :title="item.playing ? '暂停' : '播放'"
+                  :aria-label="item.playing ? '暂停对比音色' : '播放对比音色'"
+                  @click="toggleAudition(item)"
+                >
+                  <Pause
+                    v-if="item.playing"
+                    :size="13"
+                    :stroke-width="1.75"
+                    aria-hidden="true"
+                  />
+                  <Play
+                    v-else
+                    :size="13"
+                    :stroke-width="1.75"
+                    aria-hidden="true"
+                  />
+                </button>
+              </div>
+              <div class="mt-2">
+                <WaveformCanvas
+                  v-if="item.peaks.length"
+                  :peaks="item.peaks"
+                  :progress="item.progress"
+                  :height="30"
+                  @seek="seekAudition(item, $event)"
+                />
+                <div
+                  v-else
+                  class="flex h-[30px] items-center text-[10px] text-ink-tertiary"
+                >
+                  正在解析波形…
+                </div>
+              </div>
+            </article>
+          </div>
+          <p
+            v-else
+            class="mt-3 rounded-[10px] border border-dashed border-ink-line px-3 py-4 text-center text-[11px] text-ink-tertiary"
+          >
+            选择 2–4 个音色并填写台词，点击「一键横向对比试听」即可并列查看波形与时长。
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Metadata editing drawer -->
+    <Teleport to="body">
+      <div
+        v-if="editDrawer.open"
+        class="fixed inset-0 z-50 flex justify-end bg-black/30"
+        @click.self="closeEdit"
+      >
+        <aside
+          class="flex h-full w-full max-w-md flex-col border-l border-ink-line bg-ink-surface shadow-studio-md select-text"
+          role="dialog"
+          aria-modal="true"
+          aria-label="编辑音色信息"
+        >
+          <div
+            class="flex shrink-0 items-center gap-2 border-b border-ink-line px-4 py-3"
+          >
+            <Pencil
+              :size="16"
+              :stroke-width="1.75"
+              class="text-[var(--studio-accent)]"
+              aria-hidden="true"
+            />
+            <div class="min-w-0 flex-1">
+              <h2 class="text-sm font-semibold">编辑音色信息</h2>
+              <p
+                class="font-mono-num truncate text-[10px] text-ink-tertiary"
+              >
+                {{ editDrawer.voiceId }}
+              </p>
+            </div>
+            <button
+              type="button"
+              class="flex h-7 w-7 items-center justify-center rounded-lg text-ink-tertiary transition-colors hover:bg-ink-chip hover:text-ink-text"
+              aria-label="关闭编辑面板"
+              @click="closeEdit"
+            >
+              <X :size="16" :stroke-width="1.75" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div class="min-h-0 flex-1 overflow-y-auto p-4">
+            <div class="flex flex-col gap-3">
+              <label class="block">
+                <span class="mb-1 block text-[11px] text-ink-secondary">
+                  名称
+                </span>
+                <input v-model="editDrawer.name" type="text" class="ink-input" />
+              </label>
+
+              <label class="block">
+                <span class="mb-1 block text-[11px] text-ink-secondary">
+                  描述
+                </span>
+                <textarea
+                  v-model="editDrawer.description"
+                  rows="3"
+                  class="ink-input resize-y"
+                ></textarea>
+              </label>
+
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <span class="mb-1 block text-[11px] text-ink-secondary">
+                    性别
+                  </span>
+                  <StudioSelect
+                    v-model="editDrawer.gender"
+                    :options="FORM_GENDER_OPTIONS"
+                  />
+                </div>
+                <div>
+                  <span class="mb-1 block text-[11px] text-ink-secondary">
+                    年龄
+                  </span>
+                  <StudioSelect
+                    v-model="editDrawer.age"
+                    :options="FORM_AGE_OPTIONS"
+                  />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <span class="mb-1 block text-[11px] text-ink-secondary">
+                    语种
+                  </span>
+                  <StudioSelect
+                    v-model="editDrawer.language"
+                    :options="FORM_LANGUAGE_OPTIONS"
+                  />
+                </div>
+                <div>
+                  <span class="mb-1 block text-[11px] text-ink-secondary">
+                    分类
+                  </span>
+                  <StudioSelect
+                    v-model="editDrawer.category"
+                    :options="FORM_CATEGORY_OPTIONS"
+                  />
+                </div>
+              </div>
+
+              <label class="block">
+                <span class="mb-1 block text-[11px] text-ink-secondary">
+                  标签（逗号分隔）
+                </span>
+                <input
+                  v-model="editDrawer.tags"
+                  type="text"
+                  class="ink-input"
+                  placeholder="例如：沉稳, 低沉, 说书"
+                />
+              </label>
+
+              <div class="flex items-center gap-2">
+                <InkSwitch
+                  v-model="editDrawer.isNarrator"
+                  aria-label="设为旁白音色"
+                />
+                <span class="text-xs text-ink-secondary">旁白音色</span>
+              </div>
+
+              <div class="rounded-[10px] border border-ink-line p-3">
+                <div class="flex items-center gap-2">
+                  <InkSwitch
+                    v-model="editDrawer.cfgEnabled"
+                    aria-label="启用默认 cfg"
+                  />
+                  <span class="text-xs text-ink-secondary">
+                    自定义默认 cfgScale
+                  </span>
+                  <span class="ml-auto text-[10px] text-ink-tertiary">
+                    {{ editDrawer.cfgEnabled ? "" : "沿用引擎默认" }}
+                  </span>
+                </div>
+                <div v-if="editDrawer.cfgEnabled" class="mt-2">
+                  <StudioSlider
+                    v-model="editDrawer.cfgScale"
+                    :min="1"
+                    :max="4.5"
+                    :step="0.1"
+                    label="cfgScale"
+                  />
+                </div>
+              </div>
+
+              <label class="block">
+                <span class="mb-1 block text-[11px] text-ink-secondary">
+                  示例文本
+                </span>
+                <textarea
+                  v-model="editDrawer.sampleText"
+                  rows="3"
+                  class="ink-input resize-y"
+                  placeholder="样音合成使用的台词"
+                ></textarea>
+              </label>
+            </div>
+          </div>
+
+          <div
+            class="flex shrink-0 items-center gap-2 border-t border-ink-line px-4 py-3"
+          >
+            <button
+              type="button"
+              class="ink-btn px-3 py-1.5 text-xs"
+              :disabled="editDrawer.busy"
+              @click="closeEdit"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              class="ink-btn ink-btn-solid ml-auto px-3 py-1.5 text-xs"
+              :disabled="editDrawer.busy"
+              @click="saveEdit"
+            >
+              <LoaderCircle
+                v-if="editDrawer.busy"
+                class="animate-spin"
+                :size="14"
+                :stroke-width="1.75"
+                aria-hidden="true"
+              />
+              <Save
+                v-else
+                :size="14"
+                :stroke-width="1.75"
+                aria-hidden="true"
+              />
+              {{ editDrawer.busy ? "保存中…" : "保存修改" }}
+            </button>
+          </div>
+        </aside>
+      </div>
+    </Teleport>
+
+    <!-- Preset rebake modal -->
+    <Teleport to="body">
+      <div
+        v-if="bakeEditor.open"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
+        @click.self="closeBakeEditor"
+      >
+        <div
+          class="studio-modal-card flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden select-text"
+          role="dialog"
+          aria-modal="true"
+          aria-label="换 Seed 重烘标准音色"
+        >
+          <div
+            class="flex shrink-0 items-center gap-2 border-b border-ink-line px-4 py-3"
+          >
+            <Shuffle
+              :size="16"
+              :stroke-width="1.75"
+              class="text-[var(--studio-accent)]"
+              aria-hidden="true"
+            />
+            <div class="min-w-0 flex-1">
+              <h2 class="text-sm font-semibold">换 Seed / 调描述重烘</h2>
+              <p class="truncate text-[10px] text-ink-tertiary">
+                {{ bakeEditor.name }} · {{ bakeEditor.voiceId }}
+              </p>
+            </div>
+            <button
+              type="button"
+              class="flex h-7 w-7 items-center justify-center rounded-lg text-ink-tertiary transition-colors hover:bg-ink-chip hover:text-ink-text"
+              aria-label="关闭重烘面板"
+              @click="closeBakeEditor"
+            >
+              <X :size="16" :stroke-width="1.75" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div class="min-h-0 flex-1 overflow-y-auto p-4">
+            <div class="flex flex-col gap-3">
+              <div>
+                <span class="mb-1 block text-[11px] text-ink-secondary">
+                  seed
+                </span>
+                <div class="flex items-center gap-2">
+                  <input
+                    v-model.number="bakeEditor.seed"
+                    type="number"
+                    class="ink-input font-mono-num"
+                  />
+                  <button
+                    type="button"
+                    class="ink-btn shrink-0 px-2.5 py-1.5 text-xs"
+                    @click="randomizeSeed"
+                  >
+                    <Shuffle
+                      :size="14"
+                      :stroke-width="1.75"
+                      aria-hidden="true"
+                    />
+                    随机
+                  </button>
+                </div>
+              </div>
+
+              <label class="block">
+                <span class="mb-1 block text-[11px] text-ink-secondary">
+                  音色描述
+                </span>
+                <textarea
+                  v-model="bakeEditor.description"
+                  rows="3"
+                  class="ink-input resize-y"
+                ></textarea>
+              </label>
+
+              <label class="block">
+                <span class="mb-1 block text-[11px] text-ink-secondary">
+                  示例文本
+                </span>
+                <textarea
+                  v-model="bakeEditor.sampleText"
+                  rows="3"
+                  class="ink-input resize-y"
+                ></textarea>
+              </label>
+
+              <StudioSlider
+                v-model="bakeEditor.cfgScale"
+                :min="1"
+                :max="4.5"
+                :step="0.1"
+                label="cfgScale"
+                :marks="[
+                  { value: 1, label: '1.0' },
+                  { value: 3, label: '3.0' },
+                  { value: 4.5, label: '4.5' },
+                ]"
               />
             </div>
-            <p class="mt-1 text-[10px] leading-relaxed text-ink-tertiary">
-              {{
-                cloneFile
-                  ? `已选择浏览器文件：${cloneFile.name}`
-                  : "桌面端可直接读取本地路径；浏览器模式请通过「选择 WAV」上传。"
-              }}
-            </p>
           </div>
 
-          <label class="block">
-            <span class="mb-1 block text-[11px] text-ink-secondary">
-              音色名称
-            </span>
-            <input
-              v-model="clone.name"
-              type="text"
-              class="ink-input"
-              placeholder="例如：我的旁白声"
-            />
-          </label>
-
-          <div class="grid grid-cols-2 gap-3">
-            <label class="block">
-              <span class="mb-1 block text-[11px] text-ink-secondary">
-                性别
-              </span>
-              <select v-model="clone.gender" class="ink-input">
-                <option value="M">M · 男</option>
-                <option value="F">F · 女</option>
-                <option value="U">U · 中性</option>
-              </select>
-            </label>
-            <label class="block">
-              <span class="mb-1 block text-[11px] text-ink-secondary">
-                年龄
-              </span>
-              <select v-model="clone.age" class="ink-input">
-                <option value="youth">youth · 少年</option>
-                <option value="adult">adult · 成年</option>
-                <option value="elder">elder · 老年</option>
-              </select>
-            </label>
-          </div>
-
-          <label class="block sm:col-span-2">
-            <span class="mb-1 block text-[11px] text-ink-secondary">
-              参考文本
-            </span>
-            <textarea
-              v-model="clone.refText"
-              rows="3"
-              class="ink-input font-serif-book resize-y"
-              placeholder="填写与 WAV 内容逐字一致的文本。"
-            ></textarea>
-          </label>
-
-          <label class="block">
-            <span class="mb-1 block text-[11px] text-ink-secondary">
-              标签（逗号分隔）
-            </span>
-            <input
-              v-model="clone.tags"
-              type="text"
-              class="ink-input"
-              placeholder="例如：旁白, 温柔"
-            />
-          </label>
-
-          <div class="flex items-center gap-2">
-            <InkSwitch
-              v-model="clone.is_narrator"
-              aria-label="设为旁白音色"
-            />
-            <span class="text-xs text-ink-secondary">旁白音色</span>
-          </div>
-        </div>
-
-        <div class="mt-4 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            class="ink-btn ink-btn-solid px-3 py-1.5 text-xs"
-            :disabled="cloneBusy"
-            @click="submitClone"
+          <div
+            class="flex shrink-0 items-center gap-2 border-t border-ink-line px-4 py-3"
           >
-            {{ cloneBusy ? "克隆中…" : "克隆并保存声纹" }}
-          </button>
-          <span class="text-[10px] text-ink-tertiary">
-            克隆完成后请重启引擎，让新声纹进入音色库。
-          </span>
+            <button
+              type="button"
+              class="ink-btn px-3 py-1.5 text-xs"
+              :disabled="bakeEditor.busy"
+              @click="closeBakeEditor"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              class="ink-btn ink-btn-solid ml-auto px-3 py-1.5 text-xs"
+              :disabled="bakeEditor.busy || Boolean(runningBakeTask)"
+              @click="submitBakeOverride"
+            >
+              <LoaderCircle
+                v-if="bakeEditor.busy"
+                class="animate-spin"
+                :size="14"
+                :stroke-width="1.75"
+                aria-hidden="true"
+              />
+              <FlaskConical
+                v-else
+                :size="14"
+                :stroke-width="1.75"
+                aria-hidden="true"
+              />
+              {{ bakeEditor.busy ? "提交中…" : "确认重烘" }}
+            </button>
+          </div>
         </div>
-      </section>
-    </div>
+      </div>
+    </Teleport>
   </section>
 </template>

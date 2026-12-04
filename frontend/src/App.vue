@@ -1,11 +1,42 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+  type Component,
+} from "vue";
+import {
+  Activity,
+  AudioLines,
+  BookOpen,
+  Gauge,
+  Keyboard,
+  MicVocal as Mic2,
+  Monitor,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Play,
+  Plug,
+  RotateCw,
+  Settings,
+  SlidersHorizontal,
+  Smartphone,
+  Square,
+  Sun,
+  Terminal,
+  Users,
+  X,
+} from "lucide-vue-next";
 
 import { api } from "./api/client";
 import FirstRunWizard from "./components/FirstRunWizard.vue";
 import LocalImportDrawer from "./components/LocalImportDrawer.vue";
 import LogDrawer from "./components/LogDrawer.vue";
 import PairModal from "./components/PairModal.vue";
+import ShortcutsModal from "./components/studio/ShortcutsModal.vue";
 import TaskPopover from "./components/TaskPopover.vue";
 import {
   appStore,
@@ -14,6 +45,7 @@ import {
   pushToast,
   refreshEngineStatus,
   setActiveTab,
+  setSidebarCollapsed,
   setTheme,
   stopPolling,
   type AppTab,
@@ -22,6 +54,7 @@ import {
 } from "./stores/appStore";
 import CastDictView from "./views/CastDictView.vue";
 import LibraryQueueView from "./views/LibraryQueueView.vue";
+import PlaygroundView from "./views/PlaygroundView.vue";
 import ProofingView from "./views/ProofingView.vue";
 import SettingsView from "./views/SettingsView.vue";
 import VoiceWorkshopView from "./views/VoiceWorkshopView.vue";
@@ -29,23 +62,45 @@ import VoiceWorkshopView from "./views/VoiceWorkshopView.vue";
 interface NavItem {
   key: AppTab;
   label: string;
+  icon: Component;
 }
 
-const NAV_ITEMS: NavItem[] = [
-  { key: "library", label: "1. 书库与队列" },
-  { key: "proofing", label: "2. 剧本精修台" },
-  { key: "cast", label: "3. 卡司与词典" },
-  { key: "voices", label: "4. 音色工坊" },
-  { key: "settings", label: "5. 系统设置" },
+interface NavGroup {
+  title: string;
+  items: NavItem[];
+}
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    title: "创作区",
+    items: [
+      { key: "playground", label: "演播室", icon: Mic2 },
+      { key: "library", label: "书架与队列", icon: BookOpen },
+      { key: "proofing", label: "剧本精修台", icon: SlidersHorizontal },
+    ],
+  },
+  {
+    title: "资产区",
+    items: [
+      { key: "voices", label: "音色库", icon: AudioLines },
+      { key: "cast", label: "卡司与词典", icon: Users },
+    ],
+  },
 ];
 
-const THEME_LABELS: Record<ThemeMode, string> = {
-  paper: "素纸",
-  "ink-night": "墨夜",
-  system: "跟随",
+const SETTINGS_ITEM: NavItem = {
+  key: "settings",
+  label: "系统设置",
+  icon: Settings,
 };
 
-const THEME_ORDER: ThemeMode[] = ["paper", "ink-night", "system"];
+const THEME_LABELS: Record<ThemeMode, string> = {
+  light: "浅色",
+  dark: "深色",
+  system: "自动",
+};
+
+const THEME_ORDER: ThemeMode[] = ["light", "dark", "system"];
 
 const TOAST_DOTS: Record<ToastTone, string> = {
   info: "bg-ink-tertiary",
@@ -56,9 +111,13 @@ const TOAST_DOTS: Record<ToastTone, string> = {
 
 const engineBusy = ref(false);
 const engineError = ref("");
+const gracefulPending = ref(false);
+const showShortcutsModal = ref(false);
 const showImportDrawer = ref(false);
 const lastImportedBookHash = ref("");
 const libraryRefreshTick = ref(0);
+
+const sidebarCollapsed = computed(() => appStore.sidebarCollapsed);
 
 const engineState = computed(() =>
   String(appStore.engineStatus?.state ?? "stopped").toLowerCase(),
@@ -129,7 +188,18 @@ const port = computed(() => {
 
 const queuePaused = computed(() => Boolean(appStore.metrics?.paused));
 
-const themeLabel = computed(() => THEME_LABELS[appStore.theme] ?? "跟随");
+const themeLabel = computed(() => THEME_LABELS[appStore.theme] ?? "自动");
+
+const themeIcon = computed<Component>(() => {
+  switch (appStore.theme) {
+    case "light":
+      return Sun;
+    case "dark":
+      return Moon;
+    default:
+      return Monitor;
+  }
+});
 
 function formatEtaShort(seconds: number): string {
   const total = Math.max(0, Math.round(seconds));
@@ -163,7 +233,7 @@ const queueSummary = computed(() => {
 
 function cycleTheme(): void {
   const index = THEME_ORDER.indexOf(appStore.theme);
-  const next = THEME_ORDER[(index + 1) % THEME_ORDER.length] ?? "paper";
+  const next = THEME_ORDER[(index + 1) % THEME_ORDER.length] ?? "light";
   setTheme(next);
 }
 
@@ -190,6 +260,68 @@ async function runEngineAction(
   }
 }
 
+async function runGracefulRestart(): Promise<void> {
+  if (engineBusy.value) {
+    return;
+  }
+  engineBusy.value = true;
+  engineError.value = "";
+  try {
+    const result = await api.desktop.gracefulRestartEngine();
+    if (result.scheduled) {
+      gracefulPending.value = true;
+      pushToast("已预约：当前句合成完成后将自动重启引擎", "info");
+    } else if (result.restarted) {
+      gracefulPending.value = false;
+      await refreshEngineStatus();
+      pushToast("引擎已重启，新音色已生效", "ok");
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    engineError.value = message;
+    pushToast(`预约重启引擎失败：${message}`, "err");
+  } finally {
+    engineBusy.value = false;
+  }
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  const tag = target.tagName;
+  return (
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    target.isContentEditable
+  );
+}
+
+function handleGlobalKeydown(event: KeyboardEvent): void {
+  if (isEditableTarget(event.target)) {
+    return;
+  }
+  if (event.key === "?" || (event.key === "/" && event.shiftKey)) {
+    event.preventDefault();
+    showShortcutsModal.value = !showShortcutsModal.value;
+    return;
+  }
+  if (event.key === "Escape" && showShortcutsModal.value) {
+    event.preventDefault();
+    showShortcutsModal.value = false;
+  }
+}
+
+watch(
+  () => appStore.engineStatus?.needs_restart_for_voices,
+  (needsRestart) => {
+    if (!needsRestart) {
+      gracefulPending.value = false;
+    }
+  },
+);
+
 function handleOpenImport(): void {
   showImportDrawer.value = true;
 }
@@ -197,14 +329,16 @@ function handleOpenImport(): void {
 function handleBookImported(bookHash: string): void {
   lastImportedBookHash.value = bookHash;
   libraryRefreshTick.value += 1;
-  appStore.activeTab = "library";
+  setActiveTab("library");
 }
 
 onMounted(() => {
+  window.addEventListener("keydown", handleGlobalKeydown);
   void bootstrap();
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener("keydown", handleGlobalKeydown);
   stopPolling();
 });
 </script>
@@ -213,17 +347,34 @@ onBeforeUnmount(() => {
   <div
     class="flex h-screen w-screen select-none flex-col overflow-hidden bg-ink-bg text-ink-text"
   >
-    <!-- 44px topbar -->
+    <!-- 48px topbar -->
     <header
-      class="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-ink-line bg-ink-surface px-4"
+      class="flex h-12 shrink-0 items-center gap-3 border-b border-ink-line bg-ink-surface px-3"
     >
-      <div class="flex min-w-0 items-center gap-2.5">
-        <span class="font-serif-book shrink-0 text-sm font-semibold">
+      <div class="flex min-w-0 items-center gap-2">
+        <button
+          type="button"
+          class="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] text-ink-secondary transition-colors hover:bg-ink-subtle hover:text-ink-text"
+          :title="sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'"
+          :aria-label="sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'"
+          @click="setSidebarCollapsed(!appStore.sidebarCollapsed)"
+        >
+          <PanelLeftOpen
+            v-if="sidebarCollapsed"
+            :size="17"
+            :stroke-width="1.75"
+          />
+          <PanelLeftClose v-else :size="17" :stroke-width="1.75" />
+        </button>
+
+        <span
+          class="truncate whitespace-nowrap text-[13px] font-semibold tracking-tight text-ink-text"
+        >
           InkPaper Studio
         </span>
 
         <span
-          class="flex min-w-0 items-center gap-1.5 rounded-full border border-ink-line bg-ink-surface px-2 py-0.5"
+          class="flex min-w-0 items-center gap-1.5 rounded-full border border-ink-line bg-ink-bg px-2.5 py-1 text-[11px] text-ink-secondary"
           :title="appStore.engineStatus?.last_error || engineLabel"
         >
           <span
@@ -231,61 +382,78 @@ onBeforeUnmount(() => {
             :class="engineDot"
             aria-hidden="true"
           ></span>
-          <span class="truncate text-[11px] text-ink-secondary">
-            {{ engineLabel }}
-          </span>
+          <span class="truncate">{{ engineLabel }}</span>
         </span>
 
-        <div class="flex shrink-0 items-center gap-1">
+        <div class="flex shrink-0 items-center gap-0.5">
           <button
             v-if="engineRunning"
             type="button"
-            class="ink-btn px-2 py-0.5 text-[11px]"
+            class="flex h-7 w-7 items-center justify-center rounded-[10px] text-ink-secondary transition-colors hover:bg-ink-subtle hover:text-ink-text disabled:opacity-40"
             :disabled="engineBusy"
             title="停止本地推理引擎"
+            aria-label="停止本地推理引擎"
             @click="runEngineAction('stop')"
           >
-            停止
+            <Square :size="14" :stroke-width="1.75" />
           </button>
           <button
             v-else
             type="button"
-            class="ink-btn px-2 py-0.5 text-[11px]"
+            class="flex h-7 w-7 items-center justify-center rounded-[10px] text-ink-secondary transition-colors hover:bg-ink-subtle hover:text-ink-text disabled:opacity-40"
             :disabled="engineBusy || engineState === 'remote'"
             title="启动本地推理引擎"
+            aria-label="启动本地推理引擎"
             @click="runEngineAction('start')"
           >
-            启动
+            <Play :size="14" :stroke-width="1.75" />
           </button>
           <button
             type="button"
-            class="ink-btn px-2 py-0.5 text-[11px]"
+            class="flex h-7 w-7 items-center justify-center rounded-[10px] text-ink-secondary transition-colors hover:bg-ink-subtle hover:text-ink-text disabled:opacity-40"
             :disabled="engineBusy || engineState === 'remote'"
             title="重启本地推理引擎"
+            aria-label="重启本地推理引擎"
             @click="runEngineAction('restart')"
           >
-            重启
+            <RotateCw :size="14" :stroke-width="1.75" />
           </button>
         </div>
       </div>
 
-      <div class="flex min-w-0 flex-1 items-center justify-center gap-2">
+      <div class="flex min-w-0 flex-1 items-center justify-center gap-2 px-2">
         <div
           v-if="needsVoicesRestart"
-          class="flex min-w-0 items-center gap-2 rounded border border-ink-line bg-ink-subtle px-2 py-0.5 text-[11px] text-ink-warn"
+          class="flex min-w-0 items-center gap-1.5 rounded-full border border-ink-line bg-ink-subtle px-2.5 py-1 text-[11px] text-ink-warn"
         >
-          <span
-            class="h-1.5 w-1.5 shrink-0 rounded-full bg-ink-warn"
-            aria-hidden="true"
-          ></span>
-          <span class="truncate">新音色已写入，点击重启引擎生效</span>
+          <RotateCw :size="12" :stroke-width="1.75" class="shrink-0" />
+          <span class="truncate">
+            {{
+              gracefulPending
+                ? "已预约重启，等待当前句合成完成"
+                : "新音色已写入，重启引擎后生效"
+            }}
+          </span>
           <button
             type="button"
-            class="shrink-0 border-b border-ink-warn leading-none text-ink-warn"
+            class="shrink-0 rounded-full px-1.5 py-0.5 font-medium text-ink-warn transition-colors hover:bg-ink-chip disabled:opacity-50"
             :disabled="engineBusy"
             @click="runEngineAction('restart')"
           >
-            重启
+            立即重启
+          </button>
+          <button
+            type="button"
+            class="shrink-0 rounded-full px-1.5 py-0.5 font-medium text-ink-warn transition-colors hover:bg-ink-chip disabled:opacity-50"
+            :disabled="engineBusy || gracefulPending"
+            :title="
+              gracefulPending
+                ? '已预约：当前句合成完成后将自动重启引擎'
+                : '等待当前句合成完成后再重启引擎'
+            "
+            @click="runGracefulRestart"
+          >
+            {{ gracefulPending ? "已预约" : "等本句完成后重启" }}
           </button>
         </div>
         <p
@@ -297,31 +465,57 @@ onBeforeUnmount(() => {
         </p>
       </div>
 
-      <div class="flex shrink-0 items-center gap-1.5">
-        <TaskPopover />
+      <div class="flex shrink-0 items-center gap-1">
         <button
           type="button"
-          class="ink-btn px-2 py-0.5 text-[11px]"
+          class="flex h-7 w-7 items-center justify-center rounded-full border border-ink-line transition-colors hover:bg-ink-subtle hover:text-ink-text"
+          :class="
+            showShortcutsModal ? 'bg-ink-chip text-ink-text' : 'text-ink-secondary'
+          "
+          :aria-pressed="showShortcutsModal"
+          title="快捷键速查（?）"
+          aria-label="快捷键速查"
+          @click="showShortcutsModal = !showShortcutsModal"
+        >
+          <Keyboard :size="14" :stroke-width="1.75" />
+        </button>
+
+        <TaskPopover />
+
+        <button
+          type="button"
+          class="flex h-7 items-center gap-1.5 rounded-full border border-ink-line px-2.5 text-[11px] text-ink-secondary transition-colors hover:bg-ink-subtle hover:text-ink-text"
+          title="配对移动端"
           @click="appStore.showPairModal = true"
         >
-          配对
+          <Smartphone :size="14" :stroke-width="1.75" />
+          <span>配对</span>
         </button>
+
         <button
           type="button"
-          class="ink-btn px-2 py-0.5 text-[11px]"
+          class="flex h-7 items-center gap-1.5 rounded-full border border-ink-line px-2.5 text-[11px] text-ink-secondary transition-colors hover:bg-ink-subtle hover:text-ink-text"
           :title="`切换主题（当前：${themeLabel}）`"
           @click="cycleTheme"
         >
-          {{ themeLabel }}
+          <component :is="themeIcon" :size="14" :stroke-width="1.75" />
+          <span>{{ themeLabel }}</span>
         </button>
+
         <button
           type="button"
-          class="ink-btn px-2 py-0.5 text-[11px]"
-          :class="{ 'bg-ink-chip': appStore.showLogDrawer }"
+          class="flex h-7 items-center gap-1.5 rounded-full border border-ink-line px-2.5 text-[11px] transition-colors hover:bg-ink-subtle hover:text-ink-text"
+          :class="
+            appStore.showLogDrawer
+              ? 'bg-ink-chip text-ink-text'
+              : 'text-ink-secondary'
+          "
           :aria-pressed="appStore.showLogDrawer"
+          title="运行日志"
           @click="appStore.showLogDrawer = !appStore.showLogDrawer"
         >
-          日志
+          <Terminal :size="14" :stroke-width="1.75" />
+          <span>日志</span>
         </button>
       </div>
     </header>
@@ -329,52 +523,155 @@ onBeforeUnmount(() => {
     <div class="flex min-h-0 flex-1 overflow-hidden">
       <!-- Left sidebar -->
       <aside
-        class="flex w-[180px] shrink-0 flex-col justify-between border-r border-ink-line bg-ink-bg p-2.5"
+        class="flex shrink-0 flex-col justify-between overflow-hidden border-r border-ink-line bg-ink-surface transition-[width] duration-150"
+        :style="{ width: sidebarCollapsed ? '64px' : '216px' }"
       >
-        <nav class="flex flex-col gap-1" aria-label="工作区导航">
-          <button
-            v-for="item in NAV_ITEMS"
-            :key="item.key"
-            type="button"
-            class="flex items-center rounded border px-2.5 py-1.5 text-left text-xs transition-colors"
-            :class="
-              appStore.activeTab === item.key
-                ? 'border-ink-line bg-ink-surface font-medium text-ink-text'
-                : 'border-transparent text-ink-secondary hover:text-ink-text'
-            "
-            :aria-current="appStore.activeTab === item.key ? 'page' : undefined"
-            @click="setActiveTab(item.key)"
+        <nav
+          class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2 py-3"
+          aria-label="工作区导航"
+        >
+          <div
+            v-for="group in NAV_GROUPS"
+            :key="group.title"
+            class="flex flex-col gap-0.5"
           >
-            {{ item.label }}
-          </button>
+            <p
+              v-if="!sidebarCollapsed"
+              class="px-2.5 pb-1 text-[11px] font-medium text-ink-tertiary"
+            >
+              {{ group.title }}
+            </p>
+            <button
+              v-for="item in group.items"
+              :key="item.key"
+              type="button"
+              class="flex w-full items-center gap-2.5 rounded-[10px] py-2 text-[12px] transition-colors"
+              :class="[
+                appStore.activeTab === item.key
+                  ? 'bg-[var(--studio-accent-soft)] font-medium text-[var(--studio-accent)]'
+                  : 'text-ink-secondary hover:bg-ink-subtle hover:text-ink-text',
+                sidebarCollapsed ? 'justify-center px-0' : 'px-2.5',
+              ]"
+              :title="item.label"
+              :aria-current="
+                appStore.activeTab === item.key ? 'page' : undefined
+              "
+              @click="setActiveTab(item.key)"
+            >
+              <component
+                :is="item.icon"
+                :size="17"
+                :stroke-width="1.75"
+                class="shrink-0"
+              />
+              <span v-if="!sidebarCollapsed" class="truncate">
+                {{ item.label }}
+              </span>
+            </button>
+          </div>
         </nav>
 
-        <div class="border-t border-ink-line pt-2.5">
-          <p class="font-mono-num text-[10px] text-ink-tertiary">
-            [端口 :{{ port }}]
-          </p>
-          <p class="mt-1 flex items-center gap-1.5 text-[10px] text-ink-secondary">
-            <span
-              class="h-1.5 w-1.5 rounded-full"
-              :class="queuePaused ? 'bg-ink-warn' : 'bg-ink-ok'"
-              aria-hidden="true"
-            ></span>
-            {{ queuePaused ? "队列已暂停" : "队列运行中" }}
-          </p>
-          <p
-            v-if="engineError"
-            class="mt-1.5 truncate text-[10px] text-ink-err"
-            :title="engineError"
+        <div class="shrink-0 border-t border-ink-line p-2">
+          <button
+            type="button"
+            class="flex w-full items-center gap-2.5 rounded-[10px] py-2 text-[12px] transition-colors"
+            :class="[
+              appStore.activeTab === SETTINGS_ITEM.key
+                ? 'bg-[var(--studio-accent-soft)] font-medium text-[var(--studio-accent)]'
+                : 'text-ink-secondary hover:bg-ink-subtle hover:text-ink-text',
+              sidebarCollapsed ? 'justify-center px-0' : 'px-2.5',
+            ]"
+            :title="SETTINGS_ITEM.label"
+            :aria-current="
+              appStore.activeTab === SETTINGS_ITEM.key ? 'page' : undefined
+            "
+            @click="setActiveTab(SETTINGS_ITEM.key)"
           >
-            {{ engineError }}
-          </p>
+            <component
+              :is="SETTINGS_ITEM.icon"
+              :size="17"
+              :stroke-width="1.75"
+              class="shrink-0"
+            />
+            <span v-if="!sidebarCollapsed" class="truncate">
+              {{ SETTINGS_ITEM.label }}
+            </span>
+          </button>
+
+          <div
+            v-if="!sidebarCollapsed"
+            class="mt-2 space-y-1.5 border-t border-ink-line px-1.5 pt-2"
+          >
+            <p class="font-mono-num text-[10px] text-ink-tertiary">
+              端口 :{{ port }}
+            </p>
+            <p
+              class="inline-flex max-w-full items-center gap-1.5 rounded-full border border-ink-line bg-ink-bg px-2 py-0.5 text-[10px] text-ink-secondary"
+              :title="appStore.engineStatus?.last_error || engineLabel"
+            >
+              <span
+                class="h-1.5 w-1.5 shrink-0 rounded-full"
+                :class="engineDot"
+                aria-hidden="true"
+              ></span>
+              <span class="truncate">{{ engineLabel }}</span>
+            </p>
+            <p
+              v-if="queueSummary"
+              class="font-mono-num truncate text-[10px] text-ink-secondary"
+              :title="queueSummary"
+            >
+              {{ queueSummary }}
+            </p>
+            <p
+              v-if="engineError"
+              class="truncate text-[10px] text-ink-err"
+              :title="engineError"
+            >
+              {{ engineError }}
+            </p>
+          </div>
+
+          <div
+            v-else
+            class="mt-2 flex flex-col items-center gap-1 border-t border-ink-line pt-2"
+          >
+            <div
+              class="flex h-7 w-7 items-center justify-center rounded-[8px] text-ink-tertiary transition-colors hover:bg-ink-subtle hover:text-ink-text"
+              :title="`端口 :${port}`"
+            >
+              <Plug :size="13" :stroke-width="1.75" />
+            </div>
+            <div
+              class="relative flex h-7 w-7 items-center justify-center rounded-[8px] text-ink-secondary transition-colors hover:bg-ink-subtle hover:text-ink-text"
+              :title="appStore.engineStatus?.last_error || engineLabel"
+            >
+              <Activity :size="13" :stroke-width="1.75" />
+              <span
+                class="absolute right-1 top-1 h-1.5 w-1.5 rounded-full"
+                :class="engineDot"
+                aria-hidden="true"
+              ></span>
+            </div>
+            <div
+              class="flex h-7 w-7 items-center justify-center rounded-[8px] transition-colors hover:bg-ink-subtle"
+              :class="queuePaused ? 'text-ink-warn' : 'text-ink-tertiary'"
+              :title="queueSummary || '队列空闲'"
+            >
+              <Gauge :size="13" :stroke-width="1.75" />
+            </div>
+          </div>
         </div>
       </aside>
 
       <!-- Active workspace -->
-      <main class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden select-text">
+      <main
+        class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden select-text"
+      >
+        <PlaygroundView v-if="appStore.activeTab === 'playground'" />
+
         <LibraryQueueView
-          v-if="appStore.activeTab === 'library'"
+          v-else-if="appStore.activeTab === 'library'"
           :refresh-tick="libraryRefreshTick"
           :last-imported-book-hash="lastImportedBookHash"
           @open-import="handleOpenImport"
@@ -404,6 +701,10 @@ onBeforeUnmount(() => {
       @close="showImportDrawer = false"
       @imported="handleBookImported"
     />
+    <ShortcutsModal
+      :open="showShortcutsModal"
+      @close="showShortcutsModal = false"
+    />
 
     <!-- Toasts -->
     <div
@@ -413,7 +714,7 @@ onBeforeUnmount(() => {
       <div
         v-for="toast in appStore.toasts"
         :key="toast.id"
-        class="pointer-events-auto flex items-start gap-2 rounded-md border border-ink-line bg-ink-surface px-3 py-2 text-xs text-ink-text"
+        class="pointer-events-auto flex items-start gap-2 rounded-xl border border-ink-line bg-ink-surface px-3 py-2 text-xs text-ink-text shadow-studio-md"
         role="status"
       >
         <span
@@ -424,11 +725,11 @@ onBeforeUnmount(() => {
         <span class="min-w-0 flex-1 leading-relaxed">{{ toast.text }}</span>
         <button
           type="button"
-          class="ink-btn shrink-0 border-transparent px-1 py-0 text-[11px] text-ink-secondary"
+          class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-ink-tertiary transition-colors hover:bg-ink-chip hover:text-ink-text"
           aria-label="关闭提示"
           @click="dismissToast(toast.id)"
         >
-          ×
+          <X :size="13" :stroke-width="1.75" />
         </button>
       </div>
     </div>

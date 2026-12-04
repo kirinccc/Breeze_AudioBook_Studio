@@ -1053,10 +1053,10 @@ def test_bake_default_voices_script_presets_and_dedup(monkeypatch, capsys):
     module = _load_bake_script()
     presets = module.DEFAULT_VOICES
 
-    assert len(presets) == 24
-    assert len({preset.voice_id for preset in presets}) == 24
-    assert len({preset.name for preset in presets}) == 24
-    assert len({preset.seed for preset in presets}) == 24
+    assert len(presets) == 36
+    assert len({preset.voice_id for preset in presets}) == 36
+    assert len({preset.name for preset in presets}) == 36
+    assert len({preset.seed for preset in presets}) == 36
 
     new_voice_ids = {
         "char_m_elder_stern",
@@ -1069,16 +1069,19 @@ def test_bake_default_voices_script_presets_and_dedup(monkeypatch, capsys):
     assert new_voice_ids <= {preset.voice_id for preset in presets}
 
     last_preset = presets[-1]
-    assert last_preset.voice_id == "char_u_system_ai"
+    assert presets[23].voice_id == "char_u_system_ai"
+    assert last_preset.voice_id == "char_m_humor_pal"
     gender, _age, _narrator = _classify_voice_text(
-        last_preset.name, last_preset.description
+        presets[23].name, presets[23].description
     )
     assert gender == "U"
 
     # Only narrators are flagged and every preset carries structured tags.
     for preset in presets:
         assert preset.tags, f"missing tags: {preset.voice_id}"
-        assert preset.is_narrator is preset.voice_id.startswith("narr_")
+        assert preset.is_narrator is (
+            preset.voice_id.startswith("narr_") or preset.category == "narrator"
+        )
 
     # Every sample line needs natural Chinese punctuation and a tight length.
     for preset in presets:
@@ -1132,7 +1135,7 @@ def test_bake_default_voices_script_presets_and_dedup(monkeypatch, capsys):
     assert fake_client.posts == []
     output = capsys.readouterr().out
     assert "跳过已存在" in output
-    assert "成功 0 个，跳过 24 个" in output
+    assert "成功 0 个，跳过 36 个" in output
 
     # A small --force run still sends structured tags / is_narrator upstream.
     force_client = _ScriptClient([])

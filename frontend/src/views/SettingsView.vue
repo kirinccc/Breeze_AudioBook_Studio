@@ -8,6 +8,7 @@ import {
   type LlmTestRequest,
 } from "../api/client";
 import InkSwitch from "../components/InkSwitch.vue";
+import StudioSelect from "../components/studio/StudioSelect.vue";
 import {
   appStore,
   pushToast,
@@ -22,6 +23,7 @@ type PathField =
   | "breeze_model_path"
   | "voices_dir"
   | "data_dir"
+  | "export_dir"
   | "ffmpeg_bin";
 
 interface SettingsForm {
@@ -31,6 +33,7 @@ interface SettingsForm {
   breeze_model_path: string;
   voices_dir: string;
   data_dir: string;
+  export_dir: string;
   ffmpeg_bin: string;
   breeze_server_url: string;
   breeze_ws_port: number;
@@ -55,8 +58,8 @@ const PROVIDERS = [
 ];
 
 const THEMES: { value: ThemeMode; label: string }[] = [
-  { value: "paper", label: "素纸" },
-  { value: "ink-night", label: "墨夜" },
+  { value: "light", label: "浅色" },
+  { value: "dark", label: "深色" },
   { value: "system", label: "跟随系统" },
 ];
 
@@ -68,6 +71,11 @@ const ASR_MODES = [
 
 const COMPAT_FORMATS = ["wav", "mp3", "pcm"];
 
+const COMPAT_FORMAT_OPTIONS = COMPAT_FORMATS.map((format) => ({
+  value: format,
+  label: format,
+}));
+
 const form = reactive<SettingsForm>({
   tts_provider: "breeze-cpp",
   auto_start_engine: true,
@@ -75,6 +83,7 @@ const form = reactive<SettingsForm>({
   breeze_model_path: "",
   voices_dir: "",
   data_dir: "",
+  export_dir: "",
   ffmpeg_bin: "",
   breeze_server_url: "http://127.0.0.1:8080",
   breeze_ws_port: 8090,
@@ -97,6 +106,8 @@ const loading = ref(true);
 const loadError = ref("");
 const saving = ref(false);
 const configPath = ref("");
+const resolvedDataDir = ref("");
+const resolvedExportDir = ref("");
 
 const llmApiKey = ref("");
 const compatApiKey = ref("");
@@ -176,6 +187,7 @@ function applyConfig(config: DesktopConfigValues): void {
   form.breeze_model_path = String(config.breeze_model_path ?? "");
   form.voices_dir = String(config.voices_dir ?? "");
   form.data_dir = String(config.data_dir ?? "");
+  form.export_dir = String(config.export_dir ?? "");
   form.ffmpeg_bin = String(config.ffmpeg_bin ?? "");
   form.breeze_server_url = String(config.breeze_server_url ?? "");
   form.breeze_ws_port = clampInt(config.breeze_ws_port, 1, 65535, 8090);
@@ -225,6 +237,8 @@ async function loadConfig(): Promise<void> {
     const response = await api.desktop.getConfig();
     appStore.configData = response;
     configPath.value = response.configPath;
+    resolvedDataDir.value = String(response.resolvedDataDir ?? "");
+    resolvedExportDir.value = String(response.resolvedExportDir ?? "");
     applyConfig(response.config);
   } catch (error) {
     loadError.value = errorText(error);
@@ -258,6 +272,22 @@ async function choosePath(
       : await bridge.pickDirectory(title);
   if (picked) {
     form[field] = picked;
+  }
+}
+
+async function openDirectory(path: string): Promise<void> {
+  const target = path.trim();
+  if (!target) {
+    pushToast("目录路径为空", "info");
+    return;
+  }
+  if (!bridge.isAvailable()) {
+    pushToast("打开目录仅在桌面客户端内可用", "info");
+    return;
+  }
+  const ok = await bridge.openInExplorer(target);
+  if (!ok) {
+    pushToast("目录尚未创建或不存在，将在首次合成或导出时自动生成", "info");
   }
 }
 
@@ -327,6 +357,7 @@ function buildPatch(): Record<string, unknown> {
     breeze_model_path: form.breeze_model_path.trim(),
     voices_dir: form.voices_dir.trim(),
     data_dir: form.data_dir.trim(),
+    export_dir: form.export_dir.trim(),
     ffmpeg_bin: form.ffmpeg_bin.trim(),
     breeze_server_url: form.breeze_server_url.trim(),
     breeze_ws_port: clampInt(form.breeze_ws_port, 1, 65535, 8090),
@@ -379,6 +410,12 @@ async function save(): Promise<void> {
     const result = await api.desktop.saveConfig(buildPatch());
     applyConfig(result.config);
     await refreshConfig();
+    if (appStore.configData) {
+      resolvedDataDir.value = String(appStore.configData.resolvedDataDir ?? "");
+      resolvedExportDir.value = String(
+        appStore.configData.resolvedExportDir ?? "",
+      );
+    }
     needsEngineRestart.value = result.needs_engine_restart;
     needsAppRestart.value = result.needs_app_restart;
     pushToast("设置已保存", "ok");
@@ -444,7 +481,7 @@ onMounted(() => {
     >
       <div class="flex flex-wrap items-center gap-2">
         <div class="min-w-0">
-          <h2 class="font-serif-book text-base">系统设置</h2>
+          <h2 class="text-base font-semibold">系统设置</h2>
           <p
             class="font-mono-num mt-0.5 max-w-[520px] truncate text-[11px] text-ink-secondary"
             :title="configPath"
@@ -458,7 +495,7 @@ onMounted(() => {
           </span>
           <button
             type="button"
-            class="ink-btn ink-btn-solid px-3 py-1.5 text-xs"
+            class="ink-btn ink-btn-solid rounded-xl px-3 py-1.5 text-xs"
             :disabled="loading || saving || Boolean(loadError)"
             @click="save"
           >
@@ -471,7 +508,7 @@ onMounted(() => {
     <div class="min-h-0 flex-1 overflow-y-auto px-4 py-3.5">
       <p
         v-if="loading"
-        class="font-serif-book py-16 text-center text-sm text-ink-secondary"
+        class="py-16 text-center text-sm font-medium text-ink-secondary"
       >
         正在读取设置…
       </p>
@@ -518,12 +555,126 @@ onMounted(() => {
           </span>
         </div>
 
+        <!-- 0. 有声书文件存储 -->
+        <section class="ink-card">
+          <header
+            class="flex flex-wrap items-center gap-2 border-b border-ink-line px-4 py-2.5"
+          >
+            <h3 class="text-sm font-semibold">有声书文件存储</h3>
+            <p class="text-[11px] text-ink-secondary">
+              自定义有声书合成音频包与导出文件的存放位置
+            </p>
+          </header>
+          <div class="grid gap-4 p-4 lg:grid-cols-2">
+            <div class="field lg:col-span-2">
+              <div class="field-head">
+                <span class="field-label">有声书合成文件存放地址</span>
+                <span class="tier-pill">需重启客户端</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <input
+                  v-model="form.data_dir"
+                  type="text"
+                  class="ink-input font-mono-num min-w-0 flex-1 text-[12px]"
+                  spellcheck="false"
+                  :placeholder="resolvedDataDir || '留空则使用默认合成数据目录'"
+                />
+                <button
+                  type="button"
+                  class="ink-btn shrink-0 px-2.5 py-1.5 text-xs"
+                  @click="
+                    choosePath('data_dir', 'dir', '选择有声书合成文件存放地址')
+                  "
+                >
+                  选择目录
+                </button>
+                <button
+                  type="button"
+                  class="ink-btn shrink-0 px-2.5 py-1.5 text-xs"
+                  @click="openDirectory(form.data_dir.trim() || resolvedDataDir)"
+                >
+                  打开目录
+                </button>
+                <button
+                  type="button"
+                  class="ink-btn shrink-0 px-2.5 py-1.5 text-xs"
+                  :disabled="!form.data_dir.trim()"
+                  @click="form.data_dir = ''"
+                >
+                  恢复默认
+                </button>
+              </div>
+              <p class="helper">
+                当前生效：<span class="font-mono-num">{{
+                  resolvedDataDir || "默认工作目录/data"
+                }}</span>
+              </p>
+              <p class="helper">
+                存放合成后的章节音频包（packs）、角色表（casts）、数据库（studio.db）与默认导出文件；留空则使用默认路径，修改保存后需重启桌面端生效。
+              </p>
+            </div>
+
+            <div class="field lg:col-span-2">
+              <div class="field-head">
+                <span class="field-label">导出音频存放地址（MP3 / M4B）</span>
+                <span class="tier-pill">即时生效</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <input
+                  v-model="form.export_dir"
+                  type="text"
+                  class="ink-input font-mono-num min-w-0 flex-1 text-[12px]"
+                  spellcheck="false"
+                  :placeholder="
+                    resolvedExportDir || '留空则保存到合成目录下的 exports'
+                  "
+                />
+                <button
+                  type="button"
+                  class="ink-btn shrink-0 px-2.5 py-1.5 text-xs"
+                  @click="
+                    choosePath('export_dir', 'dir', '选择导出音频存放地址')
+                  "
+                >
+                  选择目录
+                </button>
+                <button
+                  type="button"
+                  class="ink-btn shrink-0 px-2.5 py-1.5 text-xs"
+                  @click="
+                    openDirectory(form.export_dir.trim() || resolvedExportDir)
+                  "
+                >
+                  打开目录
+                </button>
+                <button
+                  type="button"
+                  class="ink-btn shrink-0 px-2.5 py-1.5 text-xs"
+                  :disabled="!form.export_dir.trim()"
+                  @click="form.export_dir = ''"
+                >
+                  恢复默认
+                </button>
+              </div>
+              <p class="helper">
+                当前生效：<span class="font-mono-num">{{
+                  resolvedExportDir || "合成文件目录/exports"
+                }}</span>
+              </p>
+              <p class="helper">
+                点击「导出 MP3 / M4B」时的默认保存位置；留空则自动存放在合成文件目录下的
+                exports 文件夹。
+              </p>
+            </div>
+          </div>
+        </section>
+
         <!-- 1. 引擎与路径 -->
         <section class="ink-card">
           <header
             class="flex flex-wrap items-center gap-2 border-b border-ink-line px-4 py-2.5"
           >
-            <h3 class="font-serif-book text-sm">引擎与路径</h3>
+            <h3 class="text-sm font-semibold">引擎与路径</h3>
             <p class="text-[11px] text-ink-secondary">
               TTS 推理后端与本地资源位置
             </p>
@@ -653,29 +804,6 @@ onMounted(() => {
 
             <div class="field lg:col-span-2">
               <div class="field-head">
-                <span class="field-label">数据目录</span>
-                <span class="tier-pill">需重启客户端</span>
-              </div>
-              <div class="flex items-center gap-1.5">
-                <input
-                  v-model="form.data_dir"
-                  type="text"
-                  class="ink-input font-mono-num min-w-0 flex-1 text-[12px]"
-                  spellcheck="false"
-                  placeholder="留空则使用默认数据目录"
-                />
-                <button
-                  type="button"
-                  class="ink-btn shrink-0 px-2.5 py-1.5 text-xs"
-                  @click="choosePath('data_dir', 'dir', '选择数据目录')"
-                >
-                  选择
-                </button>
-              </div>
-            </div>
-
-            <div class="field lg:col-span-2">
-              <div class="field-head">
                 <span class="field-label">ffmpeg 可执行文件</span>
                 <span class="tier-pill">即时生效</span>
               </div>
@@ -795,18 +923,11 @@ onMounted(() => {
                   <span class="field-label">响应音频格式</span>
                   <span class="tier-pill">需重启客户端</span>
                 </div>
-                <select
-                  v-model="form.compat_tts_format"
-                  class="ink-input font-mono-num text-[12px]"
-                >
-                  <option
-                    v-for="format in COMPAT_FORMATS"
-                    :key="format"
-                    :value="format"
-                  >
-                    {{ format }}
-                  </option>
-                </select>
+                <StudioSelect
+                  :model-value="form.compat_tts_format"
+                  :options="COMPAT_FORMAT_OPTIONS"
+                  @update:model-value="form.compat_tts_format = $event"
+                />
               </div>
             </template>
           </div>
@@ -817,7 +938,7 @@ onMounted(() => {
           <header
             class="flex flex-wrap items-center gap-2 border-b border-ink-line px-4 py-2.5"
           >
-            <h3 class="font-serif-book text-sm">LLM 导演</h3>
+            <h3 class="text-sm font-semibold">LLM 导演</h3>
             <p class="text-[11px] text-ink-secondary">
               留空则使用纯规则导演，不发起网络请求
             </p>
@@ -900,7 +1021,7 @@ onMounted(() => {
             <div class="flex flex-wrap items-center gap-2 lg:col-span-2">
               <button
                 type="button"
-                class="ink-btn px-2.5 py-1.5 text-xs"
+                class="ink-btn ink-btn-solid rounded-xl px-3 py-1.5 text-xs"
                 :disabled="testingLlm"
                 @click="testLlmConnection"
               >
@@ -927,7 +1048,7 @@ onMounted(() => {
           <header
             class="flex flex-wrap items-center gap-2 border-b border-ink-line px-4 py-2.5"
           >
-            <h3 class="font-serif-book text-sm">合成性能与质检</h3>
+            <h3 class="text-sm font-semibold">合成性能与质检</h3>
             <p class="text-[11px] text-ink-secondary">
               队列吞吐与质量门槛
             </p>
@@ -1034,7 +1155,7 @@ onMounted(() => {
           <header
             class="flex flex-wrap items-center gap-2 border-b border-ink-line px-4 py-2.5"
           >
-            <h3 class="font-serif-book text-sm">局域网与桌面行为</h3>
+            <h3 class="text-sm font-semibold">局域网与桌面行为</h3>
             <p class="text-[11px] text-ink-secondary">
               配对端口、访问 Token 与客户端偏好
             </p>
@@ -1098,7 +1219,11 @@ onMounted(() => {
                 <span class="field-label">界面主题</span>
                 <span class="tier-pill">即时生效</span>
               </div>
-              <div class="segmented" role="group" aria-label="界面主题">
+              <div
+                class="segmented theme-segmented"
+                role="group"
+                aria-label="界面主题"
+              >
                 <button
                   v-for="theme in THEMES"
                   :key="theme.value"
@@ -1206,11 +1331,11 @@ onMounted(() => {
 
 .segmented {
   display: flex;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
-  padding: 2px;
+  padding: 3px;
   border: 1px solid var(--ink-line);
-  border-radius: 6px;
+  border-radius: 999px;
   background: var(--ink-surface-subtle);
 }
 
@@ -1218,9 +1343,9 @@ onMounted(() => {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
-  padding: 4px 8px;
+  padding: 5px 12px;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: 999px;
   background: transparent;
   color: var(--ink-text-secondary);
   font: inherit;
@@ -1249,5 +1374,17 @@ onMounted(() => {
   background: var(--ink-surface);
   color: var(--ink-text);
   font-weight: 500;
+  box-shadow: var(--studio-shadow-sm);
+}
+
+.theme-segmented .segment.is-active {
+  border-color: transparent;
+  background: var(--studio-accent);
+  color: #FFFFFF;
+  box-shadow: none;
+}
+
+.theme-segmented .segment.is-active:hover {
+  color: #FFFFFF;
 }
 </style>
