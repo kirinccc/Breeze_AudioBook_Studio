@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import os
 import re
 import secrets
 import tempfile
 import threading
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -33,6 +36,86 @@ _CHINESE_SEARCH_ALIASES = {
     "zh_cn",
     "cmn",
 }
+
+# Controlled vocabularies for the multidimensional voice tags.  The legacy
+# ``tags`` field is free-form, so inference maps known genre aliases onto the
+# canonical genre values instead of polluting facets with near-duplicates.
+TIMBRE_VOCAB: tuple[str, ...] = (
+    "低沉",
+    "清亮",
+    "沙哑",
+    "软糯",
+    "磁性",
+    "气声",
+    "播音腔",
+    "清脆",
+    "温厚",
+    "细腻",
+    "醇厚",
+    "清冽",
+    "甜美",
+    "干脆",
+    "饱满",
+    "奶气",
+    "圆润",
+    "厚实",
+    "清越",
+)
+
+PERSONA_VOCAB: tuple[str, ...] = (
+    "清冷",
+    "温润",
+    "桀骜",
+    "阴柔",
+    "威严",
+    "憨厚",
+    "飒爽",
+    "妖媚",
+    "活泼",
+    "沉稳",
+    "冷峻",
+    "克制",
+    "疏离",
+    "温柔",
+    "俏皮",
+    "沧桑",
+    "霸气",
+    "稳重",
+    "开朗",
+    "儒雅",
+    "娇俏",
+    "孤傲",
+    "元气",
+)
+
+GENRE_VOCAB: tuple[str, ...] = (
+    "古风",
+    "都市",
+    "悬疑",
+    "轻小说",
+    "科幻",
+    "历史",
+    "通用",
+)
+
+GENRE_ALIASES: dict[str, str] = {
+    "仙侠": "古风",
+    "玄幻": "古风",
+    "武侠": "古风",
+    "古代": "古风",
+    "古装": "古风",
+    "现代": "都市",
+    "言情": "都市",
+    "校园": "都市",
+    "职场": "都市",
+    "推理": "悬疑",
+    "灵异": "悬疑",
+    "惊悚": "悬疑",
+    "二次元": "轻小说",
+    "动漫": "轻小说",
+}
+
+_FACET_KEYS = ("gender", "age", "genres", "timbre_tags", "persona_tags", "pack_name")
 
 
 def _as_text(value: Any, default: str = "") -> str:
@@ -72,6 +155,63 @@ def _normalise_narrator(value: Any) -> bool:
     return _normalise_bool(value)
 
 
+def _infer_vocab_values(
+    tags: Sequence[str],
+    vocab: Sequence[str],
+    aliases: Mapping[str, str] | None = None,
+) -> list[str]:
+    """Match controlled vocabulary terms (and aliases) inside free-form tags."""
+    haystack = " ".join(tags)
+    if not haystack:
+        return []
+    found: list[str] = []
+    seen: set[str] = set()
+    for term in vocab:
+        if term in haystack and term not in seen:
+            seen.add(term)
+            found.append(term)
+    for alias, canonical in (aliases or {}).items():
+        if alias in vocab or canonical in seen:
+            continue
+        if alias in haystack:
+            seen.add(canonical)
+            found.append(canonical)
+    return found
+
+
+def _infer_legacy_multidim_tags(
+    tags: Any,
+    timbre_tags: Any,
+    persona_tags: Any,
+    genres: Any,
+) -> tuple[list[str], list[str], list[str]]:
+    """Fill empty multidimensional fields from legacy ``tags`` (read-only)."""
+    tag_list = _normalise_tags(tags)
+    timbre = _normalise_tags(timbre_tags)
+    persona = _normalise_tags(persona_tags)
+    genre_list = _normalise_tags(genres)
+    if not timbre:
+        timbre = _infer_vocab_values(tag_list, TIMBRE_VOCAB)
+    if not persona:
+        persona = _infer_vocab_values(tag_list, PERSONA_VOCAB)
+    if not genre_list:
+        genre_list = _infer_vocab_values(tag_list, GENRE_VOCAB, GENRE_ALIASES)
+    return timbre, persona, genre_list
+
+
+def _normalise_base_cps(value: Any) -> float | None:
+    """Return a rounded positive characters-per-second value, else ``None``."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        cps = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(cps) or cps <= 0:
+        return None
+    return round(cps, 2)
+
+
 def _valid_default_cfg(value: Any) -> float | None:
     """Return a legal guidance scale, or ``None`` when absent/out of range."""
     if value is None or isinstance(value, bool):
@@ -87,19 +227,34 @@ def _matches_search(entry: dict[str, Any], search: str) -> bool:
     needle = search.strip().lower()
     if not needle:
         return True
+    tags = _normalise_tags(entry.get("tags"))
+    timbre_tags, persona_tags, genres = _infer_legacy_multidim_tags(
+        tags,
+        entry.get("timbre_tags"),
+        entry.get("persona_tags"),
+        entry.get("genres"),
+    )
     haystack = " ".join(
-        _as_text(entry.get(key))
-        for key in (
-            "voice_id",
-            "name",
-            "description",
-            "voice_type",
-            "language",
-            "language_code",
-            "tags",
-            "gender",
-            "age",
-        )
+        [
+            *(
+                _as_text(entry.get(key))
+                for key in (
+                    "voice_id",
+                    "name",
+                    "description",
+                    "voice_type",
+                    "language",
+                    "language_code",
+                    "gender",
+                    "age",
+                )
+            ),
+            " ".join(tags),
+            " ".join(timbre_tags),
+            " ".join(persona_tags),
+            " ".join(genres),
+            _as_text(entry.get("pack_name")),
+        ]
     ).lower()
     if needle in haystack:
         return True
@@ -214,11 +369,26 @@ class VoiceStore:
                 "description": description or "",
                 "voice_type": voice_type or "personal",
             }
-            updated.update({key: value for key, value in extra.items() if value is not None})
+            updated.update(
+                {
+                    key: value
+                    for key, value in extra.items()
+                    if value is not None
+                    and key
+                    not in {"timbre_tags", "persona_tags", "genres", "base_cps", "pack_name"}
+                }
+            )
             if tags is not None:
                 updated["tags"] = _normalise_tags(tags)
             if is_narrator is not None:
                 updated["is_narrator"] = _normalise_narrator(is_narrator)
+            for key in ("timbre_tags", "persona_tags", "genres"):
+                if key in extra:
+                    updated[key] = _normalise_tags(extra[key])
+            if "base_cps" in extra:
+                updated["base_cps"] = _normalise_base_cps(extra["base_cps"])
+            if "pack_name" in extra:
+                updated["pack_name"] = _as_text(extra["pack_name"])
             for index, entry in enumerate(entries):
                 if _as_text(entry.get("voice_id")) == voice_id:
                     merged = dict(entry)
@@ -278,6 +448,11 @@ class VoiceStore:
             "category",
             "source",
             "tags",
+            "timbre_tags",
+            "persona_tags",
+            "genres",
+            "base_cps",
+            "pack_name",
             "is_narrator",
             "favorite",
             "default_cfg",
@@ -299,6 +474,20 @@ class VoiceStore:
                         updated["gender"] = gender
                     elif key == "tags":
                         updated["tags"] = _normalise_tags(value)
+                    elif key in {"timbre_tags", "persona_tags", "genres"}:
+                        updated[key] = _normalise_tags(value)
+                    elif key == "base_cps":
+                        if value is None:
+                            updated["base_cps"] = None
+                        else:
+                            cps = _normalise_base_cps(value)
+                            if cps is None:
+                                raise ValueError(
+                                    "base_cps must be a positive number"
+                                )
+                            updated["base_cps"] = cps
+                    elif key == "pack_name":
+                        updated["pack_name"] = _as_text(value)
                     elif key == "is_narrator":
                         updated["is_narrator"] = _normalise_narrator(value)
                     elif key == "favorite":
@@ -369,6 +558,12 @@ class VoiceStore:
                 continue
             preview_url = entry.get("preview_url")
             tags = _normalise_tags(entry.get("tags"))
+            timbre_tags, persona_tags, genres = _infer_legacy_multidim_tags(
+                tags,
+                entry.get("timbre_tags"),
+                entry.get("persona_tags"),
+                entry.get("genres"),
+            )
             is_narrator = _normalise_narrator(entry.get("is_narrator"))
             voice_id_text = _as_text(entry.get("voice_id"))
             profiles.append(
@@ -394,6 +589,11 @@ class VoiceStore:
                     default_cfg=_valid_default_cfg(entry.get("default_cfg")),
                     sample_text=_as_text(entry.get("sample_text")),
                     has_sample=self.has_sample(voice_id_text),
+                    timbre_tags=timbre_tags,
+                    persona_tags=persona_tags,
+                    genres=genres,
+                    base_cps=_normalise_base_cps(entry.get("base_cps")),
+                    pack_name=_as_text(entry.get("pack_name")),
                 )
             )
 
@@ -404,6 +604,38 @@ class VoiceStore:
                 limit = 0
             profiles = profiles[:limit]
         return profiles
+
+    def get_catalog_facets(
+        self,
+        voices: Sequence[VoiceProfile | Mapping[str, Any]] | None = None,
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Count non-empty values for each catalog facet."""
+        if voices is None:
+            voices = self.merge_with_server_voices([])
+        counters: dict[str, Counter[str]] = {
+            key: Counter() for key in _FACET_KEYS
+        }
+        for voice in voices:
+            if isinstance(voice, Mapping):
+                data: Mapping[str, Any] = voice
+            else:
+                data = {key: getattr(voice, key, None) for key in _FACET_KEYS}
+            for key in ("gender", "age", "pack_name"):
+                value = _as_text(data.get(key))
+                if value:
+                    counters[key][value] += 1
+            for key in ("genres", "timbre_tags", "persona_tags"):
+                for value in _normalise_tags(data.get(key)):
+                    counters[key][value] += 1
+        return {
+            key: [
+                {"value": value, "count": count}
+                for value, count in sorted(
+                    counter.items(), key=lambda item: (-item[1], item[0])
+                )
+            ]
+            for key, counter in counters.items()
+        }
 
     # -- design previews ------------------------------------------------
     @staticmethod

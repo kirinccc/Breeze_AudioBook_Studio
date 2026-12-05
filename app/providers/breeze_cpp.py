@@ -26,19 +26,24 @@ def select_cfg_scale(
     requested_cfg: float | None = None,
     text: str = "",
     default_dialogue_cfg: float = 2.5,
+    emotion_level: str = "",
+    mild_dialogue_cfg: float = 1.7,
 ) -> float:
     """Pick a CFG scale for a request, skipping the double pass for narration.
 
     Plain narration (no instruction and no official vocal tag in the text) uses
     ``1.0``.  Expressive requests use the caller's value clamped to
-    ``[1.5, 3.5]`` when it is greater than 1, else ``default_dialogue_cfg``.
+    ``[1.2, 3.5]`` when it is greater than 1.  Mild dialogue without a vocal tag
+    uses ``mild_dialogue_cfg``; everything else uses ``default_dialogue_cfg``.
     """
     has_instruction = bool(instruction and instruction.strip())
     has_vocal_tag = any(tag in (text or "") for tag in OFFICIAL_VOCAL_TAGS)
     if not has_instruction and not has_vocal_tag:
         return 1.0
-    if requested_cfg is not None and requested_cfg > 1.0:
-        return float(min(max(float(requested_cfg), 1.5), 3.5))
+    if requested_cfg is not None and float(requested_cfg) > 1.0:
+        return float(min(max(float(requested_cfg), 1.2), 3.5))
+    if str(emotion_level or "").strip().lower() == "mild" and not has_vocal_tag:
+        return float(mild_dialogue_cfg)
     return float(default_dialogue_cfg)
 
 

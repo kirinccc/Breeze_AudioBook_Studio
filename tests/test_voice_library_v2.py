@@ -533,9 +533,9 @@ def test_run_bake_payload_carries_language_and_category(monkeypatch) -> None:
         ("儿童", "child"),
         ("孩童", "child"),
         ("幼童", "child"),
-        ("middle", "adult"),
-        ("中年", "adult"),
-        ("大叔", "adult"),
+        ("middle", "middle"),
+        ("中年", "middle"),
+        ("大叔", "middle"),
         ("adult", "adult"),
         ("mature", "adult"),
         ("elder", "elder"),
@@ -598,8 +598,8 @@ def test_pick_voice_falls_back_to_youth_without_child() -> None:
     assert picked.voice_id == "char_m_youth"
 
 
-def test_middle_age_voice_is_treated_as_adult() -> None:
-    assert _normalize_age("middle") == "adult"
+def test_middle_age_voice_is_preserved_as_middle() -> None:
+    assert _normalize_age("middle") == "middle"
 
     voice = _coerce_voice(
         {
@@ -612,7 +612,7 @@ def test_middle_age_voice_is_treated_as_adult() -> None:
     )
 
     assert voice is not None
-    assert voice.age_group == "adult"
+    assert voice.age_group == "middle"
 
 # ---------------------------------------------------------------------------
 # E. Desktop HTTP API -- voice editing, samples, bake, preview, clone, audition

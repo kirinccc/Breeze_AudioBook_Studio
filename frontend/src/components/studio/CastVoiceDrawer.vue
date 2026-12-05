@@ -1,0 +1,1926 @@
+<script setup lang="ts">
+import {
+  ArrowRight,
+  AudioLines,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  LoaderCircle,
+  Mic,
+  Pause,
+  Play,
+  Search,
+  Shuffle,
+  Sparkles,
+  Volume2,
+  X,
+} from "lucide-vue-next";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
+
+import {
+  api,
+  type CastRecommendationsResponse,
+  type DesktopTask,
+  type VoiceProfile,
+} from "../../api/client";
+import * as audioHub from "../../utils/audioHub";
+
+type CastCharacter = CastRecommendationsResponse["character"];
+type CastRecommendation = CastRecommendationsResponse["recommendations"][number];
+type CastSampleLine = CastRecommendationsResponse["sampleLines"][number];
+type AuditionMode = "live" | "sample";
+type GenderFilter = "all" | "M" | "F";
+type AgeFilter = "all" | "child" | "youth" | "adult" | "middle" | "elder";
+type ApplyScope = "chapter" | "book" | "segment";
+type TaskStatus = "" | "queued" | "running" | "completed" | "failed" | "cancelled";
+
+const props = defineProps<{
+  open: boolean;
+  bookHash: string;
+  characterName: string;
+  contentDigest?: string;
+  segmentId?: string;
+  voices: VoiceProfile[];
+}>();
+
+const emit = defineEmits<{
+  close: [];
+  applied: [
+    payload: {
+      bookHash: string;
+      contentDigest?: string;
+      characterName: string;
+      voiceId: string;
+      scope: "chapter" | "book" | "segment";
+      affectedSegments: string[];
+      affectedDigests: string[];
+    },
+  ];
+}>();
+
+const POLL_INTERVAL_MS = 500;
+const RECOMMENDATION_LIMIT = 6;
+const BATCH_LIMIT = 3;
+
+const GENDER_OPTIONS: { value: GenderFilter; label: string }[] = [
+  { value: "all", label: "全部" },
+  { value: "M", label: "男声" },
+  { value: "F", label: "女声" },
+];
+
+const AGE_OPTIONS: { value: AgeFilter; label: string }[] = [
+  { value: "all", label: "全部" },
+  { value: "child", label: "童声" },
+  { value: "youth", label: "青年" },
+  { value: "adult", label: "成年" },
+  { value: "middle", label: "中年" },
+  { value: "elder", label: "老年" },
+];
+
+const character = ref<CastCharacter | null>(null);
+const recommendations = ref<CastRecommendation[]>([]);
+const sampleLines = ref<CastSampleLine[]>([]);
+
+const loadingRecommendations = ref(false);
+const loadError = ref("");
+const errorMessage = ref("");
+
+const targetVoiceId = ref("");
+const auditionText = ref("");
+const sampleIndex = ref(0);
+const auditionMode = ref<AuditionMode>("live");
+
+const libraryOpen = ref(false);
+const genderFilter = ref<GenderFilter>("all");
+const ageFilter = ref<AgeFilter>("all");
+const genreFilter = ref("all");
+const tagFilter = ref("all");
+const keyword = ref("");
+
+const auditionVoiceId = ref("");
+const auditionLoading = ref(false);
+const auditionPlaying = ref(false);
+const batchLoading = ref(false);
+
+const applying = ref(false);
+const applyScope = ref<ApplyScope | "">("");
+const applyError = ref("");
+const taskStatus = ref<TaskStatus>("");
+const taskCurrent = ref(0);
+const taskTotal = ref(0);
+
+const auditionUrls = new Set<string>();
+const batchUrls = new Map<string, string>();
+const liveUrls = new Map<string, string>();
+const sampleUrls = new Map<string, string>();
+const pendingLive = new Map<string, Promise<string>>();
+const pendingSamples = new Map<string, Promise<string>>();
+let batchCacheKey = "";
+
+let disposed = false;
+let loadToken = 0;
+let playToken = 0;
+let pollTimer: number | null = null;
+let pollResolve: (() => void) | null = null;
+let audioSession = 0;
+
+const currentEmotion = computed(() => {
+  const line = sampleLines.value[sampleIndex.value];
+  return String(line?.emotion ?? "").trim();
+});
+
+const currentVoiceName = computed(() => {
+  const info = character.value;
+  if (!info) {
+    return loadingRecommendations.value ? "读取中…" : "未知";
+  }
+  return info.voiceName || voiceFor(info.voice_id)?.name || info.voice_id || "未绑定";
+});
+
+const targetVoiceName = computed(() => voiceName(targetVoiceId.value));
+
+const characterGenderLabel = computed(() => {
+  const info = character.value;
+  if (!info) {
+    return loadingRecommendations.value ? "读取中" : "未知";
+  }
+  return genderLabel(info.gender);
+});
+
+const characterAgeLabel = computed(() => {
+  const info = character.value;
+  if (!info) {
+    return loadingRecommendations.value ? "读取中" : "未知";
+  }
+  return ageLabel(info.ageGroup);
+});
+
+const characterTags = computed(() => {
+  const info = character.value;
+  if (!info) {
+    return [];
+  }
+  const tags = [...(info.personaTags ?? []), ...(info.timbreTags ?? [])];
+  return uniqueText(tags);
+});
+
+const genreOptions = computed(() => {
+  const values = new Set<string>();
+  for (const voice of props.voices) {
+    for (const genre of voice.genres ?? []) {
+      const text = String(genre ?? "").trim();
+      if (text) {
+        values.add(text);
+      }
+    }
+  }
+  return [...values].sort((left, right) => left.localeCompare(right, "zh-Hans-CN"));
+});
+
+const tagOptions = computed(() => {
+  const values = new Set<string>();
+  for (const voice of props.voices) {
+    for (const tag of [...(voice.timbre_tags ?? []), ...(voice.persona_tags ?? [])]) {
+      const text = String(tag ?? "").trim();
+      if (text) {
+        values.add(text);
+      }
+    }
+  }
+  return [...values].sort((left, right) => left.localeCompare(right, "zh-Hans-CN"));
+});
+
+const filteredVoices = computed<VoiceProfile[]>(() => {
+  const search = keyword.value.trim().toLocaleLowerCase();
+  return props.voices.filter((voice) => {
+    if (genderFilter.value !== "all" && genderBucket(voice.gender) !== genderFilter.value) {
+      return false;
+    }
+    if (ageFilter.value !== "all" && ageBucket(voice.age) !== ageFilter.value) {
+      return false;
+    }
+    if (genreFilter.value !== "all" && !(voice.genres ?? []).includes(genreFilter.value)) {
+      return false;
+    }
+    if (tagFilter.value !== "all") {
+      const tags = [...(voice.timbre_tags ?? []), ...(voice.persona_tags ?? [])];
+      if (!tags.includes(tagFilter.value)) {
+        return false;
+      }
+    }
+    if (!search) {
+      return true;
+    }
+    const haystack = [
+      voice.name,
+      voice.description,
+      voice.category,
+      voice.pack_name,
+      ...(voice.tags ?? []),
+      ...(voice.timbre_tags ?? []),
+      ...(voice.persona_tags ?? []),
+      ...(voice.genres ?? []),
+    ]
+      .join(" ")
+      .toLocaleLowerCase();
+    return haystack.includes(search);
+  });
+});
+
+const progressPercent = computed(() => {
+  if (taskTotal.value <= 0) {
+    return applying.value ? 8 : 0;
+  }
+  return Math.max(4, Math.min(100, Math.round((taskCurrent.value / taskTotal.value) * 100)));
+});
+
+const taskStatusLabel = computed(() => {
+  if (taskStatus.value === "queued") {
+    return "任务排队中…";
+  }
+  if (taskStatus.value === "failed") {
+    return "重算失败";
+  }
+  if (taskStatus.value === "cancelled") {
+    return "任务已取消";
+  }
+  if (taskStatus.value === "completed") {
+    return "重算完成";
+  }
+  if (taskTotal.value > 0) {
+    return "正在逐句重算";
+  }
+  return "正在创建重算任务…";
+});
+
+const canSubmit = computed(
+  () => Boolean(props.bookHash && props.characterName && targetVoiceId.value) && !applying.value,
+);
+
+const scopeHint = computed(() =>
+  props.contentDigest
+    ? "本章范围只重算当前章该角色；全书重算覆盖所有已生成章节。"
+    : "未指定章节：将对全书已生成章节重算。",
+);
+
+function uniqueText(values: (string | undefined | null)[]): string[] {
+  const result: string[] = [];
+  for (const value of values) {
+    const text = String(value ?? "").trim();
+    if (text && !result.includes(text)) {
+      result.push(text);
+    }
+  }
+  return result;
+}
+
+function failureText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function genderBucket(gender: string | undefined): GenderFilter {
+  const text = String(gender ?? "").trim().toLocaleLowerCase();
+  if (!text) {
+    return "all";
+  }
+  if (text.includes("女") || text.startsWith("f")) {
+    return "F";
+  }
+  if (text.includes("男") || text.startsWith("m")) {
+    return "M";
+  }
+  return "all";
+}
+
+function genderLabel(gender: string | undefined): string {
+  const bucket = genderBucket(gender);
+  if (bucket === "M") {
+    return "男声";
+  }
+  if (bucket === "F") {
+    return "女声";
+  }
+  const text = String(gender ?? "").trim();
+  return text || "未标注";
+}
+
+function ageBucket(age: string | undefined): AgeFilter {
+  const text = String(age ?? "").trim().toLocaleLowerCase();
+  if (!text) {
+    return "all";
+  }
+  if (/[童孩]|child|kid/.test(text)) {
+    return "child";
+  }
+  if (/[少青]|teen|youth|young/.test(text)) {
+    return "youth";
+  }
+  if (/中|middle|mid/.test(text)) {
+    return "middle";
+  }
+  if (/老|elder|senior|old/.test(text)) {
+    return "elder";
+  }
+  if (/成|adult/.test(text)) {
+    return "adult";
+  }
+  return "all";
+}
+
+function ageLabel(age: string | undefined): string {
+  switch (ageBucket(age)) {
+    case "child":
+      return "童声";
+    case "youth":
+      return "青年";
+    case "adult":
+      return "成年";
+    case "middle":
+      return "中年";
+    case "elder":
+      return "老年";
+    default:
+      return String(age ?? "").trim() || "未标注";
+  }
+}
+
+function voiceFor(voiceId: string): VoiceProfile | undefined {
+  return props.voices.find((voice) => voice.voice_id === voiceId);
+}
+
+function voiceName(voiceId: string): string {
+  if (!voiceId) {
+    return "未选择";
+  }
+  const profile = voiceFor(voiceId);
+  if (profile) {
+    return profile.name || voiceId;
+  }
+  const recommendation = recommendations.value.find((item) => item.voice_id === voiceId);
+  if (recommendation) {
+    return recommendation.name || voiceId;
+  }
+  const info = character.value;
+  if (info && info.voice_id === voiceId) {
+    return info.voiceName || voiceId;
+  }
+  return voiceId;
+}
+
+function voiceChips(voice: VoiceProfile): string[] {
+  const chips: string[] = [];
+  if (genderBucket(voice.gender) !== "all") {
+    chips.push(genderLabel(voice.gender));
+  }
+  if (voice.age) {
+    chips.push(ageLabel(voice.age));
+  }
+  const genre = (voice.genres ?? []).find((item) => String(item ?? "").trim());
+  if (genre) {
+    chips.push(String(genre).trim());
+  }
+  for (const tag of [...(voice.timbre_tags ?? []), ...(voice.tags ?? [])]) {
+    if (chips.length >= 4) {
+      break;
+    }
+    const text = String(tag ?? "").trim();
+    if (text && !chips.includes(text)) {
+      chips.push(text);
+    }
+  }
+  return chips;
+}
+
+function recommendationReasons(recommendation: CastRecommendation): string[] {
+  const reasons = uniqueText(recommendation.reasons ?? []).slice(0, 3);
+  if (reasons.length) {
+    return reasons;
+  }
+  const profile = voiceFor(recommendation.voice_id);
+  if (!profile) {
+    return [];
+  }
+  return uniqueText([...(profile.timbre_tags ?? []), ...(profile.tags ?? [])]).slice(0, 3);
+}
+
+function base64ToBlobUrl(audioBase64: string, mimeType: string): string {
+  const binary = atob(audioBase64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return URL.createObjectURL(new Blob([bytes], { type: mimeType || "audio/wav" }));
+}
+
+function revokeUrl(url: string): void {
+  if (auditionUrls.delete(url)) {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function stopPlayback(): void {
+  playToken += 1;
+  audioHub.pauseOwner("cast-drawer-audition");
+  auditionLoading.value = false;
+  auditionPlaying.value = false;
+  auditionVoiceId.value = "";
+}
+
+function releaseAllAuditionUrls(): void {
+  audioSession += 1;
+  stopPlayback();
+  for (const url of auditionUrls) {
+    URL.revokeObjectURL(url);
+  }
+  auditionUrls.clear();
+  batchUrls.clear();
+  liveUrls.clear();
+  sampleUrls.clear();
+  pendingLive.clear();
+  pendingSamples.clear();
+  batchCacheKey = "";
+}
+
+function ensureSampleUrl(voiceId: string): Promise<string> {
+  const cached = sampleUrls.get(voiceId);
+  if (cached) {
+    return Promise.resolve(cached);
+  }
+  const pending = pendingSamples.get(voiceId);
+  if (pending) {
+    return pending;
+  }
+  const session = audioSession;
+  const task = api.desktop
+    .fetchVoiceSampleBlobUrl(voiceId)
+    .then((url) => {
+      if (disposed || session !== audioSession) {
+        URL.revokeObjectURL(url);
+        throw new Error("试听已取消");
+      }
+      auditionUrls.add(url);
+      sampleUrls.set(voiceId, url);
+      return url;
+    })
+    .finally(() => {
+      if (pendingSamples.get(voiceId) === task) {
+        pendingSamples.delete(voiceId);
+      }
+    });
+  pendingSamples.set(voiceId, task);
+  return task;
+}
+
+function ensureLiveUrl(voiceId: string): Promise<string> {
+  const text = auditionText.value;
+  const instruction = currentEmotion.value;
+  const key = `${voiceId}|${text}|${instruction}`;
+  const cached = liveUrls.get(key);
+  if (cached) {
+    return Promise.resolve(cached);
+  }
+  const pending = pendingLive.get(key);
+  if (pending) {
+    return pending;
+  }
+  const session = audioSession;
+  const task = api.desktop
+    .playgroundSynthesize({
+      voiceId,
+      text,
+      instruction,
+      format: "opus",
+      applyTempo: true,
+    })
+    .then((response) => {
+      if (disposed || session !== audioSession) {
+        throw new Error("试听已取消");
+      }
+      if (!response.audioBase64) {
+        throw new Error("合成结果为空");
+      }
+      const url = base64ToBlobUrl(response.audioBase64, response.mimeType);
+      auditionUrls.add(url);
+      liveUrls.set(key, url);
+      return url;
+    })
+    .finally(() => {
+      if (pendingLive.get(key) === task) {
+        pendingLive.delete(key);
+      }
+    });
+  pendingLive.set(key, task);
+  return task;
+}
+
+function currentAuditionKey(): string {
+  return `${auditionText.value}|${currentEmotion.value}`;
+}
+
+function cachedBatchUrl(voiceId: string): string | null {
+  if (!batchCacheKey || batchCacheKey !== currentAuditionKey()) {
+    return null;
+  }
+  return batchUrls.get(voiceId) ?? null;
+}
+
+async function playBlob(voiceId: string, url: string, token: number): Promise<void> {
+  await audioHub.playExclusive("cast-drawer-audition", url, 1, {
+    onPlay: () => {
+      if (token === playToken) {
+        auditionLoading.value = false;
+        auditionPlaying.value = true;
+        auditionVoiceId.value = voiceId;
+      }
+    },
+    onPause: () => {
+      if (token === playToken) {
+        auditionPlaying.value = false;
+      }
+    },
+    onEnded: () => {
+      if (token === playToken) {
+        auditionPlaying.value = false;
+        auditionVoiceId.value = "";
+      }
+    },
+    onError: (reason: string) => {
+      if (token === playToken) {
+        auditionLoading.value = false;
+        auditionPlaying.value = false;
+        auditionVoiceId.value = "";
+        errorMessage.value = `试听失败：${reason}`;
+      }
+    },
+  });
+  if (token === playToken) {
+    auditionLoading.value = false;
+  }
+}
+
+async function auditionVoice(voiceId: string): Promise<void> {
+  if (!voiceId) {
+    errorMessage.value = "请先选择目标音色";
+    return;
+  }
+  if (auditionVoiceId.value === voiceId && auditionPlaying.value) {
+    audioHub.pauseOwner("cast-drawer-audition");
+    auditionPlaying.value = false;
+    return;
+  }
+  if (auditionVoiceId.value === voiceId && auditionLoading.value) {
+    return;
+  }
+  if (auditionMode.value === "live" && !auditionText.value.trim()) {
+    errorMessage.value = "请先输入试听台词";
+    return;
+  }
+
+  const token = ++playToken;
+  auditionVoiceId.value = voiceId;
+  auditionLoading.value = true;
+  auditionPlaying.value = false;
+  errorMessage.value = "";
+  audioHub.pauseOwner("cast-drawer-audition");
+
+  try {
+    let url: string;
+    if (auditionMode.value === "sample") {
+      url = await ensureSampleUrl(voiceId);
+    } else {
+      url = cachedBatchUrl(voiceId) ?? (await ensureLiveUrl(voiceId));
+    }
+    if (disposed || token !== playToken) {
+      return;
+    }
+    await playBlob(voiceId, url, token);
+  } catch (error) {
+    if (token !== playToken) {
+      return;
+    }
+    auditionLoading.value = false;
+    auditionPlaying.value = false;
+    auditionVoiceId.value = "";
+    errorMessage.value = `试听失败：${failureText(error)}`;
+  }
+}
+
+async function auditionTopRecommendations(): Promise<void> {
+  if (batchLoading.value) {
+    return;
+  }
+  const voiceIds = recommendations.value
+    .slice(0, BATCH_LIMIT)
+    .map((item) => item.voice_id)
+    .filter(Boolean);
+  if (!voiceIds.length) {
+    errorMessage.value = "暂无可试听的推荐音色";
+    return;
+  }
+  if (!auditionText.value.trim()) {
+    errorMessage.value = "请先输入试听台词";
+    return;
+  }
+
+  const token = ++playToken;
+  audioHub.pauseOwner("cast-drawer-audition");
+  auditionVoiceId.value = "";
+  auditionPlaying.value = false;
+  auditionLoading.value = false;
+  errorMessage.value = "";
+  batchLoading.value = true;
+
+  try {
+    const response = await api.desktop.auditionBatch({
+      voiceIds,
+      text: auditionText.value,
+      instruction: currentEmotion.value,
+      applyTempo: true,
+    });
+    if (disposed || token !== playToken) {
+      return;
+    }
+    for (const url of batchUrls.values()) {
+      revokeUrl(url);
+    }
+    batchUrls.clear();
+    for (const item of response.items ?? []) {
+      if (!item.voiceId || !item.audioBase64) {
+        continue;
+      }
+      const url = base64ToBlobUrl(item.audioBase64, item.mimeType);
+      auditionUrls.add(url);
+      batchUrls.set(item.voiceId, url);
+    }
+    batchCacheKey = currentAuditionKey();
+    const firstVoiceId = voiceIds[0];
+    const firstUrl = batchUrls.get(firstVoiceId);
+    if (firstUrl && token === playToken) {
+      auditionVoiceId.value = firstVoiceId;
+      auditionLoading.value = true;
+      await playBlob(firstVoiceId, firstUrl, token);
+    }
+  } catch (error) {
+    if (token === playToken) {
+      errorMessage.value = `一键试听失败：${failureText(error)}`;
+    }
+  } finally {
+    batchLoading.value = false;
+  }
+}
+
+function stopPolling(): void {
+  if (pollTimer !== null) {
+    window.clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+  if (pollResolve) {
+    const resolve = pollResolve;
+    pollResolve = null;
+    resolve();
+  }
+}
+
+function waitTick(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    pollResolve = resolve;
+    pollTimer = window.setTimeout(() => {
+      pollTimer = null;
+      pollResolve = null;
+      resolve();
+    }, POLL_INTERVAL_MS);
+  });
+}
+
+function extractStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return uniqueText(value.map((item) => String(item ?? "")));
+}
+
+async function waitForTask(
+  taskId: string,
+  scope: "chapter" | "book",
+  voiceId: string,
+): Promise<void> {
+  while (!disposed) {
+    let task: DesktopTask;
+    try {
+      task = await api.desktop.getTask(taskId);
+    } catch (error) {
+      if (!disposed) {
+        applyError.value = `任务进度获取失败：${failureText(error)}`;
+      }
+      return;
+    }
+    if (disposed) {
+      return;
+    }
+    taskStatus.value = task.status as TaskStatus;
+    taskCurrent.value = Number(task.current) || 0;
+    taskTotal.value = Number(task.total) || 0;
+
+    if (task.status === "completed") {
+      const result = (task.result ?? {}) as Record<string, unknown>;
+      emit("applied", {
+        bookHash: props.bookHash,
+        contentDigest: props.contentDigest,
+        characterName: props.characterName,
+        voiceId,
+        scope,
+        affectedSegments: extractStringArray(result.affectedSegments),
+        affectedDigests: extractStringArray(result.affectedDigests),
+      });
+      return;
+    }
+    if (task.status === "failed" || task.status === "cancelled") {
+      applyError.value =
+        task.error || (task.status === "cancelled" ? "重算任务已取消" : "重算任务失败");
+      return;
+    }
+    await waitTick();
+  }
+}
+
+async function applyCast(scope: "chapter" | "book"): Promise<void> {
+  if (!canSubmit.value) {
+    return;
+  }
+  if (scope === "chapter" && !props.contentDigest) {
+    return;
+  }
+  applying.value = true;
+  applyScope.value = scope;
+  applyError.value = "";
+  taskStatus.value = "queued";
+  taskCurrent.value = 0;
+  taskTotal.value = 0;
+  const voiceId = targetVoiceId.value;
+
+  try {
+    const task = await api.desktop.regenCast(props.bookHash, props.characterName, {
+      voiceId,
+      scope,
+      ...(scope === "chapter"
+        ? {
+            contentDigest: props.contentDigest,
+            lockCast: !character.value?.isNarrator && !character.value?.isEphemeral,
+          }
+        : {}),
+    });
+    if (disposed) {
+      return;
+    }
+    taskStatus.value = (task.status as TaskStatus) || "queued";
+    taskCurrent.value = Number(task.current) || 0;
+    taskTotal.value = Number(task.total) || 0;
+    await waitForTask(task.task_id, scope, voiceId);
+  } catch (error) {
+    applyError.value = `提交重算失败：${failureText(error)}`;
+  } finally {
+    stopPolling();
+    applying.value = false;
+    applyScope.value = "";
+  }
+}
+
+async function applySegment(): Promise<void> {
+  if (!canSubmit.value || !props.contentDigest || !props.segmentId) {
+    return;
+  }
+  applying.value = true;
+  applyScope.value = "segment";
+  applyError.value = "";
+  taskStatus.value = "running";
+  taskCurrent.value = 0;
+  taskTotal.value = 1;
+  const voiceId = targetVoiceId.value;
+
+  try {
+    await api.studio.regenerateSegment(
+      props.bookHash,
+      props.contentDigest,
+      props.segmentId,
+      { voiceId },
+    );
+    if (disposed) {
+      return;
+    }
+    taskCurrent.value = 1;
+    taskStatus.value = "completed";
+    emit("applied", {
+      bookHash: props.bookHash,
+      contentDigest: props.contentDigest,
+      characterName: props.characterName,
+      voiceId,
+      scope: "segment",
+      affectedSegments: [props.segmentId],
+      affectedDigests: [props.contentDigest],
+    });
+  } catch (error) {
+    taskStatus.value = "failed";
+    applyError.value = `重算当前句失败：${failureText(error)}`;
+  } finally {
+    applying.value = false;
+    applyScope.value = "";
+  }
+}
+
+function selectTarget(voiceId: string): void {
+  if (!voiceId) {
+    return;
+  }
+  targetVoiceId.value = voiceId;
+}
+
+function setAuditionMode(mode: AuditionMode): void {
+  if (auditionMode.value === mode) {
+    return;
+  }
+  stopPlayback();
+  auditionMode.value = mode;
+}
+
+function cycleSampleLine(): void {
+  if (!sampleLines.value.length) {
+    return;
+  }
+  sampleIndex.value = (sampleIndex.value + 1) % sampleLines.value.length;
+  auditionText.value = sampleLines.value[sampleIndex.value]?.text ?? auditionText.value;
+  stopPlayback();
+  batchCacheKey = "";
+  batchUrls.clear();
+}
+
+function closeDrawer(): void {
+  stopPlayback();
+  releaseAllAuditionUrls();
+  emit("close");
+}
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key === "Escape" && props.open) {
+    event.preventDefault();
+    closeDrawer();
+  }
+}
+
+async function loadRecommendations(): Promise<void> {
+  const token = ++loadToken;
+  if (!props.bookHash || !props.characterName) {
+    character.value = null;
+    recommendations.value = [];
+    sampleLines.value = [];
+    loadError.value = "缺少书籍或角色信息，无法加载推荐音色。";
+    return;
+  }
+  loadingRecommendations.value = true;
+  loadError.value = "";
+  try {
+    const response = await api.desktop.castRecommendations(
+      props.bookHash,
+      props.characterName,
+      { contentDigest: props.contentDigest, limit: RECOMMENDATION_LIMIT },
+    );
+    if (disposed || token !== loadToken) {
+      return;
+    }
+    character.value = response.character ?? null;
+    recommendations.value = Array.isArray(response.recommendations)
+      ? response.recommendations
+      : [];
+    sampleLines.value = Array.isArray(response.sampleLines) ? response.sampleLines : [];
+    sampleIndex.value = 0;
+    const firstText = String(sampleLines.value[0]?.text ?? "").trim();
+    auditionText.value =
+      firstText || `我是${props.characterName}，这一句先让我试给你听。`;
+    targetVoiceId.value =
+      response.character?.voice_id ||
+      recommendations.value[0]?.voice_id ||
+      props.voices[0]?.voice_id ||
+      "";
+    genderFilter.value =
+      response.character && genderBucket(response.character.gender) !== "all"
+        ? genderBucket(response.character.gender)
+        : "all";
+    ageFilter.value = "all";
+    genreFilter.value = "all";
+    tagFilter.value = "all";
+    keyword.value = "";
+    libraryOpen.value = false;
+  } catch (error) {
+    if (disposed || token !== loadToken) {
+      return;
+    }
+    character.value = null;
+    recommendations.value = [];
+    sampleLines.value = [];
+    targetVoiceId.value = props.voices[0]?.voice_id ?? "";
+    auditionText.value = `我是${props.characterName}，这一句先让我试给你听。`;
+    loadError.value = `推荐音色加载失败：${failureText(error)}`;
+  } finally {
+    if (token === loadToken) {
+      loadingRecommendations.value = false;
+    }
+  }
+}
+
+watch(
+  () => [props.open, props.bookHash, props.characterName, props.contentDigest] as const,
+  ([open]) => {
+    if (!open) {
+      releaseAllAuditionUrls();
+      return;
+    }
+    releaseAllAuditionUrls();
+    batchLoading.value = false;
+    applyError.value = "";
+    errorMessage.value = "";
+    if (!applying.value) {
+      taskStatus.value = "";
+      taskCurrent.value = 0;
+      taskTotal.value = 0;
+    }
+    void loadRecommendations();
+  },
+  { immediate: true },
+);
+
+watch(
+  () => props.open,
+  (open) => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    if (open) {
+      window.addEventListener("keydown", onKeydown);
+    } else {
+      window.removeEventListener("keydown", onKeydown);
+    }
+  },
+  { immediate: true },
+);
+
+watch(auditionText, () => {
+  batchCacheKey = "";
+  batchUrls.clear();
+});
+
+onBeforeUnmount(() => {
+  disposed = true;
+  loadToken += 1;
+  stopPolling();
+  releaseAllAuditionUrls();
+  if (typeof window !== "undefined") {
+    window.removeEventListener("keydown", onKeydown);
+  }
+});
+</script>
+
+<template>
+  <Teleport to="body">
+    <div v-if="open" class="fixed inset-0 z-50 flex justify-end">
+      <div
+        class="cast-drawer-backdrop absolute inset-0"
+        aria-hidden="true"
+        @click="closeDrawer"
+      ></div>
+
+      <aside
+        class="cast-drawer relative flex h-full max-w-full flex-col border-l border-ink-line bg-ink-surface text-ink-text shadow-studio-md"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="cast-voice-drawer-title"
+      >
+        <header
+          class="flex shrink-0 items-start justify-between gap-3 border-b border-ink-line px-4 py-3"
+        >
+          <div class="flex min-w-0 items-start gap-2.5">
+            <span
+              class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-studio-accent-soft text-studio-accent"
+            >
+              <Sparkles :size="17" :stroke-width="1.75" aria-hidden="true" />
+            </span>
+            <div class="min-w-0">
+              <h2
+                id="cast-voice-drawer-title"
+                class="truncate text-sm font-semibold"
+              >
+                换声 · {{ characterName }}
+              </h2>
+              <p class="mt-0.5 text-[11px] text-ink-secondary">
+                真实台词试听 · 智能推荐 · 应用即重算
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-ink-line text-ink-secondary transition-colors hover:bg-ink-chip hover:text-ink-text"
+            title="关闭换声抽屉"
+            aria-label="关闭换声抽屉"
+            @click="closeDrawer"
+          >
+            <X :size="14" :stroke-width="1.75" aria-hidden="true" />
+          </button>
+        </header>
+
+        <div
+          v-if="applying || applyError"
+          class="shrink-0 border-b border-ink-line bg-ink-surface-subtle px-4 py-2.5"
+        >
+          <div class="flex items-center justify-between gap-2 text-[11px]">
+            <span class="flex min-w-0 items-center gap-1.5 font-medium">
+              <LoaderCircle
+                v-if="applying"
+                class="animate-spin"
+                :size="13"
+                :stroke-width="1.75"
+                aria-hidden="true"
+              />
+              <Check
+                v-else-if="!applyError"
+                class="text-ink-ok"
+                :size="13"
+                :stroke-width="1.75"
+                aria-hidden="true"
+              />
+              {{ applyError ? "执行失败" : taskStatusLabel }}
+            </span>
+            <span
+              v-if="!applyError"
+              class="font-mono-num shrink-0 text-ink-secondary"
+            >
+              {{ taskCurrent }} / {{ taskTotal }} 句
+            </span>
+          </div>
+          <div
+            v-if="applying && !applyError"
+            class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-ink-chip"
+          >
+            <div
+              class="cast-progress-fill h-full rounded-full bg-studio-accent"
+              :style="{ width: `${progressPercent}%` }"
+            ></div>
+          </div>
+          <p v-if="applyError" class="mt-1 text-[11px] text-ink-err">
+            {{ applyError }}
+          </p>
+        </div>
+
+        <div class="min-h-0 flex-1 overflow-y-auto">
+          <section class="border-b border-ink-line px-4 py-3">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="cast-chip">{{ characterGenderLabel }}</span>
+              <span class="cast-chip">{{ characterAgeLabel }}</span>
+              <span
+                v-if="character?.isNarrator"
+                class="cast-chip cast-chip--accent"
+              >
+                <Volume2 :size="11" :stroke-width="1.75" aria-hidden="true" />
+                旁白声线
+              </span>
+              <span
+                v-if="character?.isEphemeral"
+                class="cast-chip cast-chip--warn"
+              >
+                临时龙套（仅在本章出现）
+              </span>
+              <span
+                v-for="tag in characterTags"
+                :key="tag"
+                class="cast-chip"
+              >
+                {{ tag }}
+              </span>
+            </div>
+
+            <p
+              v-if="character?.persona"
+              class="mt-2 text-xs leading-relaxed text-ink-secondary"
+            >
+              {{ character.persona }}
+            </p>
+
+            <div class="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+              <span class="text-ink-tertiary">当前音色</span>
+              <strong class="font-medium">{{ currentVoiceName }}</strong>
+              <span
+                v-if="character?.lockedByUser"
+                class="cast-badge cast-badge--muted"
+              >
+                已锁定
+              </span>
+            </div>
+
+            <div
+              class="mt-3 rounded-xl border border-ink-line bg-ink-surface-subtle p-3"
+            >
+              <div class="flex items-start gap-2">
+                <textarea
+                  v-model="auditionText"
+                  rows="2"
+                  class="ink-input min-h-[54px] flex-1 resize-y text-xs"
+                  placeholder="输入试听台词"
+                  aria-label="试听台词"
+                ></textarea>
+                <button
+                  type="button"
+                  class="ink-btn shrink-0 gap-1 rounded-lg px-2 py-1 text-[11px]"
+                  :disabled="!sampleLines.length"
+                  title="在真实台词样本之间循环"
+                  @click="cycleSampleLine"
+                >
+                  <Shuffle :size="12" :stroke-width="1.75" aria-hidden="true" />
+                  换一句台词
+                </button>
+              </div>
+
+              <div class="mt-2 flex flex-wrap items-center gap-2">
+                <span class="cast-filter-label">试听方式</span>
+                <div class="cast-segment" role="group" aria-label="试听方式">
+                  <button
+                    type="button"
+                    :class="{ 'is-active': auditionMode === 'live' }"
+                    :aria-pressed="auditionMode === 'live'"
+                    @click="setAuditionMode('live')"
+                  >
+                    真实台词实时试听
+                  </button>
+                  <button
+                    type="button"
+                    :class="{ 'is-active': auditionMode === 'sample' }"
+                    :aria-pressed="auditionMode === 'sample'"
+                    @click="setAuditionMode('sample')"
+                  >
+                    默认样音秒播
+                  </button>
+                </div>
+                <span v-if="currentEmotion" class="cast-chip">
+                  情绪 · {{ currentEmotion }}
+                </span>
+                <button
+                  type="button"
+                  class="ink-btn ink-btn-solid ml-auto gap-1.5 rounded-lg px-2.5 py-1 text-[11px]"
+                  :disabled="!targetVoiceId"
+                  @click="auditionVoice(targetVoiceId)"
+                >
+                  <LoaderCircle
+                    v-if="auditionLoading && auditionVoiceId === targetVoiceId"
+                    class="animate-spin"
+                    :size="13"
+                    :stroke-width="1.75"
+                    aria-hidden="true"
+                  />
+                  <Pause
+                    v-else-if="auditionPlaying && auditionVoiceId === targetVoiceId"
+                    :size="13"
+                    :stroke-width="1.75"
+                    aria-hidden="true"
+                  />
+                  <Play v-else :size="13" :stroke-width="1.75" aria-hidden="true" />
+                  {{
+                    auditionLoading && auditionVoiceId === targetVoiceId
+                      ? "合成中…"
+                      : auditionPlaying && auditionVoiceId === targetVoiceId
+                        ? "暂停试听"
+                        : "试听目标音色"
+                  }}
+                </button>
+              </div>
+
+              <p v-if="errorMessage" class="mt-2 text-[11px] text-ink-err">
+                {{ errorMessage }}
+              </p>
+            </div>
+          </section>
+
+          <section class="border-b border-ink-line px-4 py-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <Sparkles
+                  class="text-studio-accent"
+                  :size="14"
+                  :stroke-width="1.75"
+                  aria-hidden="true"
+                />
+                <h3 class="text-xs font-semibold">智能推荐候选</h3>
+                <span class="text-[10px] text-ink-tertiary">
+                  {{ recommendations.length }} 个
+                </span>
+              </div>
+              <button
+                type="button"
+                class="ink-btn gap-1.5 rounded-lg px-2.5 py-1 text-[11px]"
+                :disabled="batchLoading || !recommendations.length"
+                @click="auditionTopRecommendations"
+              >
+                <LoaderCircle
+                  v-if="batchLoading"
+                  class="animate-spin"
+                  :size="13"
+                  :stroke-width="1.75"
+                  aria-hidden="true"
+                />
+                <AudioLines
+                  v-else
+                  :size="13"
+                  :stroke-width="1.75"
+                  aria-hidden="true"
+                />
+                {{ batchLoading ? "合成中…" : "一键试听前 3 个推荐" }}
+              </button>
+            </div>
+
+            <p
+              v-if="loadError"
+              class="mt-2 whitespace-pre-wrap break-all text-[11px] text-ink-err"
+            >
+              {{ loadError }}
+            </p>
+            <p
+              v-else-if="loadingRecommendations"
+              class="mt-2 flex items-center gap-1.5 text-[11px] text-ink-secondary"
+            >
+              <LoaderCircle
+                class="animate-spin"
+                :size="12"
+                :stroke-width="1.75"
+                aria-hidden="true"
+              />
+              正在分析本章上下文与占用情况…
+            </p>
+            <p
+              v-else-if="!recommendations.length"
+              class="mt-2 text-[11px] text-ink-tertiary"
+            >
+              暂无推荐音色，可从下方全部音色库挑选。
+            </p>
+
+            <div v-else class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <article
+                v-for="recommendation in recommendations"
+                :key="recommendation.voice_id"
+                class="cast-rec"
+                :class="{
+                  'is-selected': targetVoiceId === recommendation.voice_id,
+                }"
+                tabindex="0"
+                @click="selectTarget(recommendation.voice_id)"
+                @keydown.enter.prevent="selectTarget(recommendation.voice_id)"
+                @keydown.space.prevent="selectTarget(recommendation.voice_id)"
+              >
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0 flex-1">
+                    <p class="truncate text-xs font-medium">
+                      {{ recommendation.name || recommendation.voice_id }}
+                    </p>
+                    <div class="mt-1 flex flex-wrap gap-1">
+                      <span
+                        v-for="reason in recommendationReasons(recommendation)"
+                        :key="reason"
+                        class="cast-tag"
+                      >
+                        {{ reason }}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    class="cast-play-btn"
+                    :class="{
+                      'is-active':
+                        auditionVoiceId === recommendation.voice_id &&
+                        (auditionLoading || auditionPlaying),
+                    }"
+                    :title="
+                      auditionPlaying && auditionVoiceId === recommendation.voice_id
+                        ? '暂停试听'
+                        : '试听该音色'
+                    "
+                    :aria-label="
+                      auditionPlaying && auditionVoiceId === recommendation.voice_id
+                        ? '暂停试听'
+                        : '试听该音色'
+                    "
+                    @click.stop="auditionVoice(recommendation.voice_id)"
+                  >
+                    <LoaderCircle
+                      v-if="
+                        auditionLoading &&
+                        auditionVoiceId === recommendation.voice_id
+                      "
+                      class="animate-spin"
+                      :size="13"
+                      :stroke-width="1.75"
+                      aria-hidden="true"
+                    />
+                    <Pause
+                      v-else-if="
+                        auditionPlaying &&
+                        auditionVoiceId === recommendation.voice_id
+                      "
+                      :size="13"
+                      :stroke-width="1.75"
+                      aria-hidden="true"
+                    />
+                    <Play v-else :size="13" :stroke-width="1.75" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div
+                  class="mt-2 flex flex-wrap items-center justify-between gap-1.5"
+                >
+                  <span
+                    class="cast-badge"
+                    :class="
+                      recommendation.occupiedBy.length
+                        ? 'cast-badge--muted'
+                        : 'cast-badge--ok'
+                    "
+                  >
+                    {{
+                      recommendation.occupiedBy.length
+                        ? `已由 ${recommendation.occupiedBy.join("、")} 使用`
+                        : "本章未占用"
+                    }}
+                  </span>
+                  <span
+                    v-if="targetVoiceId === recommendation.voice_id"
+                    class="flex items-center gap-1 text-[10px] text-studio-accent"
+                  >
+                    <Check :size="11" :stroke-width="2" aria-hidden="true" />
+                    目标音色
+                  </span>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <section class="px-4 py-3">
+            <button
+              type="button"
+              class="flex w-full items-center justify-between gap-2 text-left"
+              :aria-expanded="libraryOpen"
+              @click="libraryOpen = !libraryOpen"
+            >
+              <span class="flex min-w-0 items-center gap-1.5">
+                <Volume2
+                  class="text-ink-secondary"
+                  :size="14"
+                  :stroke-width="1.75"
+                  aria-hidden="true"
+                />
+                <span class="text-xs font-semibold">从全部音色库挑选</span>
+                <span class="text-[10px] text-ink-tertiary">
+                  {{ filteredVoices.length }} / {{ voices.length }}
+                </span>
+              </span>
+              <ChevronUp
+                v-if="libraryOpen"
+                class="shrink-0 text-ink-tertiary"
+                :size="14"
+                :stroke-width="1.75"
+                aria-hidden="true"
+              />
+              <ChevronDown
+                v-else
+                class="shrink-0 text-ink-tertiary"
+                :size="14"
+                :stroke-width="1.75"
+                aria-hidden="true"
+              />
+            </button>
+
+            <div v-if="libraryOpen" class="mt-3">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="cast-filter-label">性别</span>
+                <button
+                  v-for="option in GENDER_OPTIONS"
+                  :key="option.value"
+                  type="button"
+                  class="cast-pill"
+                  :class="{ 'is-active': genderFilter === option.value }"
+                  :aria-pressed="genderFilter === option.value"
+                  @click="genderFilter = option.value"
+                >
+                  {{ option.label }}
+                </button>
+              </div>
+
+              <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <span class="cast-filter-label">年龄</span>
+                <button
+                  v-for="option in AGE_OPTIONS"
+                  :key="option.value"
+                  type="button"
+                  class="cast-pill"
+                  :class="{ 'is-active': ageFilter === option.value }"
+                  :aria-pressed="ageFilter === option.value"
+                  @click="ageFilter = option.value"
+                >
+                  {{ option.label }}
+                </button>
+              </div>
+
+              <div class="mt-2 flex flex-wrap items-center gap-2">
+                <label class="flex items-center gap-1.5">
+                  <span class="cast-filter-label">题材</span>
+                  <select
+                    v-model="genreFilter"
+                    class="ink-input h-7 w-[112px] px-2 py-0 text-[11px]"
+                    aria-label="按题材筛选"
+                  >
+                    <option value="all">全部题材</option>
+                    <option v-for="genre in genreOptions" :key="genre" :value="genre">
+                      {{ genre }}
+                    </option>
+                  </select>
+                </label>
+                <label class="flex items-center gap-1.5">
+                  <span class="cast-filter-label">气质</span>
+                  <select
+                    v-model="tagFilter"
+                    class="ink-input h-7 w-[112px] px-2 py-0 text-[11px]"
+                    aria-label="按声学质感或气质筛选"
+                  >
+                    <option value="all">全部气质</option>
+                    <option v-for="tag in tagOptions" :key="tag" :value="tag">
+                      {{ tag }}
+                    </option>
+                  </select>
+                </label>
+                <div class="relative min-w-[150px] flex-1">
+                  <Search
+                    class="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-ink-tertiary"
+                    :size="12"
+                    :stroke-width="1.75"
+                    aria-hidden="true"
+                  />
+                  <input
+                    v-model="keyword"
+                    type="search"
+                    class="ink-input h-7 py-0 pl-7 text-[11px]"
+                    placeholder="关键词筛选音色"
+                    aria-label="关键词筛选音色"
+                  />
+                </div>
+              </div>
+
+              <p class="mt-2 text-[10px] text-ink-tertiary">
+                点击音色行选中为目标音色，再点播放按钮用上方台词试听。
+              </p>
+
+              <div
+                class="mt-1.5 max-h-[300px] overflow-y-auto rounded-xl border border-ink-line"
+              >
+                <div
+                  v-for="voice in filteredVoices"
+                  :key="voice.voice_id"
+                  class="flex items-center gap-2 border-b border-ink-line px-2.5 py-2 transition-colors last:border-b-0 hover:bg-ink-chip"
+                  :class="{
+                    'bg-studio-accent-soft': targetVoiceId === voice.voice_id,
+                  }"
+                >
+                  <button
+                    type="button"
+                    class="min-w-0 flex-1 text-left"
+                    :aria-pressed="targetVoiceId === voice.voice_id"
+                    @click="selectTarget(voice.voice_id)"
+                  >
+                    <span class="flex items-center gap-1.5">
+                      <span class="truncate text-xs font-medium">
+                        {{ voice.name || voice.voice_id }}
+                      </span>
+                      <Check
+                        v-if="targetVoiceId === voice.voice_id"
+                        class="shrink-0 text-studio-accent"
+                        :size="12"
+                        :stroke-width="2"
+                        aria-hidden="true"
+                      />
+                      <span
+                        v-if="voice.is_narrator"
+                        class="cast-badge cast-badge--muted shrink-0"
+                      >
+                        旁白
+                      </span>
+                    </span>
+                    <span
+                      v-if="voice.description"
+                      class="mt-0.5 block truncate text-[10px] text-ink-secondary"
+                    >
+                      {{ voice.description }}
+                    </span>
+                    <span
+                      v-if="voiceChips(voice).length"
+                      class="mt-1 flex flex-wrap gap-1"
+                    >
+                      <span
+                        v-for="chip in voiceChips(voice)"
+                        :key="chip"
+                        class="cast-tag"
+                      >
+                        {{ chip }}
+                      </span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    class="cast-play-btn shrink-0"
+                    :class="{
+                      'is-active':
+                        auditionVoiceId === voice.voice_id &&
+                        (auditionLoading || auditionPlaying),
+                    }"
+                    :title="
+                      auditionPlaying && auditionVoiceId === voice.voice_id
+                        ? '暂停试听'
+                        : '试听该音色'
+                    "
+                    :aria-label="
+                      auditionPlaying && auditionVoiceId === voice.voice_id
+                        ? '暂停试听'
+                        : '试听该音色'
+                    "
+                    @click="auditionVoice(voice.voice_id)"
+                  >
+                    <LoaderCircle
+                      v-if="auditionLoading && auditionVoiceId === voice.voice_id"
+                      class="animate-spin"
+                      :size="13"
+                      :stroke-width="1.75"
+                      aria-hidden="true"
+                    />
+                    <Pause
+                      v-else-if="
+                        auditionPlaying && auditionVoiceId === voice.voice_id
+                      "
+                      :size="13"
+                      :stroke-width="1.75"
+                      aria-hidden="true"
+                    />
+                    <Play v-else :size="13" :stroke-width="1.75" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <p
+                  v-if="!filteredVoices.length"
+                  class="px-3 py-5 text-center text-[11px] text-ink-tertiary"
+                >
+                  没有匹配的音色
+                </p>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <footer class="shrink-0 border-t border-ink-line px-4 py-3">
+          <div class="flex flex-wrap items-center gap-2 text-[11px]">
+            <span class="cast-chip">{{ currentVoiceName }}</span>
+            <ArrowRight
+              class="text-ink-tertiary"
+              :size="13"
+              :stroke-width="1.75"
+              aria-hidden="true"
+            />
+            <span class="cast-chip cast-chip--accent">{{ targetVoiceName }}</span>
+          </div>
+
+          <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
+            <template v-if="contentDigest">
+              <button
+                v-if="segmentId"
+                type="button"
+                class="ink-btn gap-1.5 rounded-lg px-2.5 py-1 text-[11px]"
+                :disabled="!canSubmit"
+                @click="applySegment"
+              >
+                <LoaderCircle
+                  v-if="applying && applyScope === 'segment'"
+                  class="animate-spin"
+                  :size="13"
+                  :stroke-width="1.75"
+                  aria-hidden="true"
+                />
+                <Mic v-else :size="13" :stroke-width="1.75" aria-hidden="true" />
+                仅修改当前这一句
+              </button>
+              <button
+                type="button"
+                class="ink-btn gap-1.5 rounded-lg px-2.5 py-1 text-[11px]"
+                :disabled="!canSubmit"
+                @click="applyCast('book')"
+              >
+                <LoaderCircle
+                  v-if="applying && applyScope === 'book'"
+                  class="animate-spin"
+                  :size="13"
+                  :stroke-width="1.75"
+                  aria-hidden="true"
+                />
+                重算全书已生成章节
+              </button>
+              <button
+                type="button"
+                class="ink-btn ink-btn-solid gap-1.5 rounded-lg px-2.5 py-1 text-[11px]"
+                :disabled="!canSubmit"
+                @click="applyCast('chapter')"
+              >
+                <LoaderCircle
+                  v-if="applying && applyScope === 'chapter'"
+                  class="animate-spin"
+                  :size="13"
+                  :stroke-width="1.75"
+                  aria-hidden="true"
+                />
+                <Sparkles
+                  v-else
+                  :size="13"
+                  :stroke-width="1.75"
+                  aria-hidden="true"
+                />
+                应用并重算本章该角色
+              </button>
+            </template>
+            <template v-else>
+              <button
+                type="button"
+                class="ink-btn ink-btn-solid gap-1.5 rounded-lg px-2.5 py-1 text-[11px]"
+                :disabled="!canSubmit"
+                @click="applyCast('book')"
+              >
+                <LoaderCircle
+                  v-if="applying && applyScope === 'book'"
+                  class="animate-spin"
+                  :size="13"
+                  :stroke-width="1.75"
+                  aria-hidden="true"
+                />
+                <Sparkles
+                  v-else
+                  :size="13"
+                  :stroke-width="1.75"
+                  aria-hidden="true"
+                />
+                重算全书已生成章节
+              </button>
+            </template>
+          </div>
+
+          <p class="mt-1 text-right text-[10px] text-ink-tertiary">
+            {{ scopeHint }}
+          </p>
+        </footer>
+      </aside>
+    </div>
+  </Teleport>
+</template>
+
+<style scoped>
+.cast-drawer {
+  width: 600px;
+  animation: cast-drawer-in 160ms ease-out;
+}
+
+.cast-drawer-backdrop {
+  background: rgb(15 23 42 / 36%);
+}
+
+.cast-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border: 1px solid var(--ink-line);
+  border-radius: 999px;
+  background: var(--ink-surface-subtle);
+  color: var(--ink-text-secondary);
+  font-size: 10.5px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.cast-chip--accent {
+  border-color: var(--studio-accent);
+  background: var(--studio-accent-soft);
+  color: var(--studio-accent);
+}
+
+.cast-chip--warn {
+  border-color: var(--ink-semantic-warn);
+  color: var(--ink-semantic-warn);
+  background: transparent;
+}
+
+.cast-filter-label {
+  flex: none;
+  color: var(--ink-text-tertiary);
+  font-size: 10.5px;
+}
+
+.cast-rec {
+  display: flex;
+  flex-direction: column;
+  padding: 9px 10px;
+  border: 1px solid var(--ink-line);
+  border-radius: 12px;
+  background: var(--ink-surface);
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.cast-rec:hover {
+  border-color: var(--ink-text-tertiary);
+}
+
+.cast-rec:focus-visible {
+  outline: 2px solid var(--studio-ring);
+  outline-offset: 1px;
+}
+
+.cast-rec.is-selected {
+  border-color: var(--studio-accent);
+  background: var(--studio-accent-soft);
+  box-shadow: 0 0 0 1px var(--studio-accent);
+}
+
+.cast-tag {
+  display: inline-flex;
+  padding: 0 5px;
+  border: 1px solid var(--ink-line);
+  border-radius: 4px;
+  background: var(--ink-surface-subtle);
+  color: var(--ink-text-secondary);
+  font-size: 10px;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+.cast-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border: 1px solid var(--ink-line);
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.cast-badge--ok {
+  border-color: var(--ink-semantic-ok);
+  color: var(--ink-semantic-ok);
+}
+
+.cast-badge--muted {
+  background: var(--ink-surface-subtle);
+  color: var(--ink-text-tertiary);
+}
+
+.cast-play-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--ink-line);
+  border-radius: 50%;
+  background: var(--ink-surface);
+  color: var(--ink-text-secondary);
+  cursor: pointer;
+  transition:
+    background-color 100ms ease,
+    border-color 100ms ease,
+    color 100ms ease;
+}
+
+.cast-play-btn:hover {
+  border-color: var(--studio-accent);
+  background: var(--studio-accent-soft);
+  color: var(--studio-accent);
+}
+
+.cast-play-btn:focus-visible {
+  outline: 2px solid var(--studio-ring);
+  outline-offset: 1px;
+}
+
+.cast-play-btn.is-active {
+  border-color: var(--studio-accent);
+  background: var(--studio-accent-soft);
+  color: var(--studio-accent);
+}
+
+.cast-segment {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--ink-line);
+  border-radius: 8px;
+  background: var(--ink-surface);
+}
+
+.cast-segment button {
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-text-secondary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 100ms ease,
+    color 100ms ease;
+}
+
+.cast-segment button:hover {
+  background: var(--ink-chip);
+  color: var(--ink-text);
+}
+
+.cast-segment button:focus-visible {
+  outline: 1px solid var(--studio-accent);
+  outline-offset: 1px;
+}
+
+.cast-segment button.is-active {
+  background: var(--studio-accent-soft);
+  color: var(--studio-accent);
+}
+
+.cast-pill {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-text-secondary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 100ms ease,
+    border-color 100ms ease,
+    color 100ms ease;
+}
+
+.cast-pill:hover {
+  background: var(--ink-chip);
+  color: var(--ink-text);
+}
+
+.cast-pill:focus-visible {
+  outline: 1px solid var(--studio-accent);
+  outline-offset: 1px;
+}
+
+.cast-pill.is-active {
+  border-color: var(--studio-accent);
+  background: var(--studio-accent-soft);
+  color: var(--studio-accent);
+}
+
+.cast-progress-fill {
+  transition: width 300ms ease;
+}
+
+@keyframes cast-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cast-drawer {
+    animation: none;
+  }
+
+  .cast-rec,
+  .cast-play-btn,
+  .cast-segment button,
+  .cast-pill {
+    transition: none;
+  }
+
+  .cast-progress-fill {
+    transition: none;
+  }
+}
+</style>

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {
+  ArrowLeftRight,
   AudioLines,
+  ChevronDown,
   Clock3,
   History,
   Layers,
@@ -12,7 +14,6 @@ import {
   SlidersHorizontal,
   SquareCheck,
   TriangleAlert,
-  UserRound,
   Users,
   X,
 } from "lucide-vue-next";
@@ -34,7 +35,6 @@ import {
   type BatchRegenRequest,
   type BookCastPayload,
   type BookSummary,
-  type CastEntry,
   type ChapterManifest,
   type ChapterStatus,
   type ManifestSegment,
@@ -45,6 +45,7 @@ import {
   type VoiceProfile,
 } from "../api/client";
 import AudioBar, { type AudioPlayMode } from "../components/AudioBar.vue";
+import CastVoiceDrawer from "../components/studio/CastVoiceDrawer.vue";
 import SpeakerBadge from "../components/studio/SpeakerBadge.vue";
 import StudioSelect from "../components/studio/StudioSelect.vue";
 import StudioSlider from "../components/studio/StudioSlider.vue";
@@ -60,7 +61,6 @@ import * as audioHub from "../utils/audioHub";
 
 const PLAY_MODE_STORAGE_KEY = "inkpaper.proofing.playMode";
 const TAKE_PREVIEW_OWNER = "proofing-take-preview";
-const CAST_SAMPLE_OWNER = "proofing-cast-sample";
 const EMOTION_PRESETS: readonly string[] = [
   "平静",
   "轻快",
@@ -111,10 +111,26 @@ interface SelectOption {
   hint?: string;
 }
 
-interface CastPopover {
+interface CastDrawerState {
+  open: boolean;
+  characterName: string;
+  segmentId?: string;
+}
+
+interface CastAppliedPayload {
+  bookHash: string;
+  contentDigest?: string;
+  characterName: string;
+  voiceId: string;
+  scope: "chapter" | "book" | "segment";
+  affectedSegments: string[];
+  affectedDigests: string[];
+}
+
+interface ChapterCastItem {
   name: string;
-  x: number;
-  y: number;
+  voiceName: string;
+  count: number;
 }
 
 const books = computed<BookSummary[]>(() => appStore.books);
@@ -165,11 +181,8 @@ const draft = reactive({
   pauseAfterMs: 0,
 });
 
-const castPopover = ref<CastPopover | null>(null);
-const castDraftVoiceId = ref("");
-const castSaving = ref(false);
-const castRegenName = ref("");
-const castSampleName = ref("");
+const castDrawer = ref<CastDrawerState>({ open: false, characterName: "" });
+const advancedOpen = ref(false);
 
 const takes = ref<SegmentTakeItem[]>([]);
 const activeTakeId = ref("");
@@ -177,8 +190,6 @@ const takesLoading = ref(false);
 const takePlayingId = ref("");
 const activatingTakeId = ref("");
 
-const castSampleUrls = new Map<string, string>();
-const castSamplePending = new Map<string, Promise<string>>();
 const takeUrls = new Map<string, string>();
 const takePending = new Map<string, Promise<string>>();
 
@@ -186,7 +197,6 @@ let chapterToken = 0;
 let manifestToken = 0;
 let takeToken = 0;
 let takePlayToken = 0;
-let castSampleToken = 0;
 let disposed = false;
 let activatedOnce = false;
 
@@ -254,6 +264,35 @@ const roleOptions = computed<SelectOption[]>(() => {
   return options;
 });
 
+const chapterCastItems = computed<ChapterCastItem[]>(() => {
+  const counts = new Map<string, { count: number; voiceId: string }>();
+  for (const segment of segments.value) {
+    const name = speakerLabel(segment);
+    const voiceId = String(segment.voiceId ?? "");
+    const item = counts.get(name);
+    if (item) {
+      item.count += 1;
+      if (voiceId) {
+        item.voiceId = voiceId;
+      }
+    } else {
+      counts.set(name, { count: 1, voiceId });
+    }
+  }
+  return [...counts.entries()]
+    .map(([name, info]) => {
+      const entry = castPayload.value?.cast.find((item) => item.name === name);
+      const voiceId = entry?.voice_id || info.voiceId;
+      const voice = voices.value.find((item) => item.voice_id === voiceId);
+      return {
+        name,
+        count: info.count,
+        voiceName: voice?.name || entry?.voiceName || voiceId || "沿用默认",
+      };
+    })
+    .sort((left, right) => right.count - left.count);
+});
+
 const stats = computed(() => {
   const list = segments.value;
   let totalMs = 0;
@@ -306,20 +345,6 @@ const currentChapter = computed<ChapterStatus | null>(
       (chapter) => chapter.contentDigest === contentDigest.value,
     ) ?? null,
 );
-
-const castEntry = computed<CastEntry | null>(() => {
-  const name = castPopover.value?.name;
-  if (!name) {
-    return null;
-  }
-  return castPayload.value?.cast.find((entry) => entry.name === name) ?? null;
-});
-
-const castVoiceName = computed(() => {
-  const voiceId = castDraftVoiceId.value || castEntry.value?.voice_id || "";
-  const voice = voices.value.find((item) => item.voice_id === voiceId);
-  return voice?.name || castEntry.value?.voiceName || voiceId || "沿用默认";
-});
 
 function failureText(error: unknown): string {
   if (error instanceof ApiError || error instanceof Error) {
@@ -556,7 +581,7 @@ async function loadChapters(): Promise<void> {
 async function loadManifest(): Promise<void> {
   selectedIds.value = new Set();
   revokeTakeUrls();
-  closeCastPopover();
+  closeCastDrawer();
   if (!bookHash.value || !contentDigest.value) {
     manifest.value = null;
     return;
@@ -602,8 +627,7 @@ function onBookSelect(value: string): void {
   manifest.value = null;
   castPayload.value = null;
   revokeTakeUrls();
-  revokeCastSampleUrls();
-  closeCastPopover();
+  closeCastDrawer();
   void (async () => {
     await loadChapters();
     await loadCast();
@@ -617,7 +641,7 @@ function onChapterSelect(value: string): void {
   contentDigest.value = value;
   appStore.selectedContentDigest = value;
   revokeTakeUrls();
-  closeCastPopover();
+  closeCastDrawer();
   void loadManifest();
 }
 
@@ -1014,17 +1038,6 @@ function revokeTakeUrls(): void {
   audioHub.pauseOwner(TAKE_PREVIEW_OWNER);
 }
 
-function revokeCastSampleUrls(): void {
-  for (const url of castSampleUrls.values()) {
-    URL.revokeObjectURL(url);
-  }
-  castSampleUrls.clear();
-  castSamplePending.clear();
-  castSampleToken += 1;
-  castSampleName.value = "";
-  audioHub.pauseOwner(CAST_SAMPLE_OWNER);
-}
-
 function takeCacheKey(segmentId: string, takeId: string): string {
   return `${bookHash.value}:${contentDigest.value}:${segmentId}:${takeId}`;
 }
@@ -1179,155 +1192,62 @@ async function rollbackTake(take: SegmentTakeItem): Promise<void> {
   }
 }
 
-function openCastPopover(segment: ManifestSegment, event: MouseEvent): void {
-  const name = speakerLabel(segment);
-  const entry = castPayload.value?.cast.find((item) => item.name === name);
-  castDraftVoiceId.value = entry?.voice_id || segment.voiceId || "";
-  const width = 304;
-  const height = 292;
-  const maxX = Math.max(12, window.innerWidth - width - 12);
-  const maxY = Math.max(12, window.innerHeight - height - 12);
-  castPopover.value = {
-    name,
-    x: Math.min(Math.max(12, event.clientX + 8), maxX),
-    y: Math.min(Math.max(12, event.clientY - 16), maxY),
+function openCastDrawer(name: string, segmentId?: string): void {
+  castDrawer.value = {
+    open: true,
+    characterName: String(name ?? "").trim() || "旁白",
+    segmentId,
   };
 }
 
-function closeCastPopover(): void {
-  castPopover.value = null;
-  castSaving.value = false;
-  audioHub.pauseOwner(CAST_SAMPLE_OWNER);
-  castSampleName.value = "";
+function closeCastDrawer(): void {
+  castDrawer.value = { open: false, characterName: "" };
 }
 
-function ensureCastSampleUrl(voiceId: string): Promise<string> {
-  const cached = castSampleUrls.get(voiceId);
-  if (cached) {
-    return Promise.resolve(cached);
-  }
-  const pending = castSamplePending.get(voiceId);
-  if (pending) {
-    return pending;
-  }
-  const task = api.desktop
-    .fetchVoiceSampleBlobUrl(voiceId)
-    .then((url) => {
-      if (disposed) {
-        URL.revokeObjectURL(url);
-        throw new Error("proofing view disposed");
-      }
-      castSampleUrls.set(voiceId, url);
-      return url;
-    })
-    .finally(() => {
-      if (castSamplePending.get(voiceId) === task) {
-        castSamplePending.delete(voiceId);
-      }
-    });
-  castSamplePending.set(voiceId, task);
-  return task;
-}
-
-async function previewCastSample(): Promise<void> {
-  const entry = castEntry.value;
-  const voiceId = castDraftVoiceId.value || entry?.voice_id || "";
-  if (!voiceId) {
-    pushToast("该角色尚未绑定音色", "warn");
+async function refreshManifestForCast(): Promise<void> {
+  if (!bookHash.value || !contentDigest.value) {
     return;
   }
-  const name = castPopover.value?.name ?? "";
-  if (castSampleName.value === name && castSampleName.value) {
-    audioHub.pauseOwner(CAST_SAMPLE_OWNER);
-    castSampleName.value = "";
-    return;
-  }
-  const token = ++castSampleToken;
+  const token = ++manifestToken;
+  const activeSegmentId = selectedSegmentId.value;
   try {
-    const url = await ensureCastSampleUrl(voiceId);
-    if (token !== castSampleToken || disposed) {
+    const data = await api.studio.getManifest(bookHash.value, contentDigest.value);
+    if (token !== manifestToken) {
       return;
     }
-    castSampleName.value = name;
-    await audioHub.playExclusive(CAST_SAMPLE_OWNER, url, 1, {
-      onPause: () => {
-        if (token === castSampleToken) {
-          castSampleName.value = "";
-        }
-      },
-      onEnded: () => {
-        if (token === castSampleToken) {
-          castSampleName.value = "";
-        }
-      },
-      onError: () => {
-        if (token === castSampleToken) {
-          castSampleName.value = "";
-        }
-      },
-    });
-  } catch (error) {
-    if (token === castSampleToken) {
-      castSampleName.value = "";
+    manifest.value = data;
+    const index = activeSegmentId
+      ? data.segments.findIndex((item) => item.segmentId === activeSegmentId)
+      : -1;
+    if (index >= 0) {
+      selectedIndex.value = index;
+      currentIndex.value = index;
     }
-    pushToast(`试听角色样本失败：${failureText(error)}`, "err");
+  } catch {
+    // 保留当前 manifest，避免换声后因网络抖动清空列表
   }
 }
 
-async function onCastVoicePick(voiceId: string): Promise<void> {
-  castDraftVoiceId.value = voiceId;
-  const entry = castEntry.value;
-  const payload = castPayload.value;
-  if (!entry || !payload || !bookHash.value || castSaving.value) {
-    return;
+async function onCastApplied(payload: CastAppliedPayload): Promise<void> {
+  closeCastDrawer();
+  if (payload.bookHash === bookHash.value) {
+    await Promise.all([refreshManifestForCast(), loadCast()]);
   }
-  const voice = voices.value.find((item) => item.voice_id === voiceId);
-  const nextPayload: BookCastPayload = {
-    ...payload,
-    cast: payload.cast.map((item) =>
-      item.name === entry.name
-        ? {
-            ...item,
-            voice_id: voiceId,
-            voiceName: voice?.name || voiceId,
-            lockedByUser: true,
-          }
-        : item,
-    ),
-  };
-  castSaving.value = true;
-  try {
-    castPayload.value = await api.studio.updateBookCast(
-      bookHash.value,
-      nextPayload,
-    );
-    pushToast(`已将 ${entry.name} 的默认音色改为 ${voice?.name || voiceId}`, "ok");
-  } catch (error) {
-    pushToast(`更换角色音色失败：${failureText(error)}`, "err");
-  } finally {
-    castSaving.value = false;
+  for (const segmentId of payload.affectedSegments) {
+    audioBarRef.value?.invalidateSegment(segmentId);
   }
+  void refreshTasks();
+  const scopeLabel =
+    payload.scope === "segment"
+      ? "当前句"
+      : payload.scope === "chapter"
+        ? "本章"
+        : "全书";
+  pushToast(
+    `${payload.characterName} 已换声并重算${scopeLabel}，点击句子即可试听新效果`,
+    "ok",
+  );
 }
-
-async function regenCastVoice(): Promise<void> {
-  const entry = castEntry.value;
-  if (!entry || !bookHash.value || castRegenName.value) {
-    return;
-  }
-  castRegenName.value = entry.name;
-  try {
-    const task = await api.desktop.regenCast(bookHash.value, entry.name, {
-      voiceId: castDraftVoiceId.value || entry.voice_id || undefined,
-    });
-    pushToast(`已提交 ${entry.name} 的全句重算任务（${task.task_id}）`, "ok");
-    await refreshTasks();
-  } catch (error) {
-    pushToast(`重算角色全句失败：${failureText(error)}`, "err");
-  } finally {
-    castRegenName.value = "";
-  }
-}
-
 watch(selectedSegment, (segment) => {
   if (segment) {
     syncDraft(segment);
@@ -1405,8 +1325,7 @@ async function syncActiveTargets(): Promise<void> {
     manifest.value = null;
     castPayload.value = null;
     revokeTakeUrls();
-    revokeCastSampleUrls();
-    closeCastPopover();
+    closeCastDrawer();
     await loadChapters();
     await loadCast();
   }
@@ -1445,21 +1364,18 @@ onDeactivated(() => {
   isActive.value = false;
   window.removeEventListener("keydown", onKeydown);
   audioHub.pauseOwner(TAKE_PREVIEW_OWNER);
-  audioHub.pauseOwner(CAST_SAMPLE_OWNER);
   audioHub.pauseOwner("proofing-audiobar");
-  closeCastPopover();
+  closeCastDrawer();
 });
 
 onBeforeUnmount(() => {
   disposed = true;
   takeToken += 1;
   takePlayToken += 1;
-  castSampleToken += 1;
   window.removeEventListener("keydown", onKeydown);
   audioHub.pauseOwner(TAKE_PREVIEW_OWNER);
-  audioHub.pauseOwner(CAST_SAMPLE_OWNER);
   revokeTakeUrls();
-  revokeCastSampleUrls();
+  closeCastDrawer();
 });
 </script>
 
@@ -1586,6 +1502,28 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </header>
+
+    <div
+      v-if="chapterCastItems.length"
+      class="chapter-cast-strip flex items-center gap-1.5 overflow-x-auto border-b border-ink-line bg-ink-surface px-4 py-1.5"
+    >
+      <span class="flex shrink-0 items-center gap-1 text-[10px] text-ink-tertiary">
+        <Users :size="11" :stroke-width="1.75" aria-hidden="true" />
+        本章出场
+      </span>
+      <button
+        v-for="item in chapterCastItems"
+        :key="item.name"
+        type="button"
+        class="cast-capsule"
+        :title="`${item.name} · 当前音色 ${item.voiceName} · ${item.count} 句`"
+        @click="openCastDrawer(item.name)"
+      >
+        <span class="cast-capsule-name">{{ item.name }}</span>
+        <span class="cast-capsule-voice">{{ item.voiceName }}</span>
+        <span class="font-mono-num cast-capsule-count">{{ item.count }} 句</span>
+      </button>
+    </div>
 
     <div
       v-if="batchMode"
@@ -1755,7 +1693,9 @@ onBeforeUnmount(() => {
               :speaker="speakerLabel(row.segment)"
               :is-narrator="isNarrator(row.segment)"
               clickable
-              @click.stop="openCastPopover(row.segment, $event)"
+              @click.stop="
+                openCastDrawer(speakerLabel(row.segment), row.segment.segmentId)
+              "
             />
 
             <div class="min-w-0 flex-1">
@@ -1988,6 +1928,21 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
+          <button
+            type="button"
+            class="ink-btn w-full px-3 py-1 text-xs"
+            title="打开换声抽屉，仅修改当前句或重算本章/全书"
+            @click="
+              openCastDrawer(
+                speakerLabel(selectedSegment),
+                selectedSegment.segmentId,
+              )
+            "
+          >
+            <ArrowLeftRight :size="13" :stroke-width="1.75" aria-hidden="true" />
+            换声试听
+          </button>
+
           <div>
             <label class="field-label" for="proof-emotion">情绪指令</label>
             <div class="mb-1.5 flex flex-wrap gap-1">
@@ -2012,23 +1967,70 @@ onBeforeUnmount(() => {
             />
           </div>
 
-          <div>
-            <div class="mb-1 flex items-center justify-between gap-2">
-              <span class="text-[11px] text-ink-secondary">CFG 强度</span>
-              <label class="batch-check">
-                <input v-model="draft.cfgAuto" type="checkbox" />
-                自动
-              </label>
-            </div>
-            <StudioSlider
-              v-model="draft.cfgScale"
-              :min="1"
-              :max="3.5"
-              :step="0.05"
-              :disabled="draft.cfgAuto"
-              :label="draft.cfgAuto ? 'CFG（自动）' : 'CFG'"
+          <button
+            type="button"
+            class="ink-btn ink-btn-solid w-full"
+            :disabled="regenerating || !selectedSegment"
+            @click="regenerateSelected"
+          >
+            <LoaderCircle
+              v-if="regenerating"
+              class="icon-spin"
+              :size="14"
+              :stroke-width="1.75"
+              aria-hidden="true"
             />
+            <AudioLines v-else :size="14" :stroke-width="1.75" aria-hidden="true" />
+            {{ regenerating ? "重生成中…" : "重生成此句" }}
+          </button>
+
+          <div class="border-t border-ink-line pt-3">
+            <button
+              type="button"
+              class="flex w-full items-center justify-between gap-2 text-left"
+              :aria-expanded="advancedOpen"
+              @click="advancedOpen = !advancedOpen"
+            >
+              <span class="flex min-w-0 items-center gap-1.5">
+                <SlidersHorizontal
+                  class="text-ink-secondary"
+                  :size="14"
+                  :stroke-width="1.75"
+                  aria-hidden="true"
+                />
+                <span class="text-xs font-medium">高级参数</span>
+                <span class="truncate text-[10px] text-ink-tertiary">
+                  CFG · 停顿 · 种子 · 抽卡历史
+                </span>
+              </span>
+              <ChevronDown
+                class="shrink-0 text-ink-tertiary transition-transform"
+                :class="{ 'rotate-180': advancedOpen }"
+                :size="14"
+                :stroke-width="1.75"
+                aria-hidden="true"
+              />
+            </button>
           </div>
+
+          <div v-if="advancedOpen" class="flex flex-col gap-3.5">
+            <div>
+              <div class="mb-1 flex items-center justify-between gap-2">
+                <span class="text-[11px] text-ink-secondary">CFG 强度</span>
+                <label class="batch-check">
+                  <input v-model="draft.cfgAuto" type="checkbox" />
+                  自动
+                </label>
+              </div>
+              <StudioSlider
+                v-model="draft.cfgScale"
+                :min="1"
+                :max="3.5"
+                :step="0.05"
+                :disabled="draft.cfgAuto"
+                :label="draft.cfgAuto ? 'CFG（自动）' : 'CFG'"
+              />
+            </div>
 
           <div>
             <StudioSlider
@@ -2075,23 +2077,6 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </div>
-
-          <button
-            type="button"
-            class="ink-btn ink-btn-solid w-full"
-            :disabled="regenerating || !selectedSegment"
-            @click="regenerateSelected"
-          >
-            <LoaderCircle
-              v-if="regenerating"
-              class="icon-spin"
-              :size="14"
-              :stroke-width="1.75"
-              aria-hidden="true"
-            />
-            <AudioLines v-else :size="14" :stroke-width="1.75" aria-hidden="true" />
-            {{ regenerating ? "重生成中…" : "重生成此句" }}
-          </button>
 
           <div class="border-t border-ink-line pt-3">
             <div class="flex items-center gap-1.5">
@@ -2191,6 +2176,7 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </div>
+          </div>
         </div>
       </aside>
     </div>
@@ -2206,106 +2192,16 @@ onBeforeUnmount(() => {
       @playing-segment-change="playingSegmentId = $event"
     />
 
-    <template v-if="castPopover">
-      <div class="fixed inset-0 z-40" @click="closeCastPopover"></div>
-      <div
-        class="cast-popover fixed z-50 w-[304px] rounded-xl border border-ink-line bg-ink-surface p-3 shadow-lg"
-        :style="{ left: `${castPopover.x}px`, top: `${castPopover.y}px` }"
-      >
-        <div class="flex items-center justify-between gap-2">
-          <SpeakerBadge
-            :speaker="castPopover.name"
-            :is-narrator="castPopover.name === '旁白'"
-          />
-          <button
-            type="button"
-            class="icon-btn shrink-0"
-            aria-label="关闭角色浮层"
-            @click="closeCastPopover"
-          >
-            <X :size="13" :stroke-width="1.75" aria-hidden="true" />
-          </button>
-        </div>
-
-        <p class="mt-2 text-[11px] leading-relaxed text-ink-secondary">
-          {{ castEntry?.persona || "暂无角色人设，可在卡司词典中补充。" }}
-        </p>
-
-        <div
-          v-if="castEntry?.personaTags?.length"
-          class="mt-1.5 flex flex-wrap gap-1"
-        >
-          <span
-            v-for="tag in castEntry.personaTags"
-            :key="tag"
-            class="cast-tag"
-          >
-            {{ tag }}
-          </span>
-        </div>
-
-        <div class="mt-2.5 flex items-center gap-1.5 text-[11px]">
-          <UserRound
-            :size="12"
-            :stroke-width="1.75"
-            class="text-ink-tertiary"
-            aria-hidden="true"
-          />
-          <span class="text-ink-secondary">当前音色</span>
-          <span class="min-w-0 truncate font-medium">{{ castVoiceName }}</span>
-        </div>
-
-        <div class="mt-2">
-          <VoicePicker
-            :model-value="castDraftVoiceId"
-            :voices="voices"
-            allow-empty
-            empty-label="沿用默认"
-            placeholder="更换默认音色"
-            compact
-            :disabled="!castEntry || castSaving"
-            @update:model-value="onCastVoicePick"
-          />
-        </div>
-
-        <div class="mt-2 flex flex-col gap-1.5">
-          <button
-            type="button"
-            class="ink-btn w-full px-2.5 py-1 text-xs"
-            :disabled="!castDraftVoiceId && !castEntry?.voice_id"
-            @click="previewCastSample"
-          >
-            <Pause
-              v-if="castSampleName === castPopover.name"
-              :size="12"
-              :stroke-width="1.75"
-              aria-hidden="true"
-            />
-            <Play v-else :size="12" :stroke-width="1.75" aria-hidden="true" />
-            {{ castSampleName === castPopover.name ? "停止试听" : "试听样本" }}
-          </button>
-          <button
-            type="button"
-            class="ink-btn w-full px-2.5 py-1 text-xs"
-            :disabled="!castEntry || castRegenName === castEntry?.name"
-            @click="regenCastVoice"
-          >
-            <LoaderCircle
-              v-if="castRegenName === castEntry?.name"
-              class="icon-spin"
-              :size="12"
-              :stroke-width="1.75"
-              aria-hidden="true"
-            />
-            <RotateCcw v-else :size="12" :stroke-width="1.75" aria-hidden="true" />
-            一键重算该角色全句
-          </button>
-          <p v-if="castSaving" class="text-[10px] text-ink-tertiary">
-            正在保存角色音色…
-          </p>
-        </div>
-      </div>
-    </template>
+    <CastVoiceDrawer
+      :open="castDrawer.open"
+      :book-hash="bookHash"
+      :character-name="castDrawer.characterName"
+      :content-digest="contentDigest"
+      :segment-id="castDrawer.segmentId"
+      :voices="voices"
+      @close="closeCastDrawer"
+      @applied="onCastApplied"
+    />
   </section>
 </template>
 
@@ -2664,20 +2560,60 @@ onBeforeUnmount(() => {
   box-shadow: 0 0 0 3px var(--studio-ring);
 }
 
-.cast-popover {
-  max-height: calc(100vh - 24px);
-  overflow-y: auto;
-  box-shadow: var(--studio-shadow-md);
+.chapter-cast-strip {
+  scrollbar-width: thin;
 }
 
-.cast-tag {
-  padding: 1px 6px;
+.cast-capsule {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
   border: 1px solid var(--ink-line);
-  border-radius: 4px;
+  border-radius: 999px;
   background: var(--ink-surface-subtle);
   color: var(--ink-text-secondary);
-  font-size: 10px;
-  line-height: 1.5;
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.cast-capsule:hover {
+  border-color: var(--studio-accent);
+  background: var(--studio-accent-soft);
+  color: var(--studio-accent);
+}
+
+.cast-capsule:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--studio-ring);
+}
+
+.cast-capsule-name {
+  font-weight: 600;
+  color: var(--ink-text);
+}
+
+.cast-capsule:hover .cast-capsule-name {
+  color: var(--studio-accent);
+}
+
+.cast-capsule-voice {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cast-capsule-count {
+  color: var(--ink-text-tertiary);
 }
 
 .ink-mode-switch {

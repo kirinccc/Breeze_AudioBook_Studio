@@ -36,7 +36,8 @@ tools/breeze-studio/
 │   ├── store/                   # voice_store / cast_store / pack_store
 │   └── web/index.html           # 单页剧本精修与音色烘焙 WebUI
 ├── scripts/
-│   └── bake_default_voices.py   # 18 个标准中文音色一键批量烘焙（Voice Design）
+│   ├── bake_default_voices.py   # 36 个标准中文音色一键批量烘焙（Voice Design）
+│   └── import_voice_pack.py     # 标准音色包（目录 / ZIP）批量导入
 └── tests/                       # Stage 1–4 单元测试（test_stage1.py ~ test_stage4.py）
 ```
 
@@ -82,7 +83,24 @@ asr_check:
 
 # 可选：切换 TTS 引擎（"breeze-cpp" | "openai-compat"）
 tts_provider: "breeze-cpp"
+
+# 可选：V3 生成与节奏调优（保存后即时生效）
+output_tempo: 1.08              # 无变调后期语速倍率（0.85–1.25）
+pause_scale: 0.85               # 非标题分句停顿缩放（0.50–1.50，按 20ms 量化）
+mild_dialogue_cfg: 1.7          # 轻中度情绪对白 CFG 强度（1.20–2.20）
+enable_mild_emotions: true      # 开启轻中度声学表演指令
+casting_funnel_threshold: 40    # 可用角色音色数超过该值时启用两层漏斗选角（>= 1）
 ```
+
+V3 调优配置项说明（均支持桌面端「系统设置 → 生成与节奏调优」热生效）：
+
+| 配置项 | 默认值 | 取值范围 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `output_tempo` | `1.08` | `0.85–1.25` | 无变调后期语速倍率，基于原生 PCM 质检 |
+| `pause_scale` | `0.85` | `0.50–1.50` | 非标题分句停顿缩放系数，按 20ms 量化 |
+| `mild_dialogue_cfg` | `1.7` | `1.20–2.20` | 轻中度情绪对白的 CFG 引导强度 |
+| `enable_mild_emotions` | `true` | `true` / `false` | 是否允许导演输出轻中度声学表演指令 |
+| `casting_funnel_threshold` | `40` | 整数 `>= 1` | 可用角色音色数超过该值后自动启用两层漏斗选角 |
 
 ### 3. 启动服务
 ```bash
@@ -95,11 +113,11 @@ python -m uvicorn app.main:app --host 0.0.0.0 --port 8081
 
 ---
 
-## 标准 18 音色与个人干声克隆
+## 标准 36 音色与个人干声克隆
 
-### 标准 18 音色一键烘焙
+### 标准 36 音色一键烘焙
 
-`scripts/bake_default_voices.py` 内置 18 个标准中文音色预设（旁白、少年/青年/成年/老者男声、少女/成年/老妪女声及中性系统音），每个预设固定 `voice_id`、`name`、`gender`、`age`、`description`、`seed` 与 25–35 字、无标点、情绪中性的标准普通话 `sample_text`，用于 Voice Design 烘焙与后续声纹对齐。
+`scripts/bake_default_voices.py` 内置 36 个标准中文音色预设（旁白、少年/青年/成年/中年/老者男声，少女/成年/老妪女声，儿童、中性系统音、播客与双语旁白等），每个预设固定 `voice_id`、`name`、`gender`、`age`、`description`、`seed` 与 25–35 字、无标点、情绪中性的标准普通话 `sample_text`，用于 Voice Design 烘焙与后续声纹对齐。
 
 先离线预览将要处理的音色清单（**无需启动 Studio，连接失败也会正常退出 0**）：
 
@@ -123,7 +141,7 @@ python scripts/bake_default_voices.py --only narr_male_steady,旁白·温润女�
 | `--studio-url` | `http://127.0.0.1:8081` | Breeze Studio 服务地址 |
 | `--token` | `$BREEZE_STUDIO_TOKEN` | Studio Token，非空时以 `X-Studio-Token` 请求头发送 |
 | `--cfg-scale` | `3.5` | Voice Design 引导强度 |
-| `--only` | 全部 18 个 | 逗号分隔的 `voice_id` / `name` / 1-based 序号筛选 |
+| `--only` | 全部 36 个 | 逗号分隔的 `voice_id` / `name` / 1-based 序号筛选 |
 | `--force` | 关闭 | 已存在音色默认跳过，开启后强制重新烘焙 |
 | `--dry-run` | 关闭 | 仅打印清单，不发送烘焙请求，离线可用 |
 
@@ -158,6 +176,58 @@ python scripts/bake_default_voices.py --only narr_male_steady,旁白·温润女�
    ```
 
 > **许可提醒**：Breeze-TTS-2 采用开源非商业许可，克隆音色请仅用于个人学习、研究等非商业用途；商业使用需自行确认上游授权，且不得未经声音权利人许可克隆他人声音。
+
+### 标准音色包批量导入
+
+`scripts/import_voice_pack.py` 用于批量导入标准音色包（目录或 `.zip`），直接复用 `app.pipeline.voice_pack_importer`，无需启动 Studio HTTP 服务。
+
+标准音色包目录结构：
+
+```text
+my_voice_pack/
+├── pack_manifest.json
+├── ref/
+│   └── narr_male_steady.wav     # ref_audio：4–15 秒干净人声
+└── samples/
+    └── narr_male_steady.opus    # 可选 sample_file，用于标定 base_cps
+```
+
+`pack_manifest.json` 支持 `voices` 列表（同时兼容 `entries` / `items`），每个条目字段如下：
+
+```json
+{
+  "pack_name": "标准音色包示例",
+  "voices": [
+    {
+      "voice_id": "narr_male_steady",
+      "name": "旁白·沉稳男声",
+      "gender": "M",
+      "age": "adult",
+      "ref_audio": "ref/narr_male_steady.wav",
+      "ref_text": "与参考音频逐字一致的转写文本",
+      "sample_file": "samples/narr_male_steady.opus",
+      "description": "成年男声，低沉沉稳……",
+      "timbre_tags": ["旁白", "沉稳"],
+      "is_narrator": true
+    }
+  ]
+}
+```
+
+- `gender` 取 `M` / `F` / `U`；`age` 取 `child` / `youth` / `adult` / `middle` / `elder`。
+- `breeze_file` 与 `ref_audio` 二选一：前者直接复制 `.breeze` 声纹（需与运行中的 breeze-server 版本匹配），后者走参考音频转码 + 声纹注册（必须同时提供 `ref_text`）。
+- 所有相对路径必须位于音色包目录内，禁止绝对路径与 `..` 越界；`--dry-run` 只做校验，不写文件也不注册声纹。
+
+```bash
+# 离线校验音色包（不写文件、不注册声纹）
+python scripts/import_voice_pack.py path/to/pack --dry-run
+
+# 正式导入；已存在的 voice_id 默认跳过，--force 强制覆盖
+python scripts/import_voice_pack.py path/to/pack.zip --force
+
+# 指定音色目录（默认取配置中的 resolved_voices_dir()）
+python scripts/import_voice_pack.py path/to/pack --voices-dir "D:/path/to/voices"
+```
 
 ---
 

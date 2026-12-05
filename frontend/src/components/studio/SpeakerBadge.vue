@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ArrowLeftRight } from "lucide-vue-next";
 import { computed } from "vue";
 
 import { getSpeakerColor } from "../../utils/speakerColor";
@@ -8,10 +9,12 @@ const props = withDefaults(
     speaker: string;
     isNarrator?: boolean;
     clickable?: boolean;
+    title?: string;
   }>(),
   {
     isNarrator: false,
     clickable: false,
+    title: "",
   },
 );
 
@@ -25,6 +28,14 @@ const label = computed(() => {
     return name;
   }
   return props.isNarrator ? "旁白" : "未知";
+});
+
+const badgeTitle = computed(() => {
+  const custom = String(props.title ?? "").trim();
+  if (custom) {
+    return custom;
+  }
+  return props.clickable ? `${label.value} · 点击更换角色音色` : label.value;
 });
 
 const badgeStyle = computed<Record<string, string>>(() => {
@@ -53,18 +64,24 @@ const badgeStyle = computed<Record<string, string>>(() => {
     class="speaker-badge is-clickable"
     :class="{ 'is-narrator': isNarrator }"
     :style="badgeStyle"
-    :title="label"
+    :title="badgeTitle"
     @click="emit('click', $event)"
   >
     <span class="badge-dot" aria-hidden="true"></span>
     <span class="badge-label">{{ label }}</span>
+    <ArrowLeftRight
+      class="badge-swap-icon"
+      :size="10"
+      :stroke-width="2"
+      aria-hidden="true"
+    />
   </button>
   <span
     v-else
     class="speaker-badge"
     :class="{ 'is-narrator': isNarrator }"
     :style="badgeStyle"
-    :title="label"
+    :title="badgeTitle"
   >
     <span class="badge-dot" aria-hidden="true"></span>
     <span class="badge-label">{{ label }}</span>
@@ -104,16 +121,31 @@ const badgeStyle = computed<Record<string, string>>(() => {
   text-overflow: ellipsis;
 }
 
+.badge-swap-icon {
+  flex: none;
+  opacity: 0.4;
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+}
+
 .speaker-badge.is-clickable {
   cursor: pointer;
   transition:
+    border-color 120ms ease,
     transform 120ms ease,
     box-shadow 120ms ease;
 }
 
 .speaker-badge.is-clickable:hover {
+  border-color: var(--badge-text);
   box-shadow: var(--studio-shadow-sm);
   transform: translateY(-1px);
+}
+
+.speaker-badge.is-clickable:hover .badge-swap-icon {
+  opacity: 0.9;
+  transform: rotate(180deg);
 }
 
 .speaker-badge.is-clickable:active {
@@ -130,11 +162,13 @@ const badgeStyle = computed<Record<string, string>>(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .speaker-badge.is-clickable {
+  .speaker-badge.is-clickable,
+  .badge-swap-icon {
     transition: none;
   }
 
-  .speaker-badge.is-clickable:hover {
+  .speaker-badge.is-clickable:hover,
+  .speaker-badge.is-clickable:hover .badge-swap-icon {
     transform: none;
   }
 }

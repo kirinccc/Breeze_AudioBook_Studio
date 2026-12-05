@@ -31,6 +31,7 @@ import {
   Sparkles,
   Star,
   Trash2,
+  Upload,
   Waves,
   X,
 } from "lucide-vue-next";
@@ -41,6 +42,7 @@ import {
   type DefaultVoicePreset,
   type DesktopTask,
   type PatchVoiceRequest,
+  type VoiceCatalogFacetsResponse,
   type VoiceProfile,
 } from "../api/client";
 import ConfirmModal from "../components/ConfirmModal.vue";
@@ -70,6 +72,18 @@ interface PresetGroup {
 interface FilterOption {
   value: string;
   label: string;
+}
+
+type FacetKey = "genres" | "timbre_tags" | "persona_tags" | "pack_name";
+
+interface FacetGroup {
+  key: FacetKey;
+  label: string;
+}
+
+interface DimensionTag {
+  label: string;
+  value: string;
 }
 
 interface SampleEntry {
@@ -161,7 +175,25 @@ const EMOTIONS: ReadonlyArray<string> = [
   "惊讶激昂",
 ];
 
-const VOCAL_TAGS: ReadonlyArray<string> = ["[breath]", "[sigh]", "[laughter]"];
+const VOCAL_TAGS: ReadonlyArray<string> = ["[笑]", "[叹气]", "[咳嗽]", "[清嗓子]"];
+
+const FACET_GROUPS: ReadonlyArray<FacetGroup> = [
+  { key: "genres", label: "题材" },
+  { key: "timbre_tags", label: "声学质感" },
+  { key: "persona_tags", label: "人设气质" },
+  { key: "pack_name", label: "音色包来源" },
+];
+
+function emptyFacets(): VoiceCatalogFacetsResponse {
+  return {
+    gender: [],
+    age: [],
+    genres: [],
+    timbre_tags: [],
+    persona_tags: [],
+    pack_name: [],
+  };
+}
 
 const AUDITION_TEXT =
   "你好，这是一段音色试听。愿这段声音，陪你听完整个故事。";
@@ -186,6 +218,17 @@ const categoryFilter = ref("all");
 const narratorOnly = ref(false);
 const favoriteOnly = ref(false);
 
+const facets = ref<VoiceCatalogFacetsResponse>(emptyFacets());
+const facetFilters = reactive<Record<FacetKey, string[]>>({
+  genres: [],
+  timbre_tags: [],
+  persona_tags: [],
+  pack_name: [],
+});
+
+const importInput = ref<HTMLInputElement | null>(null);
+const importTask = ref<DesktopTask | null>(null);
+
 const samples = reactive<Record<string, SampleEntry>>({});
 const compareIds = ref<string[]>([]);
 const trayCollapsed = ref(false);
@@ -206,6 +249,11 @@ const editDrawer = reactive({
   language: "zh",
   category: "character",
   tags: "",
+  timbreTags: "",
+  personaTags: "",
+  genres: "",
+  packName: "",
+  baseCps: null as number | null,
   isNarrator: false,
   cfgEnabled: false,
   cfgScale: 3,
@@ -238,6 +286,7 @@ const confirmDialog = reactive({
 let disposed = false;
 let activatedOnce = false;
 const handledBakeTaskIds = new Set<string>();
+const handledImportTaskIds = new Set<string>();
 
 const presetsByGroup = computed(() =>
   PRESET_GROUPS.map((group) => ({
@@ -303,6 +352,11 @@ const filteredVoices = computed(() => {
     ) {
       return false;
     }
+    for (const group of FACET_GROUPS) {
+      if (!matchesFacetFilter(voice, group.key)) {
+        return false;
+      }
+    }
     if (!keyword) {
       return true;
     }
@@ -312,13 +366,28 @@ const filteredVoices = computed(() => {
       voice.voice_id,
       languageLabel(voice.language),
       categoryLabel(voiceCategory(voice)),
+      voice.pack_name ?? "",
       ...voiceTags(voice),
+      ...facetValues(voice.genres),
+      ...facetValues(voice.timbre_tags),
+      ...facetValues(voice.persona_tags),
     ]
       .join(" ")
       .toLocaleLowerCase();
     return haystack.includes(keyword);
   });
 });
+
+const facetFilterCount = computed(() =>
+  FACET_GROUPS.reduce(
+    (total, group) => total + facetFilters[group.key].length,
+    0,
+  ),
+);
+
+const hasFacetOptions = computed(() =>
+  FACET_GROUPS.some((group) => facetOptions(group.key).length > 0),
+);
 
 const activeFilterCount = computed(() => {
   let count = 0;
@@ -341,7 +410,7 @@ const activeFilterCount = computed(() => {
   if (favoriteOnly.value) {
     count += 1;
   }
-  return count;
+  return count + facetFilterCount.value;
 });
 
 const compareVoices = computed(() =>
@@ -364,23 +433,22 @@ const runningBakeTask = computed<DesktopTask | null>(() => {
   );
 });
 
-const bakePercent = computed(() => {
-  const task = runningBakeTask.value;
-  if (!task) {
-    return 0;
+const bakePercent = computed(() => progressPercent(runningBakeTask.value));
+
+const runningImportTask = computed<DesktopTask | null>(() => {
+  if (importTask.value && !isTerminal(importTask.value.status)) {
+    return importTask.value;
   }
-  const progress = Number(task.progress);
-  if (Number.isFinite(progress) && progress > 0) {
-    return Math.min(100, Math.max(0, Math.round(progress * 100)));
-  }
-  if (task.total > 0) {
-    return Math.min(
-      100,
-      Math.max(0, Math.round((task.current / task.total) * 100)),
-    );
-  }
-  return 0;
+  return (
+    appStore.tasks.find(
+      (task) => task.kind === "import_voice_pack" && !isTerminal(task.status),
+    ) ?? null
+  );
 });
+
+const importPercent = computed(() =>
+  progressPercent(runningImportTask.value),
+);
 
 const canRunAudition = computed(
   () =>
@@ -402,6 +470,23 @@ function normalizeKey(value: string | undefined): string {
 
 function isTerminal(status: string): boolean {
   return TERMINAL_STATUSES.has(String(status ?? ""));
+}
+
+function progressPercent(task: DesktopTask | null): number {
+  if (!task) {
+    return 0;
+  }
+  const progress = Number(task.progress);
+  if (Number.isFinite(progress) && progress > 0) {
+    return Math.min(100, Math.max(0, Math.round(progress * 100)));
+  }
+  if (task.total > 0) {
+    return Math.min(
+      100,
+      Math.max(0, Math.round((task.current / task.total) * 100)),
+    );
+  }
+  return 0;
 }
 
 function presetGroupKey(preset: DefaultVoicePreset): string {
@@ -429,6 +514,83 @@ function presetSampleId(preset: DefaultVoicePreset): string {
 
 function voiceTags(voice: VoiceProfile): string[] {
   return Array.isArray(voice.tags) ? voice.tags : [];
+}
+
+function facetValues(values: string[] | undefined): string[] {
+  if (!Array.isArray(values)) {
+    return [];
+  }
+  return values.map((value) => String(value ?? "").trim()).filter(Boolean);
+}
+
+function facetOptions(key: FacetKey) {
+  return facets.value[key] ?? [];
+}
+
+function isFacetActive(key: FacetKey, value: string): boolean {
+  return facetFilters[key].includes(value);
+}
+
+function toggleFacet(key: FacetKey, value: string): void {
+  const selected = facetFilters[key];
+  const index = selected.indexOf(value);
+  if (index >= 0) {
+    selected.splice(index, 1);
+  } else {
+    selected.push(value);
+  }
+}
+
+function clearFacetFilters(): void {
+  for (const group of FACET_GROUPS) {
+    facetFilters[group.key].splice(0);
+  }
+}
+
+function voiceFacetValues(voice: VoiceProfile, key: FacetKey): string[] {
+  switch (key) {
+    case "genres":
+      return facetValues(voice.genres);
+    case "timbre_tags":
+      return facetValues(voice.timbre_tags);
+    case "persona_tags":
+      return facetValues(voice.persona_tags);
+    case "pack_name":
+      return facetValues([voice.pack_name ?? ""]);
+  }
+}
+
+function matchesFacetFilter(voice: VoiceProfile, key: FacetKey): boolean {
+  const selected = facetFilters[key];
+  if (!selected.length) {
+    return true;
+  }
+  const values = voiceFacetValues(voice, key);
+  return selected.some((value) => values.includes(value));
+}
+
+function voiceDimensionTags(voice: VoiceProfile): DimensionTag[] {
+  const groups: ReadonlyArray<[string, string[]]> = [
+    ["题材", facetValues(voice.genres)],
+    ["质感", facetValues(voice.timbre_tags)],
+    ["人设", facetValues(voice.persona_tags)],
+  ];
+  const tags: DimensionTag[] = [];
+  for (const [label, values] of groups) {
+    for (const value of values) {
+      if (!tags.some((tag) => tag.label === label && tag.value === value)) {
+        tags.push({ label, value });
+      }
+    }
+  }
+  return tags;
+}
+
+function baseCpsText(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    return "";
+  }
+  return `${value.toFixed(1)} 字/秒`;
 }
 
 function genderLabel(gender: string): string {
@@ -530,7 +692,7 @@ function canDeleteVoice(voice: VoiceProfile): boolean {
 
 function splitTags(text: string): string[] {
   const tags: string[] = [];
-  for (const part of String(text ?? "").split(/[,，]/)) {
+  for (const part of String(text ?? "").split(/[,，、]/)) {
     const tag = part.trim();
     if (tag && !tags.includes(tag)) {
       tags.push(tag);
@@ -562,6 +724,7 @@ function resetFilters(): void {
   categoryFilter.value = "all";
   narratorOnly.value = false;
   favoriteOnly.value = false;
+  clearFacetFilters();
 }
 
 async function loadDefaultVoices(silent = false): Promise<void> {
@@ -586,10 +749,18 @@ async function loadDefaultVoices(silent = false): Promise<void> {
   }
 }
 
+async function loadFacets(): Promise<void> {
+  try {
+    facets.value = await api.desktop.voiceFacets();
+  } catch {
+    // Facets are decorative; a failure must not block the catalogue.
+  }
+}
+
 async function loadVoices(silent = false, force = false): Promise<void> {
   voicesLoading.value = true;
   try {
-    await refreshVoices(force);
+    await Promise.all([refreshVoices(force), loadFacets()]);
   } catch (error) {
     if (!silent) {
       pushToast(`读取音色库失败：${failureText(error)}`, "err");
@@ -800,6 +971,14 @@ function openEdit(voice: VoiceProfile): void {
   editDrawer.language = normalizeKey(voice.language) || "zh";
   editDrawer.category = voiceCategory(voice);
   editDrawer.tags = voiceTags(voice).join(", ");
+  editDrawer.timbreTags = facetValues(voice.timbre_tags).join(", ");
+  editDrawer.personaTags = facetValues(voice.persona_tags).join(", ");
+  editDrawer.genres = facetValues(voice.genres).join(", ");
+  editDrawer.packName = voice.pack_name || "";
+  editDrawer.baseCps =
+    typeof voice.base_cps === "number" && Number.isFinite(voice.base_cps)
+      ? voice.base_cps
+      : null;
   editDrawer.isNarrator = Boolean(voice.is_narrator);
   editDrawer.cfgEnabled =
     voice.default_cfg !== null && voice.default_cfg !== undefined;
@@ -813,6 +992,14 @@ function closeEdit(): void {
     return;
   }
   editDrawer.open = false;
+}
+
+function resampleEditVoice(): void {
+  if (!editDrawer.voiceId) {
+    return;
+  }
+  refreshSample(editDrawer.voiceId);
+  pushToast("已重新采样刷新该音色样音", "ok");
 }
 
 async function saveEdit(): Promise<void> {
@@ -832,6 +1019,10 @@ async function saveEdit(): Promise<void> {
     language: editDrawer.language,
     category: editDrawer.category,
     tags: splitTags(editDrawer.tags),
+    timbre_tags: splitTags(editDrawer.timbreTags),
+    persona_tags: splitTags(editDrawer.personaTags),
+    genres: splitTags(editDrawer.genres),
+    pack_name: editDrawer.packName.trim(),
     is_narrator: editDrawer.isNarrator,
     default_cfg: editDrawer.cfgEnabled
       ? clampCfg(editDrawer.cfgScale)
@@ -846,7 +1037,11 @@ async function saveEdit(): Promise<void> {
     );
     editDrawer.open = false;
     pushToast(`音色「${result.voice.name}」已更新`, "ok");
-    await Promise.all([loadVoices(true, true), loadDefaultVoices(true)]);
+    await Promise.all([
+      loadVoices(true, true),
+      loadDefaultVoices(true),
+      loadFacets(),
+    ]);
   } catch (error) {
     pushToast(`保存音色信息失败：${failureText(error)}`, "err");
   } finally {
@@ -891,6 +1086,94 @@ async function confirmDeleteCustomVoice(): Promise<void> {
     deletingId.value = "";
     confirmDialog.open = false;
     confirmDialog.voice = null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Voice pack import (.zip)
+// ---------------------------------------------------------------------------
+
+function openImportPicker(): void {
+  if (runningImportTask.value) {
+    pushToast("已有音色包正在导入，请稍候", "warn");
+    return;
+  }
+  importInput.value?.click();
+}
+
+function onImportFileChange(event: Event): void {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0] ?? null;
+  input.value = "";
+  if (!file) {
+    return;
+  }
+  if (!file.name.toLocaleLowerCase().endsWith(".zip")) {
+    pushToast("请选择 .zip 格式的音色包", "warn");
+    return;
+  }
+  void submitImportVoicePack(file);
+}
+
+async function submitImportVoicePack(file: File): Promise<void> {
+  try {
+    const task = await api.desktop.importVoicePack({ file, force: false });
+    importTask.value = task;
+    pushToast(`已提交音色包「${file.name}」导入任务`, "ok");
+    await refreshTasks();
+    if (isTerminal(task.status)) {
+      await handleTerminalImportTask(task);
+    }
+  } catch (error) {
+    pushToast(`导入音色包失败：${failureText(error)}`, "err");
+  }
+}
+
+async function handleTerminalImportTask(task: DesktopTask): Promise<void> {
+  if (handledImportTaskIds.has(task.task_id)) {
+    return;
+  }
+  handledImportTaskIds.add(task.task_id);
+  await Promise.all([loadVoices(true, true), loadFacets()]);
+  await refreshEngineStatus();
+  if (task.status === "completed") {
+    const result = task.result as {
+      pack_name?: string;
+      imported?: number;
+      skipped?: number;
+      failed?: number;
+    } | null;
+    const packLabel = result?.pack_name ? `「${result.pack_name}」` : "";
+    pushToast(
+      `音色包${packLabel}导入完成：新增 ${result?.imported ?? 0} 个 · 跳过 ${
+        result?.skipped ?? 0
+      } 个 · 失败 ${result?.failed ?? 0} 个，重启引擎生效`,
+      "ok",
+    );
+  } else if (task.status === "failed") {
+    pushToast(`音色包导入失败：${task.error || "未知错误"}`, "err");
+  } else {
+    pushToast("音色包导入任务已取消", "warn");
+  }
+}
+
+async function handleImportTasksSnapshot(tasks: DesktopTask[]): Promise<void> {
+  const trackedId = importTask.value?.task_id;
+  const tracked = trackedId
+    ? (tasks.find((task) => task.task_id === trackedId) ?? importTask.value)
+    : null;
+  if (tracked) {
+    importTask.value = tracked;
+  }
+  if (tracked && isTerminal(tracked.status)) {
+    await handleTerminalImportTask(tracked);
+  }
+  const active =
+    tasks.find(
+      (task) => task.kind === "import_voice_pack" && !isTerminal(task.status),
+    ) ?? null;
+  if (active) {
+    importTask.value = active;
   }
 }
 
@@ -969,6 +1252,7 @@ watch(
   () => appStore.tasks,
   (tasks) => {
     void handleTasksSnapshot(tasks);
+    void handleImportTasksSnapshot(tasks);
   },
   { deep: true },
 );
@@ -1362,6 +1646,12 @@ onMounted(() => {
     if (active) {
       bakeTask.value = active;
     }
+    const activeImport = appStore.tasks.find(
+      (task) => task.kind === "import_voice_pack" && !isTerminal(task.status),
+    );
+    if (activeImport) {
+      importTask.value = activeImport;
+    }
   })();
 });
 
@@ -1441,8 +1731,60 @@ onBeforeUnmount(() => {
             <span>{{ tab.label }}</span>
           </button>
         </nav>
+
+        <button
+          type="button"
+          class="ink-btn px-2.5 py-1.5 text-xs"
+          :disabled="Boolean(runningImportTask)"
+          @click="openImportPicker"
+        >
+          <Upload :size="14" :stroke-width="1.75" aria-hidden="true" />
+          导入音色包（.zip）
+        </button>
+        <input
+          ref="importInput"
+          type="file"
+          accept=".zip"
+          class="hidden"
+          aria-hidden="true"
+          tabindex="-1"
+          @change="onImportFileChange"
+        />
       </div>
     </header>
+
+    <div
+      v-if="runningImportTask"
+      class="shrink-0 border-b border-ink-line bg-ink-surface px-4 py-2"
+    >
+      <div class="flex flex-wrap items-center gap-2">
+        <Upload
+          :size="13"
+          :stroke-width="1.75"
+          class="text-[var(--studio-accent)]"
+          aria-hidden="true"
+        />
+        <span class="text-[11px] text-ink-secondary">
+          {{ runningImportTask.message || "正在导入音色包…" }}
+        </span>
+        <span class="font-mono-num ml-auto text-[11px] text-ink-secondary">
+          {{ runningImportTask.current }} / {{ runningImportTask.total }} ·
+          {{ importPercent }}%
+        </span>
+      </div>
+      <div
+        class="mt-1.5 h-1 overflow-hidden rounded-full bg-ink-line"
+        role="progressbar"
+        :aria-valuenow="importPercent"
+        aria-valuemin="0"
+        aria-valuemax="100"
+      >
+        <div
+          class="h-full rounded-full bg-[var(--studio-accent)] transition-[width] duration-300"
+          :style="{ width: `${importPercent}%` }"
+        ></div>
+      </div>
+    </div>
 
     <div
       class="min-h-0 flex-1 overflow-y-auto px-4 py-4"
@@ -1513,6 +1855,58 @@ onBeforeUnmount(() => {
               :options="CATEGORY_OPTIONS"
               aria-label="按分类筛选"
             />
+          </div>
+
+          <div
+            v-if="hasFacetOptions"
+            class="mt-3 border-t border-ink-line pt-3"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-[11px] text-ink-tertiary">分面筛选</span>
+              <span
+                v-if="facetFilterCount"
+                class="font-mono-num rounded-full border border-[var(--studio-accent)]/30 bg-[var(--studio-accent-soft)] px-1.5 py-0.5 text-[10px] leading-none text-[var(--studio-accent)]"
+              >
+                已选 {{ facetFilterCount }}
+              </span>
+              <button
+                v-if="facetFilterCount"
+                type="button"
+                class="ink-btn ml-auto px-2 py-1 text-[11px]"
+                @click="clearFacetFilters"
+              >
+                <X :size="12" :stroke-width="1.75" aria-hidden="true" />
+                清空筛选
+              </button>
+            </div>
+            <div
+              v-for="group in FACET_GROUPS"
+              v-show="facetOptions(group.key).length"
+              :key="group.key"
+              class="mt-2 flex flex-wrap items-center gap-1.5"
+            >
+              <span class="w-16 shrink-0 text-[10px] text-ink-tertiary">
+                {{ group.label }}
+              </span>
+              <button
+                v-for="item in facetOptions(group.key)"
+                :key="`${group.key}-${item.value}`"
+                type="button"
+                class="rounded-full border px-2.5 py-1 text-[11px] transition-colors"
+                :class="
+                  isFacetActive(group.key, item.value)
+                    ? 'border-[var(--studio-accent)] bg-[var(--studio-accent-soft)] text-[var(--studio-accent)]'
+                    : 'border-ink-line text-ink-secondary hover:text-ink-text'
+                "
+                :aria-pressed="isFacetActive(group.key, item.value)"
+                @click="toggleFacet(group.key, item.value)"
+              >
+                {{ item.value }}
+                <span class="font-mono-num ml-1 text-[10px] opacity-60">
+                  {{ item.count }}
+                </span>
+              </button>
+            </div>
           </div>
 
           <div class="mt-3 flex flex-wrap items-center gap-1.5">
@@ -1703,6 +2097,19 @@ onBeforeUnmount(() => {
               </span>
             </div>
 
+            <div
+              v-if="voiceDimensionTags(voice).length"
+              class="flex flex-wrap gap-1"
+            >
+              <span
+                v-for="tag in voiceDimensionTags(voice)"
+                :key="`${tag.label}-${tag.value}`"
+                class="rounded-md border border-[var(--studio-accent)]/25 bg-[var(--studio-accent-soft)] px-1.5 py-0.5 text-[10px] leading-none text-[var(--studio-accent)]"
+              >
+                {{ tag.label }}·{{ tag.value }}
+              </span>
+            </div>
+
             <div class="rounded-[10px] border border-ink-line bg-ink-bg p-2">
               <div class="flex items-center gap-2">
                 <button
@@ -1781,6 +2188,13 @@ onBeforeUnmount(() => {
                     ? `cfg ${voice.default_cfg}`
                     : "cfg 默认"
                 }}
+              </span>
+              <span
+                v-if="baseCpsText(voice.base_cps)"
+                class="font-mono-num rounded-full border border-ink-line px-2 py-0.5 text-[10px] text-ink-tertiary"
+                title="基础语速（只读）"
+              >
+                {{ baseCpsText(voice.base_cps) }}
               </span>
               <button
                 type="button"
@@ -2455,6 +2869,53 @@ onBeforeUnmount(() => {
                 />
               </label>
 
+              <div class="grid grid-cols-1 gap-3">
+                <label class="block">
+                  <span class="mb-1 block text-[11px] text-ink-secondary">
+                    题材 genres（逗号/顿号分隔）
+                  </span>
+                  <input
+                    v-model="editDrawer.genres"
+                    type="text"
+                    class="ink-input"
+                    placeholder="例如：都市, 悬疑, 古风"
+                  />
+                </label>
+                <label class="block">
+                  <span class="mb-1 block text-[11px] text-ink-secondary">
+                    声学质感 timbre_tags（逗号/顿号分隔）
+                  </span>
+                  <input
+                    v-model="editDrawer.timbreTags"
+                    type="text"
+                    class="ink-input"
+                    placeholder="例如：磁性, 沙哑, 清亮"
+                  />
+                </label>
+                <label class="block">
+                  <span class="mb-1 block text-[11px] text-ink-secondary">
+                    人设气质 persona_tags（逗号/顿号分隔）
+                  </span>
+                  <input
+                    v-model="editDrawer.personaTags"
+                    type="text"
+                    class="ink-input"
+                    placeholder="例如：知性, 少年感, 冷峻"
+                  />
+                </label>
+                <label class="block">
+                  <span class="mb-1 block text-[11px] text-ink-secondary">
+                    音色包来源 pack_name
+                  </span>
+                  <input
+                    v-model="editDrawer.packName"
+                    type="text"
+                    class="ink-input"
+                    placeholder="例如：官方音色包 Vol.1"
+                  />
+                </label>
+              </div>
+
               <div class="flex items-center gap-2">
                 <InkSwitch
                   v-model="editDrawer.isNarrator"
@@ -2485,6 +2946,31 @@ onBeforeUnmount(() => {
                     label="cfgScale"
                   />
                 </div>
+              </div>
+
+              <div class="rounded-[10px] border border-ink-line p-3">
+                <div class="flex items-center gap-2">
+                  <span class="text-[11px] text-ink-secondary">
+                    base_cps（只读）
+                  </span>
+                  <span
+                    class="font-mono-num ml-auto text-[11px] text-ink-tertiary"
+                  >
+                    {{ baseCpsText(editDrawer.baseCps) || "未采样" }}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  class="ink-btn mt-2 px-2.5 py-1 text-[11px]"
+                  @click="resampleEditVoice"
+                >
+                  <RefreshCw
+                    :size="12"
+                    :stroke-width="1.75"
+                    aria-hidden="true"
+                  />
+                  重新采样刷新
+                </button>
               </div>
 
               <label class="block">

@@ -200,7 +200,8 @@ def test_select_cfg_official_vocal_tags_are_expressive():
 def test_select_cfg_custom_value_is_clamped():
     assert select_cfg_scale("愤怒", 4.5, text="走开") == pytest.approx(3.5)
     assert select_cfg_scale("愤怒", 9.0, text="走开") == pytest.approx(3.5)
-    assert select_cfg_scale("低语", 1.2, text="嘘") == pytest.approx(1.5)
+    assert select_cfg_scale("低语", 1.2, text="嘘") == pytest.approx(1.2)
+    assert select_cfg_scale("低语", 1.05, text="嘘") == pytest.approx(1.2)
 
 
 # ---------------------------------------------------------------------------

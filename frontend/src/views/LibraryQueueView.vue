@@ -9,6 +9,7 @@ import {
   watch,
 } from "vue";
 import {
+  ArrowLeftRight,
   Download,
   Image,
   ListChecks,
@@ -22,9 +23,11 @@ import {
   api,
   bridge,
   type BookSummary,
+  type CastEntry,
   type ChapterStatus,
   type DesktopTask,
 } from "../api/client";
+import CastVoiceDrawer from "../components/studio/CastVoiceDrawer.vue";
 import StudioSlider from "../components/studio/StudioSlider.vue";
 import {
   appStore,
@@ -34,6 +37,7 @@ import {
   refreshBooks,
   refreshMetrics,
   refreshTasks,
+  refreshVoices,
 } from "../stores/appStore";
 
 const props = defineProps<{
@@ -58,6 +62,29 @@ interface ExportFormState {
   chapterGapMs: number;
 }
 
+interface CastPickerState {
+  book: BookSummary;
+  entries: CastEntry[];
+  loading: boolean;
+  error: string;
+}
+
+interface CastDrawerState {
+  open: boolean;
+  bookHash: string;
+  characterName: string;
+}
+
+interface CastAppliedPayload {
+  bookHash: string;
+  contentDigest?: string;
+  characterName: string;
+  voiceId: string;
+  scope: "chapter" | "book" | "segment";
+  affectedSegments: string[];
+  affectedDigests: string[];
+}
+
 const EXPORT_FORMATS: { value: "mp3" | "m4b"; label: string }[] = [
   { value: "mp3", label: "MP3" },
   { value: "m4b", label: "M4B" },
@@ -72,6 +99,7 @@ const STATUS_META: Record<string, StatusMeta> = {
 };
 
 const books = computed<BookSummary[]>(() => appStore.books);
+const voices = computed(() => appStore.voices);
 const chaptersByBook = ref<Record<string, ChapterStatus[]>>({});
 const expandedBookHash = ref("");
 const isActive = ref(true);
@@ -103,6 +131,12 @@ const conflictNotice = ref("");
 const conflictBookHash = ref("");
 const conflictContentDigest = ref("");
 const pausingQueue = ref(false);
+const castPicker = ref<CastPickerState | null>(null);
+const castDrawer = ref<CastDrawerState>({
+  open: false,
+  bookHash: "",
+  characterName: "",
+});
 
 const CONFLICT_TEXT =
   "当前存在正在导演/合成的活跃章节，需先暂停合成队列后再删除";
@@ -310,6 +344,83 @@ async function toggleChapters(book: BookSummary): Promise<void> {
   }
   expandedBookHash.value = book.bookHash;
   await loadChapters(book.bookHash);
+}
+
+let castPickerToken = 0;
+
+async function openCastPicker(book: BookSummary): Promise<void> {
+  const token = ++castPickerToken;
+  castPicker.value = {
+    book,
+    entries: [],
+    loading: true,
+    error: "",
+  };
+  try {
+    const [payload] = await Promise.all([
+      api.studio.getBookCast(book.bookHash),
+      refreshVoices(false),
+    ]);
+    if (token !== castPickerToken) {
+      return;
+    }
+    castPicker.value = {
+      book,
+      loading: false,
+      error: "",
+      entries: [...(payload.cast ?? [])].sort(
+        (left, right) =>
+          (Number(right.lineCount) || 0) - (Number(left.lineCount) || 0),
+      ),
+    };
+  } catch (error) {
+    if (token !== castPickerToken) {
+      return;
+    }
+    castPicker.value = {
+      book,
+      entries: [],
+      loading: false,
+      error: failureText(error),
+    };
+  }
+}
+
+function closeCastPicker(): void {
+  castPickerToken += 1;
+  castPicker.value = null;
+}
+
+function pickCastCharacter(entry: CastEntry): void {
+  const book = castPicker.value?.book;
+  if (!book) {
+    return;
+  }
+  castPickerToken += 1;
+  castPicker.value = null;
+  castDrawer.value = {
+    open: true,
+    bookHash: book.bookHash,
+    characterName: entry.name,
+  };
+}
+
+function closeCastDrawer(): void {
+  castDrawer.value = { ...castDrawer.value, open: false };
+}
+
+async function onCastApplied(payload: CastAppliedPayload): Promise<void> {
+  const targetHash = payload.bookHash;
+  castDrawer.value = { open: false, bookHash: "", characterName: "" };
+  pushToast(
+    `${payload.characterName} 已换声并重算 ${payload.affectedSegments.length} 句，点击章节即可试听`,
+    "ok",
+  );
+  await loadBooks(true);
+  if (expandedBookHash.value === targetHash) {
+    await loadChapters(targetHash, true);
+  }
+  await refreshTasks();
 }
 
 async function refreshAll(): Promise<void> {
@@ -910,6 +1021,19 @@ onBeforeUnmount(() => {
                 <button
                   type="button"
                   class="ink-btn px-2.5 py-1 text-xs"
+                  title="按需读取本书卡司，选择角色后换声并重算"
+                  @click="openCastPicker(book)"
+                >
+                  <ArrowLeftRight
+                    :size="13"
+                    :stroke-width="1.75"
+                    aria-hidden="true"
+                  />
+                  快速换声
+                </button>
+                <button
+                  type="button"
+                  class="ink-btn px-2.5 py-1 text-xs"
                   :disabled="busyAction === `delete-book:${book.bookHash}`"
                   @click="requestDeleteBook(book)"
                 >
@@ -1479,6 +1603,104 @@ onBeforeUnmount(() => {
     </div>
 
     <div
+      v-if="castPicker"
+      class="studio-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cast-picker-title"
+      @click.self="closeCastPicker"
+    >
+      <div class="studio-modal-card w-full max-w-md rounded-2xl p-5">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <h2 id="cast-picker-title" class="text-base font-semibold">
+              快速换声
+            </h2>
+            <p
+              class="mt-0.5 truncate text-[11px] text-ink-secondary"
+              :title="castPicker.book.bookTitle || castPicker.book.bookUrl"
+            >
+              {{ castPicker.book.bookTitle || castPicker.book.bookUrl }}
+            </p>
+          </div>
+          <button
+            type="button"
+            class="ink-btn shrink-0 px-2 py-1 text-xs"
+            aria-label="关闭快速换声"
+            @click="closeCastPicker"
+          >
+            <X :size="14" :stroke-width="1.75" aria-hidden="true" />
+          </button>
+        </div>
+
+        <p
+          v-if="castPicker.loading"
+          class="flex items-center justify-center gap-2 py-8 text-xs text-ink-secondary"
+        >
+          <LoaderCircle
+            class="icon-spin"
+            :size="14"
+            :stroke-width="1.75"
+            aria-hidden="true"
+          />
+          正在读取本书卡司…
+        </p>
+        <p
+          v-else-if="castPicker.error"
+          class="py-8 text-center text-xs text-ink-err"
+        >
+          {{ castPicker.error }}
+        </p>
+        <p
+          v-else-if="!castPicker.entries.length"
+          class="py-8 text-center text-xs leading-relaxed text-ink-secondary"
+        >
+          本书暂无卡司记录。先生成章节或在卡司词典中补充角色后再试。
+        </p>
+        <div
+          v-else
+          class="mt-3 max-h-[320px] overflow-y-auto rounded-xl border border-ink-line"
+        >
+          <div
+            v-for="entry in castPicker.entries"
+            :key="entry.name"
+            class="flex items-center gap-2 border-b border-ink-line px-3 py-2 last:border-b-0"
+          >
+            <div class="min-w-0 flex-1">
+              <p class="truncate text-xs font-medium">{{ entry.name }}</p>
+              <p class="mt-0.5 truncate text-[10px] text-ink-tertiary">
+                {{ entry.voiceName || entry.voice_id || "沿用默认" }}
+              </p>
+            </div>
+            <span
+              class="font-mono-num shrink-0 text-[10px] text-ink-tertiary"
+              :title="`全书 ${entry.lineCount} 句`"
+            >
+              {{ entry.lineCount }} 句
+            </span>
+            <button
+              type="button"
+              class="ink-btn shrink-0 px-2.5 py-1 text-xs"
+              @click="pickCastCharacter(entry)"
+            >
+              换声
+            </button>
+          </div>
+        </div>
+
+        <div class="mt-4 flex items-center justify-end">
+          <button
+            type="button"
+            class="ink-btn px-2.5 py-1 text-xs"
+            @click="closeCastPicker"
+          >
+            关闭
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div
       v-if="deleteTarget"
       class="studio-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
       role="dialog"
@@ -1579,6 +1801,16 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+
+    <CastVoiceDrawer
+      :open="castDrawer.open"
+      :book-hash="castDrawer.bookHash"
+      :character-name="castDrawer.characterName"
+      content-digest=""
+      :voices="voices"
+      @close="closeCastDrawer"
+      @applied="onCastApplied"
+    />
   </section>
 </template>
 

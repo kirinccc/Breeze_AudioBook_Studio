@@ -304,7 +304,11 @@ def test_narration_cfg_gating_ignores_style_preset_and_action_cues():
 # 2. Neutral dialogue emotions are dropped, expressive ones survive
 # ---------------------------------------------------------------------------
 def test_neutral_dialogue_emotion_filtered_without_killing_expressive():
-    config = StudioConfig(narration_cfg_gating=True, filter_neutral_emotions=True)
+    config = StudioConfig(
+        narration_cfg_gating=True,
+        filter_neutral_emotions=True,
+        enable_mild_emotions=False,
+    )
     director = ChapterDirector(config)
     worker = _cost_worker()
 
@@ -326,7 +330,10 @@ def test_neutral_dialogue_emotion_filtered_without_killing_expressive():
 
     # The rule pass strips the neutral cue instructions; every LLM-vocabulary
     # neutral phrase (including the two only the model emits) is recognised.
-    assert all(_is_neutral_emotion(emotion) for emotion in NEUTRAL_EMOTIONS)
+    assert all(
+        _is_neutral_emotion(emotion, enable_mild_emotions=False)
+        for emotion in NEUTRAL_EMOTIONS
+    )
 
     # ---- _apply_llm_attributions: neutral -----------------------------
     neutral_paragraphs = ["他说：“我明白了。”"] * len(NEUTRAL_EMOTIONS)

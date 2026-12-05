@@ -2,7 +2,16 @@
 
 from __future__ import annotations
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
+from collections.abc import Mapping
+
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -29,6 +38,21 @@ class VoiceProfile(BaseModel):
     default_cfg: float | None = None
     sample_text: str = ""
     has_sample: bool = False
+    timbre_tags: list[str] = Field(default_factory=list)
+    persona_tags: list[str] = Field(default_factory=list)
+    genres: list[str] = Field(default_factory=list)
+    base_cps: float | None = None
+    pack_name: str = ""
+
+    @field_validator("timbre_tags", "persona_tags", "genres", mode="before")
+    @classmethod
+    def _default_tag_lists(cls, value: object) -> object:
+        return [] if value is None else value
+
+    @field_validator("pack_name", mode="before")
+    @classmethod
+    def _default_pack_name(cls, value: object) -> object:
+        return "" if value is None else value
 
 
 class VoicesResponse(BaseModel):
@@ -111,6 +135,7 @@ class CastEntry(BaseModel):
         default_factory=lambda: {"M": 0, "F": 0}
     )
     personaTags: list[str] = Field(default_factory=list)
+    timbreTags: list[str] = Field(default_factory=list)
     castStabilized: bool = False
 
     @field_validator("genderConfidence", mode="before")
@@ -126,6 +151,11 @@ class CastEntry(BaseModel):
     @field_validator("personaTags", mode="before")
     @classmethod
     def _default_persona_tags(cls, value: object) -> object:
+        return [] if value is None else value
+
+    @field_validator("timbreTags", mode="before")
+    @classmethod
+    def _default_timbre_tags(cls, value: object) -> object:
         return [] if value is None else value
 
     @field_validator("castStabilized", mode="before")
@@ -183,6 +213,10 @@ class ManifestSegment(BaseModel):
     voiceId: str = ""
     voiceName: str = ""
     emotion: str = ""
+    emotionLevel: str = Field(
+        default="",
+        validation_alias=AliasChoices("emotionLevel", "emotion_level"),
+    )
     vocalTag: str = ""
     seed: int = 42
     audioFile: str = ""
@@ -191,6 +225,22 @@ class ManifestSegment(BaseModel):
     qualityFlag: str = "ok"
     qualityNote: str = ""
     cfgScale: float | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_emotion_level(cls, data: object) -> object:
+        """Accept ``emotion_level`` and clamp the value to the known levels."""
+        if not isinstance(data, Mapping):
+            return data
+        values = dict(data)
+        legacy = values.pop("emotion_level", None)
+        if values.get("emotionLevel") is None and legacy is not None:
+            values["emotionLevel"] = legacy
+        text = str(values.get("emotionLevel") or "").strip().lower()
+        values["emotionLevel"] = (
+            text if text in {"none", "mild", "strong"} else ""
+        )
+        return values
 
 
 class ChapterManifest(BaseModel):

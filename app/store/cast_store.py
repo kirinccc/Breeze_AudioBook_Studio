@@ -307,6 +307,7 @@ def _merge_pair(
     else:
         gender_confidence = current_confidence
     persona_tags = _merge_tag_lists(current.personaTags, incoming.personaTags)
+    timbre_tags = _merge_tag_lists(current.timbreTags, incoming.timbreTags)
     if gender_corrected or not voice_id:
         cast_stabilized = bool(incoming.castStabilized)
     else:
@@ -334,6 +335,7 @@ def _merge_pair(
         genderVotes=gender_votes,
         genderConfidence=gender_confidence,
         personaTags=persona_tags,
+        timbreTags=timbre_tags,
         castStabilized=cast_stabilized,
     )
     return CastEntry.model_validate(values)

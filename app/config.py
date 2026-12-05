@@ -127,6 +127,13 @@ class StudioConfig:
     director_prefetch_chapters: int = 1
     segment_flush_interval: int = 5
 
+    # -- V3 tempo / pacing / expressive dialogue tuning -----------------
+    output_tempo: float = 1.08
+    pause_scale: float = 0.85
+    mild_dialogue_cfg: float = 1.7
+    enable_mild_emotions: bool = True
+    casting_funnel_threshold: int = 40
+
     # -- Stage 3 ASR quality check --------------------------------------
     # ``asr_check_mode`` is the authoritative switch ("off" | "selective" |
     # "all"); ``asr_check_enabled`` is the legacy boolean, still honoured for
@@ -341,12 +348,16 @@ _INT_DEFAULTS = {
     "director_prefetch_chapters": 1,
     "segment_flush_interval": 5,
     "breeze_ws_port": 8090,
+    "casting_funnel_threshold": 40,
 }
 _FLOAT_DEFAULTS = {
     "default_dialogue_cfg": 2.5,
     "default_design_cfg": 3.5,
     "asr_check_max_cer": 0.25,
     "llm_timeout_sec": 75.0,
+    "output_tempo": 1.08,
+    "pause_scale": 0.85,
+    "mild_dialogue_cfg": 1.7,
 }
 _TRUE_TEXT = {"1", "true", "yes", "on", "y"}
 
@@ -369,6 +380,8 @@ def _coerce(key: str, value: Any) -> Any:
             return max(1, parsed)
         if key == "breeze_ws_port":
             return max(1, min(65535, parsed))
+        if key == "casting_funnel_threshold":
+            return max(1, parsed)
         return parsed
     if key in _FLOAT_DEFAULTS:
         try:
@@ -377,9 +390,16 @@ def _coerce(key: str, value: Any) -> Any:
             return _FLOAT_DEFAULTS[key]
         if key == "llm_timeout_sec":
             return parsed if parsed > 0 else _FLOAT_DEFAULTS[key]
+        if key == "output_tempo":
+            return min(max(parsed, 0.85), 1.25)
+        if key == "pause_scale":
+            return min(max(parsed, 0.50), 1.50)
+        if key == "mild_dialogue_cfg":
+            return min(max(parsed, 1.2), 2.2)
         return parsed
     if key in {
         "chapter_title_announce",
+        "enable_mild_emotions",
         "asr_check_enabled",
         "narration_cfg_gating",
         "filter_neutral_emotions",
@@ -454,6 +474,11 @@ def _apply_env_overrides(config: StudioConfig) -> None:
         "BREEZE_OPUS_COMPRESSION_LEVEL": "opus_compression_level",
         "BREEZE_DIRECTOR_PREFETCH_CHAPTERS": "director_prefetch_chapters",
         "BREEZE_SEGMENT_FLUSH_INTERVAL": "segment_flush_interval",
+        "BREEZE_OUTPUT_TEMPO": "output_tempo",
+        "BREEZE_PAUSE_SCALE": "pause_scale",
+        "BREEZE_MILD_DIALOGUE_CFG": "mild_dialogue_cfg",
+        "BREEZE_ENABLE_MILD_EMOTIONS": "enable_mild_emotions",
+        "BREEZE_CASTING_FUNNEL_THRESHOLD": "casting_funnel_threshold",
         "BREEZE_ASR_CHECK_MODE": "asr_check_mode",
         "BREEZE_ASR_CHECK_ENABLED": "asr_check_enabled",
         "BREEZE_ASR_CHECK_MODEL": "asr_check_model",

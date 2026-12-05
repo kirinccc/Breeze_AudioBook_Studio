@@ -44,6 +44,75 @@ _STYLE_INSTRUCTIONS = {
     "bedtime": "声音轻柔舒缓，语速略慢，温暖平静。",
 }
 
+# Controlled chapter genres.  Stage A may report one of these directly or use
+# one of the style-preset shorthands below.
+_CONTROLLED_GENRES: tuple[str, ...] = (
+    "古风",
+    "都市",
+    "悬疑",
+    "轻小说",
+    "科幻",
+    "历史",
+    "通用",
+)
+_STYLE_PRESET_TO_GENRE: dict[str, str] = {
+    "xianxia": "古风",
+    "wuxia": "古风",
+    "xuanhuan": "古风",
+    "urban": "都市",
+    "modern": "都市",
+    "suspense": "悬疑",
+    "mystery": "悬疑",
+    "light_novel": "轻小说",
+    "lightnovel": "轻小说",
+    "scifi": "科幻",
+    "science_fiction": "科幻",
+    "history": "历史",
+    "default": "通用",
+}
+_GENRE_ALIASES: dict[str, str] = {
+    "古代": "古风",
+    "古装": "古风",
+    "仙侠": "古风",
+    "修仙": "古风",
+    "武侠": "古风",
+    "玄幻": "古风",
+    "现代": "都市",
+    "言情": "都市",
+    "推理": "悬疑",
+    "惊悚": "悬疑",
+    "恐怖": "悬疑",
+    "二次元": "轻小说",
+    "未来": "科幻",
+    "末世": "科幻",
+    "穿越": "历史",
+    "其他": "通用",
+}
+
+
+def _normalize_genre(raw: Any, style_preset: Any = "") -> str:
+    """Normalize a chapter genre claim into the controlled vocabulary.
+
+    An explicit, recognizable chapter genre wins; otherwise the chapter style
+    preset supplies the fallback.  Unknown inputs collapse to ``"通用"``.
+    """
+    text = _as_str(raw).strip()
+    if text:
+        if text in _CONTROLLED_GENRES:
+            return text
+        lowered = text.lower().replace("-", "_").replace(" ", "_")
+        if lowered in _STYLE_PRESET_TO_GENRE:
+            return _STYLE_PRESET_TO_GENRE[lowered]
+        if text in _GENRE_ALIASES:
+            return _GENRE_ALIASES[text]
+        for alias, genre in _GENRE_ALIASES.items():
+            if alias in text:
+                return genre
+    style = _as_str(style_preset).strip().lower().replace("-", "_")
+    if style in _STYLE_PRESET_TO_GENRE:
+        return _STYLE_PRESET_TO_GENRE[style]
+    return "通用"
+
 _FEMALE_CUES = (
     "她",
     "少女",
@@ -187,7 +256,7 @@ _EMOTION_PROTECTIVE_MARKERS: tuple[str, ...] = (
     "俏皮",
 )
 
-_NEUTRAL_EMOTIONS: frozenset[str] = frozenset(
+_STRICT_NEUTRAL_EMOTIONS: frozenset[str] = frozenset(
     {
         "语调平缓克制，冷静沉稳",
         "语调平缓克制",
@@ -222,6 +291,36 @@ _NEUTRAL_EMOTIONS: frozenset[str] = frozenset(
         "语气平缓",
         "冷静",
         "沉稳",
+    }
+)
+
+# Backwards-compatible alias for callers that imported the old constant.
+_NEUTRAL_EMOTIONS = _STRICT_NEUTRAL_EMOTIONS
+
+# V3 only blocks words that carry no audible difference at all; mild attitudes
+# (调侃, 无奈, 警惕 ...) are kept so they can drive the mild CFG lane.
+_V3_NEUTRAL_EMOTIONS: frozenset[str] = frozenset(
+    {
+        "平静",
+        "正常",
+        "自然",
+        "普通陈述",
+        "客观陈述",
+        "面无表情",
+        "淡淡",
+        "平缓",
+        "平淡",
+        "语气平静",
+        "语气平缓",
+        "语气平淡",
+        "平静地",
+        "淡淡地",
+        "平缓地",
+        "平静回应",
+        "淡淡回应",
+        "语调平缓克制，冷静沉稳",
+        "语调平缓克制",
+        "冷静沉稳",
     }
 )
 
@@ -492,7 +591,9 @@ def _normalize_age(value: Any) -> str:
         return "elder"
     if text in {"youth", "young", "teen", "少年", "青年", "少女"}:
         return "youth"
-    if text in {"adult", "mature", "成年", "middle", "中年", "大叔"}:
+    if text in {"middle", "mid", "中年", "大叔"}:
+        return "middle"
+    if text in {"adult", "mature", "成年"}:
         return "adult"
     return ""
 
@@ -744,6 +845,8 @@ class _StageACharacter:
     age_group: str = ""
     persona: str = ""
     persona_tags: list[str] = field(default_factory=list)
+    timbre_tags: list[str] = field(default_factory=list)
+    role_importance: str = ""
     is_minor: bool = False
     voice_id: str = ""
     ephemeral: bool = False
@@ -879,6 +982,20 @@ def _is_generic_minor_name(name: str) -> bool:
     return any(marker in (name or "") for marker in _MINOR_ROLE_MARKERS)
 
 
+_ROLE_IMPORTANCE_RANK = {"": 0, "minor": 1, "supporting": 2, "lead": 3}
+
+
+def _normalize_role_importance(value: Any) -> str:
+    text = _as_str(value).strip().lower()
+    if text in {"lead", "main", "protagonist", "主角", "主要"}:
+        return "lead"
+    if text in {"supporting", "support", "配角", "次要"}:
+        return "supporting"
+    if text in {"minor", "cameo", "龙套", "临时", "路人"}:
+        return "minor"
+    return ""
+
+
 def _coerce_stage_a_card(raw: Any) -> _StageACharacter | None:
     if not isinstance(raw, Mapping):
         return None
@@ -895,6 +1012,20 @@ def _coerce_stage_a_card(raw: Any) -> _StageACharacter | None:
         if clean not in aliases:
             aliases.append(clean)
     is_minor = _coerce_bool_value(_attr(raw, "is_minor", "isMinor", default=False))
+    role_importance = _normalize_role_importance(
+        _attr(
+            raw,
+            "role_importance",
+            "roleImportance",
+            "importance",
+            "role",
+            default="",
+        )
+    )
+    if not role_importance and is_minor:
+        role_importance = "minor"
+    if role_importance == "minor":
+        is_minor = True
     return _StageACharacter(
         name=name,
         aliases=aliases,
@@ -910,9 +1041,17 @@ def _coerce_stage_a_card(raw: Any) -> _StageACharacter | None:
         persona_tags=_as_str_list(
             _attr(raw, "persona_tags", "personaTags", default=[])
         ),
+        timbre_tags=_as_str_list(
+            _attr(raw, "timbre_tags", "timbreTags", "timbre", default=[])
+        ),
+        role_importance=role_importance,
         is_minor=is_minor,
         voice_id=_as_str(_attr(raw, "voice_id", "voiceId", default="")),
-        ephemeral=is_minor or _is_generic_minor_name(name),
+        ephemeral=(
+            is_minor
+            or role_importance == "minor"
+            or _is_generic_minor_name(name)
+        ),
     )
 
 
@@ -955,7 +1094,10 @@ def _merge_stage_a_card(target: _StageACharacter, other: _StageACharacter) -> No
     )
     if other.age_group and (
         not target.age_group
-        or (target.age_group == "adult" and other.age_group in {"elder", "youth"})
+        or (
+            target.age_group == "adult"
+            and other.age_group in {"child", "youth", "middle", "elder"}
+        )
     ):
         target.age_group = other.age_group
     if not target.persona and other.persona:
@@ -963,6 +1105,13 @@ def _merge_stage_a_card(target: _StageACharacter, other: _StageACharacter) -> No
     for tag in other.persona_tags:
         if tag not in target.persona_tags:
             target.persona_tags.append(tag)
+    for tag in other.timbre_tags:
+        if tag not in target.timbre_tags:
+            target.timbre_tags.append(tag)
+    if _ROLE_IMPORTANCE_RANK.get(other.role_importance, 0) > (
+        _ROLE_IMPORTANCE_RANK.get(target.role_importance, 0)
+    ):
+        target.role_importance = other.role_importance
     target.is_minor = target.is_minor or other.is_minor
     target.ephemeral = target.ephemeral or other.ephemeral
     if not target.voice_id and other.voice_id:
@@ -1154,13 +1303,16 @@ def _infer_emotion_from_text(text: str) -> tuple[str, str]:
     return "", ""
 
 
-def _is_neutral_emotion(emotion: str) -> bool:
+def _is_neutral_emotion(
+    emotion: str, *, enable_mild_emotions: bool = False
+) -> bool:
     """Whether an emotion instruction is flat enough to be dropped.
 
     Neutral/flat instructions are cleared so they never push narration or
     ordinary dialogue onto the expressive CFG lane.  Any high-intensity or
     special-vocal marker keeps the instruction, even when a neutral word such
-    as ``克制`` also appears.
+    as ``克制`` also appears.  When ``enable_mild_emotions`` is true the
+    narrower V3 list is used so mild attitudes survive for the mild CFG lane.
     """
     if not emotion:
         return True
@@ -1172,10 +1324,15 @@ def _is_neutral_emotion(emotion: str) -> bool:
     cleaned = text.strip(_EMOTION_TRIM_CHARS)
     if not cleaned:
         return True
-    if cleaned in _NEUTRAL_EMOTIONS:
+    neutral_emotions = (
+        _V3_NEUTRAL_EMOTIONS if enable_mild_emotions else _STRICT_NEUTRAL_EMOTIONS
+    )
+    if cleaned in neutral_emotions:
         return True
     clauses = [clause for clause in _CLAUSE_SPLIT_RE.split(cleaned) if clause]
-    return bool(clauses) and all(clause in _NEUTRAL_EMOTIONS for clause in clauses)
+    return bool(clauses) and all(
+        clause in neutral_emotions for clause in clauses
+    )
 
 
 # At most this many characters are described to the LLM; the full cast is
@@ -1184,7 +1341,13 @@ _MAX_LLM_CAST = 24
 _RECENT_CHAPTER_WINDOW = 5
 
 _GENDER_LABELS = {"M": "男", "F": "女", "U": "中性"}
-_AGE_LABELS = {"youth": "青年", "adult": "成年", "elder": "老年"}
+_AGE_LABELS = {
+    "child": "儿童",
+    "youth": "青年",
+    "adult": "成年",
+    "middle": "中年",
+    "elder": "老年",
+}
 
 
 def _format_known_character(entry: CastEntry) -> str:
@@ -1285,6 +1448,10 @@ class _VoiceInfo:
     narrator_like: bool = False
     tags: tuple[str, ...] = ()
     is_narrator: bool = False
+    timbre_tags: tuple[str, ...] = ()
+    persona_tags: tuple[str, ...] = ()
+    genres: tuple[str, ...] = ()
+    category: str = ""
 
 
 def _coerce_voice(raw: Any, index: int = 0) -> _VoiceInfo | None:
@@ -1293,6 +1460,7 @@ def _coerce_voice(raw: Any, index: int = 0) -> _VoiceInfo | None:
         return None
     name = _as_str(_attr(raw, "name", "voice_name", "voiceName"), voice_id)
     description = _as_str(_attr(raw, "description", "desc"))
+    category = _as_str(_attr(raw, "category", default=""))
     voice_type = _as_str(
         _attr(raw, "voice_type", "voiceType", "category", "type"), "personal"
     )
@@ -1302,6 +1470,27 @@ def _coerce_voice(raw: Any, index: int = 0) -> _VoiceInfo | None:
     is_narrator = _coerce_bool_value(
         _attr(raw, "is_narrator", "isNarrator", default=False)
     )
+    raw_timbre = _as_str_list(
+        _attr(raw, "timbre_tags", "timbreTags", default=[])
+    )
+    raw_persona = _as_str_list(
+        _attr(raw, "persona_tags", "personaTags", default=[])
+    )
+    raw_genres = _as_str_list(_attr(raw, "genres", "genre", default=[]))
+    if not (raw_timbre and raw_persona and raw_genres):
+        try:
+            from ..store.voice_store import _infer_legacy_multidim_tags
+
+            inferred = _infer_legacy_multidim_tags(
+                tags, raw_timbre, raw_persona, raw_genres
+            )
+        except Exception:  # pragma: no cover - legacy import guard
+            inferred = (
+                raw_timbre,
+                raw_persona,
+                raw_genres,
+            )
+        raw_timbre, raw_persona, raw_genres = inferred
     classified_gender, classified_age, narrator_like = _classify_voice_text(
         name, description
     )
@@ -1322,6 +1511,10 @@ def _coerce_voice(raw: Any, index: int = 0) -> _VoiceInfo | None:
         narrator_like=narrator_like,
         tags=tags,
         is_narrator=is_narrator,
+        timbre_tags=tuple(raw_timbre),
+        persona_tags=tuple(raw_persona),
+        genres=tuple(raw_genres),
+        category=category,
     )
 
 
@@ -1471,6 +1664,346 @@ def _is_system_ai_character(
 
 
 # ---------------------------------------------------------------------------
+# Deterministic multidimensional voice scoring
+# ---------------------------------------------------------------------------
+_AGE_ORDER = {
+    "child": 0,
+    "youth": 1,
+    "adult": 2,
+    "middle": 3,
+    "elder": 4,
+}
+
+_PERSONA_TAG_WEIGHT = 16
+_PERSONA_TAG_CAP = 48
+_TIMBRE_TAG_WEIGHT = 14
+_TIMBRE_TAG_CAP = 42
+
+
+@dataclass
+class ScoredVoiceCandidate:
+    """One scored voice, with human-readable scoring reasons."""
+
+    voice_id: str
+    name: str
+    gender: str
+    age_group: str
+    score: int
+    reasons: list[str] = field(default_factory=list)
+    occupied_by: list[str] = field(default_factory=list)
+    voice: _VoiceInfo = field(
+        default_factory=lambda: _VoiceInfo(voice_id="", name="")
+    )
+
+
+def _tag_key(value: Any) -> str:
+    return _as_str(value).strip().casefold()
+
+
+def _voice_tag_keys(voice: _VoiceInfo, *fields: str) -> set[str]:
+    keys: set[str] = set()
+    for raw in voice.tags:
+        key = _tag_key(raw)
+        if key:
+            keys.add(key)
+    for field_name in fields:
+        for raw in getattr(voice, field_name, ()) or ():
+            key = _tag_key(raw)
+            if key:
+                keys.add(key)
+    return keys
+
+
+def _score_voice_dimensions(
+    voice: _VoiceInfo,
+    *,
+    age_group: str = "adult",
+    persona: str = "",
+    persona_tags: Sequence[str] = (),
+    timbre_tags: Sequence[str] = (),
+    chapter_genre: str = "",
+    elder_fallback: bool = False,
+    allow_dialect: bool = False,
+    persona_tag_weight: int = _PERSONA_TAG_WEIGHT,
+    persona_tag_cap: int = _PERSONA_TAG_CAP,
+) -> tuple[int, list[str]]:
+    """Score a voice against a character profile, without mutex/history."""
+    value = 0
+    reasons: list[str] = []
+
+    if voice.voice_type == "personal":
+        value += 10
+
+    desired_age = _normalize_age(age_group) or "adult"
+    voice_age = _normalize_age(voice.age_group) or "adult"
+    distance = abs(
+        _AGE_ORDER.get(desired_age, _AGE_ORDER["adult"])
+        - _AGE_ORDER.get(voice_age, _AGE_ORDER["adult"])
+    )
+    if distance == 0:
+        value += 28
+        reasons.append("年龄段精确匹配")
+    elif distance == 1:
+        value += 10
+        reasons.append("相邻年龄段适配")
+    else:
+        value -= 40
+
+    character_persona_tags = _as_str_list(persona_tags)
+    if character_persona_tags:
+        voice_persona_keys = _voice_tag_keys(voice, "persona_tags")
+        hit_count = 0
+        for tag in character_persona_tags:
+            if hit_count * persona_tag_weight >= persona_tag_cap:
+                break
+            if _tag_key(tag) in voice_persona_keys:
+                value += persona_tag_weight
+                hit_count += 1
+                reasons.append(f"命中气质：{tag}")
+
+    character_timbre_tags = _as_str_list(timbre_tags)
+    if character_timbre_tags:
+        voice_timbre_keys = _voice_tag_keys(voice, "timbre_tags")
+        hit_count = 0
+        for tag in character_timbre_tags:
+            if hit_count * _TIMBRE_TAG_WEIGHT >= _TIMBRE_TAG_CAP:
+                break
+            if _tag_key(tag) in voice_timbre_keys:
+                value += _TIMBRE_TAG_WEIGHT
+                hit_count += 1
+                reasons.append(f"命中质感：{tag}")
+
+    genre = _normalize_genre(chapter_genre, "")
+    if genre and genre != "通用":
+        voice_genres = _voice_tag_keys(voice, "genres")
+        if _tag_key(genre) in voice_genres:
+            value += 12
+            reasons.append(f"题材匹配：{genre}")
+
+    if elder_fallback and (
+        voice.voice_id in _ELDER_FALLBACK_VOICE_IDS
+        or any(cue in (voice.description or "") for cue in _ELDER_FALLBACK_CUES)
+    ):
+        value += 8
+
+    if not allow_dialect and _is_regional_dialect(voice.name, voice.description):
+        value -= 15
+
+    if desired_age in {"adult", "middle"}:
+        avoid_text = " ".join(
+            (voice.name or "", voice.description or "", *voice.tags)
+        )
+        if "奶气" in avoid_text or "猫娘" in avoid_text:
+            value -= 18
+
+    if persona or persona_tags:
+        character_text = f"{persona} {' '.join(_as_str_list(persona_tags))}"
+        voice_text = " ".join(
+            (
+                voice.name or "",
+                voice.description or "",
+                *voice.tags,
+                *voice.persona_tags,
+                *voice.timbre_tags,
+                *voice.genres,
+            )
+        )
+        for group in _PERSONA_TRAITS:
+            if any(trait in character_text for trait in group) and any(
+                trait in voice_text for trait in group
+            ):
+                value += 18
+    return value, reasons
+
+
+def _coerce_scoring_voice(raw: Any, index: int) -> _VoiceInfo | None:
+    if isinstance(raw, _VoiceInfo):
+        return raw if raw.voice_id else None
+    return _coerce_voice(raw, index)
+
+
+def _cast_line_count(value: Any) -> int:
+    if isinstance(value, bool):
+        return 0
+    try:
+        return max(int(value), 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def rank_voices_for_character(
+    voices: Sequence[Any],
+    *,
+    gender: str = "U",
+    age_group: str = "adult",
+    persona: str = "",
+    persona_tags: Sequence[str] = (),
+    timbre_tags: Sequence[str] = (),
+    chapter_genre: str = "",
+    narrator_id: str = "",
+    exclude_ids: Collection[str] = (),
+    chapter_used_voices: Collection[str] | Mapping[str, Sequence[str]] = (),
+    cast: Sequence[Any] = (),
+    used_counts: Mapping[str, int] | None = None,
+    is_system_character: bool = False,
+    allow_legacy: bool = False,
+    elder_fallback: bool = False,
+    child_fallback: bool = False,
+    include_mutex_penalty: bool = True,
+    limit: int | None = None,
+) -> list[ScoredVoiceCandidate]:
+    """Rank usable voices for one character using deterministic weights.
+
+    Hard gates (narrator / system / legacy / gender) are applied first; every
+    surviving voice is then scored across age, persona, timbre, genre and the
+    V2 guards.  Same-chapter reuse is only a (very large) penalty so a caller
+    can still fall back when the same-gender pool is exhausted.
+    """
+    del child_fallback  # kept for call-site compatibility; adjacent age covers it
+    normalized: list[_VoiceInfo] = []
+    for index, raw in enumerate(voices):
+        voice = _coerce_scoring_voice(raw, index)
+        if voice is not None:
+            normalized.append(voice)
+
+    narrator = _as_str(narrator_id).strip()
+    modern_present = _has_modern_char_voices(normalized)
+    desired_gender = _normalize_gender(gender)
+    pool: list[_VoiceInfo] = []
+    for voice in normalized:
+        if voice.voice_id == narrator or _is_narrator_voice(voice):
+            continue
+        is_system_voice = _is_system_ai_voice(voice)
+        if is_system_character:
+            if desired_gender == "U" and not is_system_voice:
+                continue
+        elif is_system_voice:
+            continue
+        if (
+            not allow_legacy
+            and modern_present
+            and _is_legacy_voc_voice(voice)
+        ):
+            continue
+        pool.append(voice)
+
+    if desired_gender in {"M", "F"}:
+        exact = [voice for voice in pool if voice.gender == desired_gender]
+        if exact:
+            pool = exact
+        else:
+            pool = [voice for voice in pool if voice.gender == "U"]
+    elif is_system_character:
+        system_pool = [voice for voice in pool if _is_system_ai_voice(voice)]
+        if system_pool:
+            pool = system_pool
+
+    exclude_set = {str(item) for item in exclude_ids if _as_str(item)}
+    used_names: dict[str, list[str]] = {}
+    if isinstance(chapter_used_voices, Mapping):
+        for raw_id, raw_names in chapter_used_voices.items():
+            voice_id = _as_str(raw_id)
+            if not voice_id:
+                continue
+            names = used_names.setdefault(voice_id, [])
+            if isinstance(raw_names, str):
+                raw_values: Sequence[Any] = [raw_names]
+            elif isinstance(raw_names, Sequence):
+                raw_values = raw_names
+            else:
+                raw_values = []
+            for raw_name in raw_values:
+                name = _as_str(raw_name)
+                if name and name not in names:
+                    names.append(name)
+    else:
+        for raw_id in chapter_used_voices:
+            voice_id = _as_str(raw_id)
+            if voice_id:
+                used_names.setdefault(voice_id, [])
+    blocked = exclude_set | set(used_names)
+
+    cast_names: dict[str, list[str]] = {}
+    cast_entries: list[tuple[str, int, list[str]]] = []
+    for entry in cast:
+        voice_id = _as_str(
+            _attr(entry, "voice_id", "voiceId", default="")
+        )
+        name = _as_str(_attr(entry, "name", default=""))
+        line_count = _cast_line_count(
+            _attr(entry, "lineCount", "line_count", default=0)
+        )
+        cast_entries.append((voice_id, line_count, [name] if name else []))
+        if voice_id and name:
+            names = cast_names.setdefault(voice_id, [])
+            if name not in names:
+                names.append(name)
+
+    scored: list[tuple[ScoredVoiceCandidate, int]] = []
+    for order, voice in enumerate(pool):
+        value, reasons = _score_voice_dimensions(
+            voice,
+            age_group=age_group,
+            persona=persona,
+            persona_tags=persona_tags,
+            timbre_tags=timbre_tags,
+            chapter_genre=chapter_genre,
+            elder_fallback=elder_fallback,
+            allow_dialect=(
+                "方言" in (persona or "") or "口音" in (persona or "")
+            ),
+        )
+        occupied_by: list[str] = []
+        if include_mutex_penalty and voice.voice_id in blocked:
+            value -= 10000
+            for name in used_names.get(voice.voice_id, ()):
+                if name not in occupied_by:
+                    occupied_by.append(name)
+            for name in cast_names.get(voice.voice_id, ()):
+                if name not in occupied_by:
+                    occupied_by.append(name)
+            reason = "同章音色已被占用"
+            if occupied_by:
+                reason += "：" + "、".join(occupied_by)
+            reasons.append(reason)
+
+        if cast_entries:
+            for voice_id, line_count, _names in cast_entries:
+                if not voice_id or voice_id != voice.voice_id:
+                    continue
+                value -= 60 if line_count >= 10 else 20
+        elif used_counts:
+            try:
+                count = int(used_counts.get(voice.voice_id, 0) or 0)
+            except (TypeError, ValueError):
+                count = 0
+            if count > 0:
+                value -= 20 * count
+
+        scored.append(
+            (
+                ScoredVoiceCandidate(
+                    voice_id=voice.voice_id,
+                    name=voice.name,
+                    gender=voice.gender,
+                    age_group=voice.age_group,
+                    score=value,
+                    reasons=reasons,
+                    occupied_by=occupied_by,
+                    voice=voice,
+                ),
+                order,
+            )
+        )
+
+    scored.sort(key=lambda item: (-item[0].score, item[1]))
+    result = [candidate for candidate, _order in scored]
+    if limit is not None:
+        return result[: max(0, int(limit))]
+    return result
+
+
+# ---------------------------------------------------------------------------
 # Chapter-level voting (Pass 1)
 # ---------------------------------------------------------------------------
 _VOTE_WEIGHT_LLM = 2
@@ -1502,16 +2035,30 @@ def _vote_chapter_age(
     members: Sequence[tuple[int, DirectedSpan]],
     llm_indices: set[int],
 ) -> str:
-    votes = {"elder": 0, "youth": 0}
+    votes = {"child": 0, "youth": 0, "adult": 0, "middle": 0, "elder": 0}
     for index, span in members:
         age_group = _normalize_age(span.age_group)
-        if age_group in votes:
-            votes[age_group] += _vote_weight(index, llm_indices)
-    if votes["elder"] > votes["youth"]:
-        return "elder"
-    if votes["youth"] > votes["elder"]:
-        return "youth"
-    return ""
+        if age_group not in votes:
+            continue
+        # Rule-layer fallback always says "adult"; only trust it when the LLM
+        # itself asserted that age, so a specific age is never overwritten.
+        if age_group == "adult" and index not in llm_indices:
+            continue
+        votes[age_group] += _vote_weight(index, llm_indices)
+    best_age = ""
+    best_votes = 0
+    tied = False
+    for age_group in ("child", "youth", "adult", "middle", "elder"):
+        total = votes[age_group]
+        if total > best_votes:
+            best_age = age_group
+            best_votes = total
+            tied = False
+        elif total == best_votes and total > 0:
+            tied = True
+    if not best_age or tied:
+        return ""
+    return best_age
 
 
 def _vote_chapter_persona(members: Sequence[tuple[int, DirectedSpan]]) -> str:
@@ -1567,6 +2114,9 @@ class ChapterDirector:
         self._llm_truncated_responses = 0
         self._llm_dialogue_indices: set[int] = set()
         self._chapter_original_cast_state: dict[str, tuple[int, str, bool]] = {}
+        self._last_llm_chapter_genre = ""
+        self._chapter_genre = ""
+        self._chapter_style_preset = "default"
 
     # -- public API -----------------------------------------------------
     async def direct_chapter(
@@ -1629,6 +2179,9 @@ class ChapterDirector:
         self._chapter_casting_prompt = ""
         self._stage_a_table: dict[str, _StageACharacter] = {}
         self._chapter_alias_map: dict[str, str] = {}
+        self._last_llm_chapter_genre = ""
+        self._chapter_genre = ""
+        self._chapter_style_preset = style_preset or "default"
 
         cast: list[CastEntry] = []
         for raw in book_cast or []:
@@ -1797,9 +2350,25 @@ class ChapterDirector:
         emotion, cue_tag = _infer_emotion_from_text(combined)
         if not emotion and not narration_gating:
             emotion = style
-        if filter_neutral and _is_neutral_emotion(emotion):
+        enable_mild_emotions = bool(
+            getattr(self.config, "enable_mild_emotions", True)
+        )
+        if filter_neutral and _is_neutral_emotion(
+            emotion, enable_mild_emotions=enable_mild_emotions
+        ):
             emotion = ""
         vocal_tag = _leading_vocal_tag(span.inner_text) or cue_tag
+        if emotion:
+            if any(
+                marker in emotion for marker in _EMOTION_PROTECTIVE_MARKERS
+            ):
+                emotion_level = "strong"
+            elif enable_mild_emotions:
+                emotion_level = "mild"
+            else:
+                emotion_level = "strong"
+        else:
+            emotion_level = ""
 
         return DirectedSpan(
             paragraph_index=span.paragraph_index,
@@ -1814,6 +2383,7 @@ class ChapterDirector:
             age_group=age_group or "adult",
             persona=entry.persona if entry is not None else "",
             emotion=emotion,
+            emotion_level=emotion_level,
             vocal_tag=vocal_tag,
             seed=seed,
         )
@@ -2064,6 +2634,9 @@ class ChapterDirector:
                 _attr(entry, "tags", default=[]),
             )
         )
+        timbre_tags = tuple(
+            _as_str_list(_attr(entry, "timbreTags", "timbre_tags", default=[]))
+        )
         is_system_character = _is_system_ai_character(
             entry.name, persona, persona_tags
         )
@@ -2133,6 +2706,8 @@ class ChapterDirector:
             chapter_used_voices=chapter_used_voices,
             is_system_character=is_system_character,
             persona_tags=persona_tags,
+            timbre_tags=timbre_tags,
+            chapter_genre=getattr(self, "_chapter_genre", ""),
         )
         if picked.voice_id:
             return picked
@@ -2161,72 +2736,36 @@ class ChapterDirector:
         elder_fallback: bool = False,
         allow_dialect: bool = False,
         child_fallback: bool = False,
+        timbre_tags: Sequence[str] = (),
+        chapter_genre: str = "",
     ) -> int:
         """Score how well a voice matches the character profile.
 
         The score deliberately excludes the per-chapter mutex penalty and the
         self-occupancy penalty so callers (early recast comparison) can use it
-        as a stable portrait-match value.
+        as a stable portrait-match value.  Old free-form ``tags`` (those that
+        legacy inference did not promote into ``persona_tags``) keep the V2
+        +14/+42 weighting for backwards compatibility.
         """
-        value = 0
-        if voice.voice_type == "personal":
-            value += 10
-        if age_group == "child":
-            if child_fallback:
-                if voice.age_group == "youth":
-                    value += 15
-                elif voice.age_group == "elder":
-                    value -= 25
-            else:
-                if voice.age_group == "child":
-                    value += 25
-                elif voice.age_group == "youth":
-                    value += 5
-                elif voice.age_group == "elder":
-                    value -= 25
-        elif age_group == "elder":
-            value += 25 if voice.age_group == "elder" else -10
-        elif age_group == "youth":
-            if voice.age_group == "youth":
-                value += 15
-            if voice.age_group == "elder":
-                value -= 25
-        else:
-            if voice.age_group == "elder":
-                value -= 20
-            if "奶气" in voice.description or "猫娘" in voice.description:
-                value -= 18
-        if elder_fallback and (
-            voice.voice_id in _ELDER_FALLBACK_VOICE_IDS
-            or any(cue in (voice.description or "") for cue in _ELDER_FALLBACK_CUES)
-        ):
-            value += 8
-        if not allow_dialect and _is_regional_dialect(
-            voice.name, voice.description
-        ):
-            value -= 5
-
-        character_tags = {
-            str(tag).strip().lower()
-            for tag in persona_tags
-            if str(tag).strip()
-        }
-        voice_tags = {
-            str(tag).strip().lower() for tag in voice.tags if str(tag).strip()
-        }
-        if character_tags and voice_tags:
-            value += min(len(character_tags & voice_tags), 3) * 14
-
-        if persona or persona_tags:
-            character_text = f"{persona} {' '.join(persona_tags)}"
-            voice_text = (
-                f"{voice.name} {voice.description} {' '.join(voice.tags)}"
-            )
-            for group in _PERSONA_TRAITS:
-                if any(trait in character_text for trait in group) and any(
-                    trait in voice_text for trait in group
-                ):
-                    value += 18
+        legacy_tags_only = not (
+            voice.persona_tags
+            or voice.timbre_tags
+            or _as_str_list(timbre_tags)
+            or _as_str(chapter_genre)
+        )
+        value, _reasons = _score_voice_dimensions(
+            voice,
+            age_group=age_group,
+            persona=persona,
+            persona_tags=persona_tags,
+            timbre_tags=timbre_tags,
+            chapter_genre=chapter_genre,
+            elder_fallback=elder_fallback,
+            allow_dialect=allow_dialect,
+            persona_tag_weight=14 if legacy_tags_only else _PERSONA_TAG_WEIGHT,
+            persona_tag_cap=42 if legacy_tags_only else _PERSONA_TAG_CAP,
+        )
+        del child_fallback  # adjacent-age scoring covers the old fallback
         return value
 
     def _pick_voice(
@@ -2242,6 +2781,8 @@ class ChapterDirector:
         chapter_used_voices: Collection[str] = (),
         is_system_character: bool = False,
         persona_tags: Sequence[str] = (),
+        timbre_tags: Sequence[str] = (),
+        chapter_genre: str = "",
     ) -> _VoiceInfo:
         if not voices:
             return _VoiceInfo(voice_id="", name="", gender=gender, age_group=age_group)
@@ -2269,34 +2810,35 @@ class ChapterDirector:
                 else:
                     pool = elder
 
-        persona_tags = tuple(_as_str_list(persona_tags))
-        allow_dialect = "方言" in persona or "口音" in persona
-        child_fallback = age_group == "child" and not any(
-            voice.age_group == "child" for voice in pool
-        )
-
-        def score(voice: _VoiceInfo) -> int:
-            value = self._voice_profile_score(
-                voice,
-                age_group=age_group,
-                persona=persona,
-                persona_tags=persona_tags,
-                elder_fallback=elder_fallback,
-                allow_dialect=allow_dialect,
-                child_fallback=child_fallback,
-            )
-            if voice.voice_id in blocked:
-                value -= 1000
-            value -= used_counts.get(voice.voice_id, 0) * 15
-            return value
-
-        return max(
+        ranked = rank_voices_for_character(
             pool,
-            key=lambda voice: (
-                score(voice),
-                -used_counts.get(voice.voice_id, 0),
-            ),
+            gender=gender,
+            age_group=age_group,
+            persona=persona,
+            persona_tags=tuple(_as_str_list(persona_tags)),
+            timbre_tags=tuple(_as_str_list(timbre_tags)),
+            chapter_genre=chapter_genre,
+            narrator_id=narrator_id,
+            exclude_ids=exclude_ids,
+            chapter_used_voices=chapter_used_voices,
+            used_counts=used_counts,
+            is_system_character=is_system_character,
+            elder_fallback=elder_fallback,
         )
+        if not ranked:
+            return _VoiceInfo(
+                voice_id="", name="", gender=gender, age_group=age_group
+            )
+        chosen = ranked[0]
+        if chosen.voice_id in blocked:
+            logger.warning(
+                "Same-chapter voice pool exhausted for gender=%s age=%s; "
+                "reusing %s",
+                gender,
+                age_group,
+                chosen.voice_id,
+            )
+        return chosen.voice
 
     def _route_generic_voice(
         self,
@@ -2364,6 +2906,10 @@ class ChapterDirector:
         narrator = self._resolve_narrator(
             voices, defaults, narrator_voice_id, narrator_voice_name
         )
+        self._chapter_genre = _normalize_genre(
+            getattr(self, "_last_llm_chapter_genre", ""),
+            getattr(self, "_chapter_style_preset", "default"),
+        )
         stage_a_table = dict(getattr(self, "_stage_a_table", {}) or {})
         stage_a_by_fold = {
             name.casefold(): character for name, character in stage_a_table.items()
@@ -2391,6 +2937,7 @@ class ChapterDirector:
                         ageGroup=character.age_group or "adult",
                         persona=character.persona,
                         personaTags=list(character.persona_tags),
+                        timbreTags=list(character.timbre_tags),
                         aliases=list(character.aliases),
                         lineCount=0,
                         lastSeenChapterIndex=chapter_index,
@@ -2400,16 +2947,20 @@ class ChapterDirector:
             entry = cast[entry_index]
             if entry.gender not in {"M", "F"} and character.gender in {"M", "F"}:
                 entry.gender = character.gender
-            if character.age_group in {"elder", "youth"} and entry.ageGroup not in {
-                "elder",
-                "youth",
-            }:
+            if (
+                character.age_group in {"child", "youth", "middle", "elder"}
+                and (entry.ageGroup or "") in {"", "adult"}
+            ):
                 entry.ageGroup = character.age_group
             if not entry.persona and character.persona:
                 entry.persona = character.persona
             if character.persona_tags:
                 entry.personaTags = _merge_unique_tags(
                     entry.personaTags, character.persona_tags
+                )
+            if character.timbre_tags:
+                entry.timbreTags = _merge_unique_tags(
+                    entry.timbreTags, character.timbre_tags
                 )
             for alias in character.aliases:
                 if alias and alias.casefold() != entry.name.casefold() and all(
@@ -2478,6 +3029,8 @@ class ChapterDirector:
                         entry.personaTags, _attr(entry, "tags", default=[])
                     )
                 ),
+                timbre_tags=tuple(_as_str_list(entry.timbreTags)),
+                chapter_genre=getattr(self, "_chapter_genre", ""),
             )
             if fallback.voice_id:
                 entry.voice_id = fallback.voice_id
@@ -2576,6 +3129,18 @@ class ChapterDirector:
 
             entry_index = _find_cast_index(cast, key)
             if entry_index < 0:
+                stage_age_group = (
+                    stage_character.age_group if stage_character is not None else ""
+                )
+                if (
+                    chapter_age == "adult"
+                    and stage_age_group in {"child", "youth", "middle", "elder"}
+                ):
+                    # A generic "adult" chapter vote must not erase the more
+                    # specific age extracted by Stage A.
+                    new_age_group = stage_age_group
+                else:
+                    new_age_group = chapter_age or stage_age_group or "adult"
                 new_entry = CastEntry(
                     name=key,
                     gender=chapter_gender
@@ -2586,13 +3151,7 @@ class ChapterDirector:
                         and stage_character.gender in {"M", "F"}
                         else "U"
                     ),
-                    ageGroup=chapter_age
-                    or (
-                        stage_character.age_group
-                        if stage_character is not None
-                        else ""
-                    )
-                    or "adult",
+                    ageGroup=new_age_group,
                     persona=chapter_persona
                     or (
                         stage_character.persona
@@ -2600,6 +3159,9 @@ class ChapterDirector:
                         else ""
                     ),
                     personaTags=list(stage_character.persona_tags)
+                    if stage_character is not None
+                    else [],
+                    timbreTags=list(stage_character.timbre_tags)
                     if stage_character is not None
                     else [],
                     aliases=list(stage_character.aliases)
@@ -2716,13 +3278,19 @@ class ChapterDirector:
                 ]:
                     entry.genderConfidence = computed_confidence
 
-            if chapter_age:
+            if chapter_age and (
+                chapter_age != "adult" or (entry.ageGroup or "") in {"", "adult"}
+            ):
                 entry.ageGroup = chapter_age
             if chapter_persona:
                 entry.persona = chapter_persona
             if stage_character is not None and stage_character.persona_tags:
                 entry.personaTags = _merge_unique_tags(
                     entry.personaTags, stage_character.persona_tags
+                )
+            if stage_character is not None and stage_character.timbre_tags:
+                entry.timbreTags = _merge_unique_tags(
+                    entry.timbreTags, stage_character.timbre_tags
                 )
             entry.lineCount += len(members)
             entry.lastSeenChapterIndex = max(
@@ -2831,6 +3399,8 @@ class ChapterDirector:
                             persona=entry.persona,
                             persona_tags=early_tags,
                             allow_dialect=early_dialect,
+                            timbre_tags=tuple(entry.timbreTags),
+                            chapter_genre=getattr(self, "_chapter_genre", ""),
                         )
 
                     current_score = early_score(existing_voice)
@@ -2980,9 +3550,14 @@ class ChapterDirector:
                 _format_known_character(entry)
                 for entry in _select_active_cast(cast, chapter_index, body_text)
             ]
-            roster = self._build_casting_roster(
-                voices, narrator_id=narrator.voice_id, cast=cast
-            )
+            # Second funnel layer: once Stage A has produced a fixed chapter
+            # casting table, Stage B no longer needs the full voice roster.
+            if self._chapter_casting_prompt:
+                roster = ""
+            else:
+                roster = self._build_casting_roster(
+                    voices, narrator_id=narrator.voice_id, cast=cast
+                )
             context_block = self._build_prev_context_block(prev_tail_paragraphs)
             window_texts: list[str] = []
             for window_index, (lines, _indices) in enumerate(windows):
@@ -3085,6 +3660,32 @@ class ChapterDirector:
             if 0 <= index < len(spans) and spans[index].is_dialogue
         }
 
+    def _casting_funnel_voice_count(
+        self, voices: Sequence[_VoiceInfo], narrator_id: str = ""
+    ) -> int:
+        narrator = _as_str(narrator_id).strip()
+        count = 0
+        for index, raw in enumerate(voices):
+            voice = _coerce_scoring_voice(raw, index)
+            if voice is None:
+                continue
+            if not voice.voice_id or voice.voice_id == narrator:
+                continue
+            if _is_narrator_voice(voice) or _is_system_ai_voice(voice):
+                continue
+            count += 1
+        return count
+
+    def _casting_funnel_enabled(
+        self, voices: Sequence[_VoiceInfo], narrator_id: str = ""
+    ) -> bool:
+        threshold = int(
+            getattr(self.config, "casting_funnel_threshold", 40) or 40
+        )
+        return (
+            self._casting_funnel_voice_count(voices, narrator_id) > threshold
+        )
+
     async def _maybe_run_stage_a(
         self,
         spans: Sequence[DirectedSpan],
@@ -3107,6 +3708,13 @@ class ChapterDirector:
         if not batches:
             return False
 
+        normalized_voices: list[_VoiceInfo] = []
+        for voice_index, raw_voice in enumerate(voices):
+            voice_info = _coerce_scoring_voice(raw_voice, voice_index)
+            if voice_info is not None:
+                normalized_voices.append(voice_info)
+        voices = normalized_voices
+
         known_characters: list[str] = []
         for entry in _select_active_cast(cast, chapter_index, body_text):
             if entry.name == GENERIC_SPEAKER:
@@ -3114,16 +3722,21 @@ class ChapterDirector:
             if sanitize_character_name(entry.name) is None:
                 continue
             known_characters.append(_format_known_character(entry))
-        roster = self._build_casting_roster(
-            voices,
-            narrator_id=narrator_id,
-            cast=cast,
-            limit_per_gender=None,
-            max_desc_chars=None,
-        )
+        if self._casting_funnel_enabled(voices, narrator_id):
+            # First funnel layer: do not inject the full voice roster; Stage A
+            # only extracts the character profile and chapter genre.
+            roster = ""
+        else:
+            roster = self._build_casting_roster(
+                voices,
+                narrator_id=narrator_id,
+                cast=cast,
+                limit_per_gender=None,
+                max_desc_chars=None,
+            )
 
         cards: list[_StageACharacter] = []
-        previous_mode = self._llm_prompt_mode
+        previous_mode = getattr(self, "_llm_prompt_mode", _LLM_STAGE_B)
         for batch in batches:
             self._llm_prompt_mode = _LLM_STAGE_A
             try:
@@ -3145,6 +3758,11 @@ class ChapterDirector:
                 card = _coerce_stage_a_card(raw)
                 if card is not None:
                     cards.append(card)
+
+        self._chapter_genre = _normalize_genre(
+            getattr(self, "_last_llm_chapter_genre", ""),
+            getattr(self, "_chapter_style_preset", "default"),
+        )
 
         if not cards:
             logger.warning(
@@ -3190,6 +3808,8 @@ class ChapterDirector:
                         else "U",
                         ageGroup=card.age_group or "adult",
                         persona=card.persona,
+                        personaTags=list(card.persona_tags),
+                        timbreTags=list(card.timbre_tags),
                         aliases=list(card.aliases),
                         lineCount=0,
                         lastSeenChapterIndex=chapter_index,
@@ -3284,6 +3904,14 @@ class ChapterDirector:
             merged.gender = gender
             merged.ageGroup = age_group
             merged.persona = persona
+            if card.persona_tags:
+                merged.personaTags = _merge_unique_tags(
+                    merged.personaTags, card.persona_tags
+                )
+            if card.timbre_tags:
+                merged.timbreTags = _merge_unique_tags(
+                    merged.timbreTags, card.timbre_tags
+                )
             merged.lineCount = sum(entry.lineCount for entry in entries)
             merged.lockedByUser = any(entry.lockedByUser for entry in entries)
             merged.lastSeenChapterIndex = max(
@@ -3384,6 +4012,8 @@ class ChapterDirector:
                     chapter_used_voices=used,
                     is_system_character=is_system_character,
                     persona_tags=card.persona_tags,
+                    timbre_tags=card.timbre_tags,
+                    chapter_genre=getattr(self, "_chapter_genre", ""),
                 )
                 chosen = picked.voice_id
             card.voice_id = chosen
@@ -3464,7 +4094,7 @@ class ChapterDirector:
                     lines.append("下文：" + " / ".join(after))
         lines.append(
             '请输出 JSON 对象 {"items":[{"q":编号,"is_dialogue":true,'
-            '"speaker":"角色名","gender":"M/F/U","age":"youth/adult/elder",'
+            '"speaker":"角色名","gender":"M/F/U","age":"child/youth/adult/middle/elder",'
             '"emotion":"","vocal":""}]}'
         )
         return "\n".join(lines)
@@ -3712,16 +4342,23 @@ class ChapterDirector:
             "【前章末尾上下文（只读，请勿为以下行输出编号）】，这些内容仅作指代参考，"
             "禁止为只读区内容输出任何条目。\n"
             "为对白判断：q、is_dialogue(true/false)、speaker(角色名)、"
-            "gender(严格 M/F/U)、age(youth/adult/elder)、"
+            "gender(严格 M/F/U)、age(child/youth/adult/middle/elder)、"
             "persona(15字内人设声线)、voice_id(从候选音色库中严格按性别选最贴合人设的"
-            "voice_id)、emotion(12字内语气指令，纯平淡句必须为空 \"\")、"
+            "voice_id)、emotion(15字内声学/发声指令，中性句必须为空 \"\")、"
+            "emotion_level(仅限 \"none\" / \"mild\" / \"strong\")、"
             "vocal(仅限 \"\" / \"笑\" / \"叹气\" / \"咳嗽\" / \"清嗓子\")、"
             "pauseAfterMs(可选，80-1200 整数毫秒)。\n"
-            "emotion 默认输出空字符串 \"\"：普通对白、陈述、正常问答、寒暄闲聊、"
-            "理性分析（例如 好奇追问、冷静分析、若有所思、疑惑追问、平淡随意、"
-            "理所当然）一律输出 \"\"；只有在强烈情绪波动（愤怒、悲伤、恐惧、嘲讽、"
-            "狂喜、抽泣）或特殊发声方式（耳语、压低声音、颤抖、喊叫）时，"
-            "才填写 12 字以内的简洁中文语气指令。\n"
+            "emotion_level 判定：\"none\" 用于中性陈述、信息交换、过渡句"
+            "（emotion 必须为空 \"\"）；\"mild\" 用于调侃、反问、不屑、轻声提醒、"
+            "无奈、急切、温和安抚、警惕试探等轻中度情绪；\"strong\" 用于暴怒、"
+            "悲痛、惊恐、狂喜、嘲讽冷笑、哭腔、耳语压迫等强烈情绪或特殊发声。\n"
+            "克制触发约束：不要给普通叙事推进的对白强行加戏，仅当语气有明确态度"
+            "转折或情绪起伏时才给 mild；整章需要加情绪（mild + strong）的对白"
+            "宜控制在有戏剧张力的关键句上，其余一律 none 且 emotion 留空。\n"
+            "emotion 严禁输出抽象心理词（如“心情复杂”“内心波涛汹涌”"
+            "“百感交集”），必须是 15 字以内、可直接听见的声学/发声指令，"
+            "落到语速、音量、音调、气声等可听特征，例如“语速略快，带着急促质问”"
+            "“压低嗓音，语调微冷带轻嗤”“语气轻快上扬，略带调侃”。\n"
             "新角色优先从候选音色库中未标注 [已用: ...] 的同性别音色中选择，"
             "严禁男选女或女选男；已知角色优先复用原名和已绑定的 voice_id。\n"
         )
@@ -3740,14 +4377,18 @@ class ChapterDirector:
             system_prompt += chapter_casting_prompt + "\n"
         system_prompt += (
             "严格输出 JSON 对象：{\"items\": [...]}，不要输出任何额外解释。"
-            "示例（普通对白 emotion/vocal 留空，仅强烈情绪或特殊发声才填写）：\n"
+            "示例（三条分别覆盖 none / mild / strong）：\n"
             '{"items":['
             '{"q":0,"is_dialogue":true,"speaker":"林凡","gender":"M",'
             '"age":"youth","persona":"沉稳青年男","voice_id":"voc_xxx",'
-            '"emotion":"","vocal":""},'
+            '"emotion":"","emotion_level":"none","vocal":""},'
             '{"q":1,"is_dialogue":true,"speaker":"苏瑶","gender":"F",'
             '"age":"adult","persona":"清冷少女","voice_id":"voc_yyy",'
-            '"emotion":"愤怒质问","vocal":""}]}'
+            '"emotion":"语气轻快上扬，略带调侃","emotion_level":"mild","vocal":""},'
+            '{"q":2,"is_dialogue":true,"speaker":"苏瑶","gender":"F",'
+            '"age":"adult","persona":"清冷少女","voice_id":"voc_yyy",'
+            '"emotion":"压低嗓音，语调微冷带轻嗤","emotion_level":"strong",'
+            '"vocal":""}]}'
         )
         return system_prompt
 
@@ -3758,11 +4399,21 @@ class ChapterDirector:
     ) -> str:
         system_prompt = (
             "你是中文有声书剧本导演。请通读全章正文，提取本章全部出场人物，"
-            "并只输出 JSON 对象 {\"characters\": [...]}，不要输出额外解释。\n"
+            "并只输出 JSON 对象 {\"characters\": [...], \"chapter_genre\": \"古风\"}，"
+            "不要输出额外解释。\n"
+            "顶层可选字段 chapter_genre，仅限：古风/都市/悬疑/轻小说/科幻/历史/通用。\n"
             "每个角色字段：name(标准名)、aliases(别名数组)、"
-            "gender(严格 M/F/U)、gender_confidence(0-1 浮点)、gender_evidence、"
-            "age(youth/adult/elder)、persona(15字内人设声线)、persona_tags(数组)、"
-            "is_minor(布尔)、voice_id(从候选音色库中按性别选择)。\n"
+            "gender(严格 M/F/U)、gender_confidence(0-1 浮点)、"
+            "gender_evidence(必须引用正文依据，无依据留空)、"
+            "age(child/youth/adult/middle/elder 五档)、"
+            "persona(15字内人设声线)、persona_tags(2-4个气质词数组)、"
+            "timbre_tags(1-3个声学质感词数组)、"
+            "role_importance(lead/supporting/minor)、is_minor(布尔)"
+        )
+        if roster:
+            system_prompt += "、voice_id(从候选音色库中按性别选择)"
+        system_prompt += (
+            "。\n"
             "同一角色的别名合并进 aliases，优先使用正文中最完整的标准名。\n"
             "泛指角色或戏份极少的龙套（例如 黑袍老者、店小二、粗豪大汉）"
             "必须标记 is_minor:true；性别必须有正文依据，无法判断时填 U。\n"
@@ -3777,12 +4428,18 @@ class ChapterDirector:
             system_prompt += "候选音色库（完整非旁白列表）：\n" + roster + "\n"
         system_prompt += (
             "严格输出 JSON 对象：{\"characters\": [...]}。"
-            "示例：{\"characters\":[{\"name\":\"李青君\",\"aliases\":[\"青君\"],"
+            "示例：{\"chapter_genre\":\"古风\",\"characters\":["
+            "{\"name\":\"李青君\",\"aliases\":[\"青君\"],"
             "\"gender\":\"M\",\"gender_confidence\":0.9,"
-            "\"gender_evidence\":\"他/少年\",\"age\":\"youth\","
-            "\"persona\":\"清冷少年\",\"persona_tags\":[\"清冷\"],"
-            "\"is_minor\":false,\"voice_id\":\"voc_xxx\"}]}"
+            "\"gender_evidence\":\"他/少年\",\"age\":\"middle\","
+            "\"persona\":\"清冷中年剑客\","
+            "\"persona_tags\":[\"清冷\",\"沉稳\"],"
+            "\"timbre_tags\":[\"低沉\",\"沙哑\"],"
+            "\"role_importance\":\"lead\",\"is_minor\":false"
         )
+        if roster:
+            system_prompt += ",\"voice_id\":\"voc_xxx\""
+        system_prompt += "}]}"
         return system_prompt
 
     async def _call_llm(
@@ -3955,6 +4612,19 @@ class ChapterDirector:
         content = self._extract_llm_content(response)
         if content is None:
             return [], True
+        cleaned = _strip_markdown_json(content)
+        if cleaned:
+            try:
+                parsed_payload = json.loads(cleaned)
+            except (TypeError, ValueError):
+                parsed_payload = None
+            if isinstance(parsed_payload, Mapping):
+                for genre_key in ("chapter_genre", "chapterGenre", "genre"):
+                    if genre_key in parsed_payload:
+                        genre_value = _as_str(parsed_payload.get(genre_key))
+                        if genre_value:
+                            self._last_llm_chapter_genre = genre_value
+                        break
         return _parse_attributions_payload(content)
 
     def _llm_response_retryable(self, response: Any, parsed: Sequence[Any]) -> bool:
@@ -3990,13 +4660,25 @@ class ChapterDirector:
             span = spans[quote_index]
             has_emotion_key = ("emotion" in raw) or ("emotionInstruction" in raw)
             emotion = _as_str(raw.get("emotion", raw.get("emotionInstruction")))
+            raw_level = _as_str(
+                raw.get("emotion_level", raw.get("emotionLevel"))
+            ).lower()
+            if raw_level not in {"none", "mild", "strong"}:
+                raw_level = ""
+            if raw_level == "none":
+                emotion = ""
+            enable_mild_emotions = bool(
+                getattr(self.config, "enable_mild_emotions", True)
+            )
             if bool(
                 getattr(self.config, "filter_neutral_emotions", True)
-            ) and _is_neutral_emotion(emotion):
+            ) and _is_neutral_emotion(
+                emotion, enable_mild_emotions=enable_mild_emotions
+            ):
                 emotion = ""
             if emotion:
                 span.emotion = emotion
-            elif has_emotion_key:
+            elif has_emotion_key or raw_level == "none":
                 span.emotion = ""
             vocal_tag = sanitize_vocal_tag(
                 _as_str(
@@ -4005,6 +4687,24 @@ class ChapterDirector:
             )
             if vocal_tag:
                 span.vocal_tag = vocal_tag
+            if span.emotion:
+                if raw_level == "strong" or (
+                    raw_level == "mild" and enable_mild_emotions
+                ):
+                    span.emotion_level = raw_level
+                elif any(
+                    marker in span.emotion
+                    for marker in _EMOTION_PROTECTIVE_MARKERS
+                ):
+                    span.emotion_level = "strong"
+                else:
+                    span.emotion_level = (
+                        "mild" if enable_mild_emotions else "strong"
+                    )
+            elif not span.vocal_tag and not any(
+                tag in (span.text or "") for tag in OFFICIAL_VOCAL_TAGS
+            ):
+                span.emotion_level = "none"
             pause_after_ms = _coerce_pause_ms(
                 raw.get("pauseAfterMs", raw.get("pause_after_ms"))
             )
@@ -4148,6 +4848,8 @@ __all__ = [
     "ChapterDirector",
     "GENERIC_SPEAKER",
     "NARRATOR",
+    "ScoredVoiceCandidate",
     "compute_segment_seed",
+    "rank_voices_for_character",
     "sanitize_character_name",
 ]

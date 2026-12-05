@@ -8,7 +8,13 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-TASK_KINDS = ("batch_regen", "cast_regen_all", "bake_voices", "export_audio")
+TASK_KINDS = (
+    "batch_regen",
+    "cast_regen_all",
+    "bake_voices",
+    "export_audio",
+    "import_voice_pack",
+)
 TASK_STATUSES = ("queued", "running", "completed", "failed", "cancelled")
 
 _TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})

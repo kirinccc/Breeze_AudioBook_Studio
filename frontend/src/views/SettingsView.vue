@@ -47,6 +47,11 @@ interface SettingsForm {
   director_prefetch_chapters: number;
   max_segment_chars: number;
   max_quality_retries: number;
+  output_tempo: number;
+  pause_scale: number;
+  mild_dialogue_cfg: number;
+  enable_mild_emotions: boolean;
+  casting_funnel_threshold: number;
   asr_check_mode: string;
   port: number;
   minimize_to_tray: boolean;
@@ -97,6 +102,11 @@ const form = reactive<SettingsForm>({
   director_prefetch_chapters: 1,
   max_segment_chars: 150,
   max_quality_retries: 3,
+  output_tempo: 1.08,
+  pause_scale: 0.85,
+  mild_dialogue_cfg: 1.7,
+  enable_mild_emotions: true,
+  casting_funnel_threshold: 40,
   asr_check_mode: "off",
   port: 8081,
   minimize_to_tray: true,
@@ -178,6 +188,16 @@ function clampInt(
   return Math.min(max, Math.max(min, Math.round(parsed)));
 }
 
+function clampFloat(
+  value: unknown,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  const parsed = toNumber(value, fallback);
+  return Math.min(max, Math.max(min, parsed));
+}
+
 function applyConfig(config: DesktopConfigValues): void {
   form.tts_provider = String(config.tts_provider ?? "breeze-cpp");
   if (form.tts_provider !== "openai-compat") {
@@ -208,6 +228,21 @@ function applyConfig(config: DesktopConfigValues): void {
   );
   form.max_segment_chars = clampInt(config.max_segment_chars, 20, 2000, 150);
   form.max_quality_retries = clampInt(config.max_quality_retries, 0, 10, 3);
+  form.output_tempo = clampFloat(config.output_tempo, 0.85, 1.25, 1.08);
+  form.pause_scale = clampFloat(config.pause_scale, 0.5, 1.5, 0.85);
+  form.mild_dialogue_cfg = clampFloat(
+    config.mild_dialogue_cfg,
+    1.2,
+    2.2,
+    1.7,
+  );
+  form.enable_mild_emotions = config.enable_mild_emotions !== false;
+  form.casting_funnel_threshold = clampInt(
+    config.casting_funnel_threshold,
+    1,
+    Number.MAX_SAFE_INTEGER,
+    40,
+  );
   form.asr_check_mode = ["off", "selective", "all"].includes(
     String(config.asr_check_mode ?? ""),
   )
@@ -395,6 +430,16 @@ function buildPatch(): Record<string, unknown> {
     ),
     max_segment_chars: clampInt(form.max_segment_chars, 20, 2000, 150),
     max_quality_retries: clampInt(form.max_quality_retries, 0, 10, 3),
+    output_tempo: clampFloat(form.output_tempo, 0.85, 1.25, 1.08),
+    pause_scale: clampFloat(form.pause_scale, 0.5, 1.5, 0.85),
+    mild_dialogue_cfg: clampFloat(form.mild_dialogue_cfg, 1.2, 2.2, 1.7),
+    enable_mild_emotions: form.enable_mild_emotions,
+    casting_funnel_threshold: clampInt(
+      form.casting_funnel_threshold,
+      1,
+      Number.MAX_SAFE_INTEGER,
+      40,
+    ),
     asr_check_mode: form.asr_check_mode,
     port: clampInt(form.port, 1, 65535, 8081),
     theme: appStore.theme,
@@ -1179,7 +1224,140 @@ onMounted(() => {
           </div>
         </section>
 
-        <!-- 4. 局域网与桌面行为 -->
+        <!-- 4. 生成与节奏调优（V3 热生效参数） -->
+        <section class="ink-card">
+          <header
+            class="flex flex-wrap items-center gap-2 border-b border-ink-line px-4 py-2.5"
+          >
+            <h3 class="text-sm font-semibold">生成与节奏调优</h3>
+            <p class="text-[11px] text-ink-secondary">
+              语速、停顿与情绪表演的 V3 热生效参数
+            </p>
+          </header>
+          <div class="grid gap-4 p-4 lg:grid-cols-2">
+            <div class="field">
+              <div class="field-head">
+                <span class="field-label">全局语速倍率</span>
+                <span class="tier-pill">即时生效</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <input
+                  v-model.number="form.output_tempo"
+                  type="range"
+                  min="0.85"
+                  max="1.25"
+                  step="0.01"
+                  class="range-input min-w-0 flex-1"
+                  aria-label="全局语速倍率"
+                />
+                <input
+                  v-model.number="form.output_tempo"
+                  type="number"
+                  min="0.85"
+                  max="1.25"
+                  step="0.01"
+                  class="ink-input font-mono-num w-24 text-[12px]"
+                />
+              </div>
+              <p class="helper">
+                无变调后期语速倍率（基于原生 PCM 质检），默认 1.08。
+              </p>
+            </div>
+
+            <div class="field">
+              <div class="field-head">
+                <span class="field-label">停顿缩放系数</span>
+                <span class="tier-pill">即时生效</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <input
+                  v-model.number="form.pause_scale"
+                  type="range"
+                  min="0.5"
+                  max="1.5"
+                  step="0.05"
+                  class="range-input min-w-0 flex-1"
+                  aria-label="停顿缩放系数"
+                />
+                <input
+                  v-model.number="form.pause_scale"
+                  type="number"
+                  min="0.5"
+                  max="1.5"
+                  step="0.05"
+                  class="ink-input font-mono-num w-24 text-[12px]"
+                />
+              </div>
+              <p class="helper">
+                非标题分句停顿缩放系数（按 20ms 量化），默认 0.85。
+              </p>
+            </div>
+
+            <div class="field">
+              <div class="field-head">
+                <span class="field-label">轻中度情绪对白 CFG</span>
+                <span class="tier-pill">即时生效</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <input
+                  v-model.number="form.mild_dialogue_cfg"
+                  type="range"
+                  min="1.2"
+                  max="2.2"
+                  step="0.05"
+                  class="range-input min-w-0 flex-1"
+                  aria-label="轻中度情绪对白 CFG"
+                />
+                <input
+                  v-model.number="form.mild_dialogue_cfg"
+                  type="number"
+                  min="1.2"
+                  max="2.2"
+                  step="0.05"
+                  class="ink-input font-mono-num w-24 text-[12px]"
+                />
+              </div>
+              <p class="helper">轻中度情绪对白 CFG 强度，默认 1.7。</p>
+            </div>
+
+            <div class="field">
+              <div class="field-head">
+                <span class="field-label">选角漏斗阈值</span>
+                <span class="tier-pill">即时生效</span>
+              </div>
+              <input
+                v-model.number="form.casting_funnel_threshold"
+                type="number"
+                min="1"
+                step="1"
+                class="ink-input font-mono-num w-40 text-[12px]"
+              />
+              <p class="helper">
+                可用角色音色数量超过该值后，自动启用两层漏斗选角，默认 40。
+              </p>
+            </div>
+
+            <div
+              class="flex items-center justify-between gap-3 rounded border border-ink-line px-3 py-2 lg:col-span-2"
+            >
+              <div class="min-w-0">
+                <p class="text-xs text-ink-text">启用轻中度声学表演</p>
+                <p class="helper mt-0.5">
+                  开启后导演可为对白输出轻中度声学表演指令，默认开启。
+                </p>
+              </div>
+              <div class="flex shrink-0 items-center gap-2">
+                <span class="tier-pill">即时生效</span>
+                <InkSwitch
+                  v-model="form.enable_mild_emotions"
+                  aria-label="启用轻中度声学表演"
+                />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. 局域网与桌面行为 -->
         <section class="ink-card">
           <header
             class="flex flex-wrap items-center gap-2 border-b border-ink-line px-4 py-2.5"
@@ -1343,6 +1521,13 @@ onMounted(() => {
   color: var(--ink-text-secondary);
   font-size: 11px;
   line-height: 1.5;
+}
+
+.range-input {
+  width: 100%;
+  min-width: 0;
+  accent-color: var(--studio-accent);
+  cursor: pointer;
 }
 
 .tier-pill {

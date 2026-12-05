@@ -108,7 +108,42 @@ export interface CastEntry {
   genderConfidence: string;
   genderVotes: Record<string, number>;
   personaTags: string[];
+  timbreTags?: string[];
   castStabilized: boolean;
+}
+
+export interface CastSampleLineItem {
+  segmentId: string;
+  text: string;
+  emotion: string;
+}
+
+export interface CastVoiceRecommendation {
+  voice_id: string;
+  name: string;
+  score: number;
+  reasons: string[];
+  occupiedBy: string[];
+}
+
+export interface CastRecommendationsResponse {
+  bookHash: string;
+  character: {
+    name: string;
+    gender: string;
+    ageGroup: string;
+    persona: string;
+    personaTags: string[];
+    timbreTags: string[];
+    voice_id: string;
+    voiceName: string;
+    lockedByUser: boolean;
+    isEphemeral: boolean;
+    isNarrator: boolean;
+  };
+  sampleLines: CastSampleLineItem[];
+  chapterUsedVoices: Record<string, string[]>;
+  recommendations: CastVoiceRecommendation[];
 }
 
 export interface BookCastPayload {
@@ -135,6 +170,25 @@ export interface VoiceProfile {
   default_cfg?: number | null;
   sample_text?: string;
   has_sample?: boolean;
+  timbre_tags?: string[];
+  persona_tags?: string[];
+  genres?: string[];
+  base_cps?: number | null;
+  pack_name?: string;
+}
+
+export interface VoiceFacetItem {
+  value: string;
+  count: number;
+}
+
+export interface VoiceCatalogFacetsResponse {
+  gender: VoiceFacetItem[];
+  age: VoiceFacetItem[];
+  genres: VoiceFacetItem[];
+  timbre_tags: VoiceFacetItem[];
+  persona_tags: VoiceFacetItem[];
+  pack_name: VoiceFacetItem[];
 }
 
 export interface DefaultVoicePreset {
@@ -198,6 +252,11 @@ export interface DesktopConfigValues {
   opus_compression_level?: number;
   director_prefetch_chapters?: number;
   segment_flush_interval?: number;
+  output_tempo?: number;
+  pause_scale?: number;
+  mild_dialogue_cfg?: number;
+  enable_mild_emotions?: boolean;
+  casting_funnel_threshold?: number;
   asr_check_mode?: string;
   asr_check_enabled?: boolean;
   asr_check_model?: string;
@@ -411,6 +470,9 @@ export interface BatchRegenRequest {
 export interface CastRegenAllRequest {
   voiceId?: string;
   contentDigests?: string[];
+  scope?: "chapter" | "book";
+  contentDigest?: string;
+  lockCast?: boolean;
 }
 
 export interface BakeDefaultVoicesRequest {
@@ -457,6 +519,11 @@ export interface PatchVoiceRequest {
   favorite?: boolean;
   default_cfg?: number | null;
   sample_text?: string;
+  timbre_tags?: string[];
+  persona_tags?: string[];
+  genres?: string[];
+  base_cps?: number | null;
+  pack_name?: string;
 }
 
 export interface SavePreviewVoiceRequest {
@@ -478,6 +545,7 @@ export interface AuditionBatchRequest {
   instruction?: string;
   cfgScale?: number | null;
   seed?: number | null;
+  applyTempo?: boolean;
 }
 
 export interface ImportEnqueueRequest {
@@ -684,6 +752,7 @@ export interface PlaygroundSynthesizeRequest {
   cfgScale?: number | null;
   seed?: number | null;
   format?: "opus" | "mp3" | "wav";
+  applyTempo?: boolean;
 }
 
 export interface PlaygroundSynthesizeResponse {
@@ -1502,6 +1571,22 @@ export const api = {
       );
     },
 
+    castRecommendations(
+      bookHash: string,
+      characterName: string,
+      params?: { contentDigest?: string; limit?: number },
+    ): Promise<CastRecommendationsResponse> {
+      const query = queryString({
+        content_digest: params?.contentDigest,
+        limit: params?.limit,
+      });
+      return apiJson<CastRecommendationsResponse>(
+        `/api/desktop/books/${enc(bookHash)}/cast/${enc(
+          characterName,
+        )}/recommendations${query}`,
+      );
+    },
+
     regenCast(
       bookHash: string,
       characterName: string,
@@ -1529,12 +1614,41 @@ export const api = {
       return apiJson<DefaultVoicesResponse>("/api/desktop/voices/defaults");
     },
 
+    voiceFacets(): Promise<VoiceCatalogFacetsResponse> {
+      return apiJson<VoiceCatalogFacetsResponse>("/api/desktop/voices/facets");
+    },
+
     bakeDefaultVoices(
       payload: BakeDefaultVoicesRequest = {},
     ): Promise<DesktopTask> {
       return apiJson<DesktopTask>("/api/desktop/voices/defaults/bake", {
         method: "POST",
         body: JSON.stringify(payload),
+      });
+    },
+
+    importVoicePack(payload: {
+      file?: Blob;
+      packPath?: string;
+      force?: boolean;
+    }): Promise<DesktopTask> {
+      if (payload.file) {
+        const form = new FormData();
+        form.append("file", payload.file);
+        if (payload.force !== undefined) {
+          form.append("force", String(payload.force));
+        }
+        return apiJson<DesktopTask>("/api/desktop/voices/import-pack", {
+          method: "POST",
+          body: form,
+        });
+      }
+      return apiJson<DesktopTask>("/api/desktop/voices/import-pack", {
+        method: "POST",
+        body: JSON.stringify({
+          packPath: payload.packPath,
+          force: payload.force,
+        }),
       });
     },
 

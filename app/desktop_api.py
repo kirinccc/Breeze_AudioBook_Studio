@@ -17,6 +17,8 @@ import json
 import math
 import re
 import secrets
+import shutil
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -36,6 +38,7 @@ from .config import (
     save_config,
 )
 from .net_utils import detect_lan_ips
+from .pipeline import director, voice_pack_importer
 from .pipeline.audio_post import (
     SAMPLE_RATE,
     concatenate_pcm_with_pauses,
@@ -173,6 +176,29 @@ def _legal_cfg(value: Any) -> float | None:
     except (TypeError, ValueError):
         return None
     return cfg if 1.0 <= cfg <= 4.5 else None
+
+
+def _legal_cps(value: Any) -> float | None:
+    """Return a positive finite characters-per-second value, else ``None``."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        cps = float(value)
+    except (TypeError, ValueError):
+        return None
+    return cps if math.isfinite(cps) and cps > 0 else None
+
+
+def _require_cps(value: Any, *, field: str = "base_cps") -> float | None:
+    """Strictly parse an optional positive CPS value, raising ``ValueError``."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{field} must be a positive number")
+    cps = float(value)
+    if not math.isfinite(cps) or cps <= 0:
+        raise ValueError(f"{field} must be a positive number")
+    return cps
 
 
 def _require_cfg(value: Any, *, field: str = "default_cfg") -> float | None:
@@ -368,6 +394,15 @@ def _voice_profile(voice_store: VoiceStore, entry: dict[str, Any]) -> VoiceProfi
         default_cfg=_legal_cfg(entry.get("default_cfg")),
         sample_text=_text(entry.get("sample_text")),
         has_sample=bool(voice_id) and voice_store.has_sample(voice_id),
+        timbre_tags=_coerce_tags(
+            entry.get("timbre_tags") or entry.get("timbreTags")
+        ),
+        persona_tags=_coerce_tags(
+            entry.get("persona_tags") or entry.get("personaTags")
+        ),
+        genres=_coerce_tags(entry.get("genres")),
+        base_cps=_legal_cps(entry.get("base_cps")),
+        pack_name=_text(entry.get("pack_name") or entry.get("packName")),
     )
 
 
@@ -378,13 +413,199 @@ def _find_preset(voice_id: str) -> Any:
     return None
 
 
-async def _encode_opus(pcm: bytes, rate: int, config: StudioConfig) -> tuple[bytes, int, bytes]:
+async def _encode_opus(
+    pcm: bytes,
+    rate: int,
+    config: StudioConfig,
+    *,
+    tempo: float | None = None,
+) -> tuple[bytes, int, bytes]:
     """Encode PCM/WAV to Ogg/Opus, returning ``(pcm, rate, opus)``."""
     pcm, rate = strip_wav_header_if_needed(pcm, SAMPLE_RATE)
+    resolved_tempo = (
+        float(tempo)
+        if tempo is not None
+        else float(getattr(config, "output_tempo", 1.0) or 1.0)
+    )
     opus = await asyncio.to_thread(
-        postprocess_pcm_to_opus, pcm, rate, ffmpeg_bin=config.ffmpeg_bin
+        postprocess_pcm_to_opus,
+        pcm,
+        rate,
+        ffmpeg_bin=config.ffmpeg_bin,
+        tempo=resolved_tempo,
     )
     return pcm, rate, opus
+
+
+_DEFAULT_AUDITION_LINE = "此事绝无转圜余地，你还是自己掂量清楚吧。"
+
+
+def _cast_match_names(
+    cast_store: CastStore, book_hash: str, character_name: str
+) -> tuple[set[str], list[Any]]:
+    """Return the speaker names to match plus the loaded cast entries."""
+    entries = cast_store.load_cast(book_hash)
+    names: set[str] = {character_name}
+    for entry in entries:
+        if entry.name == character_name or character_name in (entry.aliases or []):
+            names.add(entry.name)
+            for alias in entry.aliases or []:
+                clean = _text(alias)
+                if clean:
+                    names.add(clean)
+    return names, entries
+
+
+def _cast_line_candidates(
+    pack_store: PackStore,
+    book_hash: str,
+    match_names: set[str],
+    *,
+    content_digest: str = "",
+) -> list[tuple[str, dict[str, str]]]:
+    """Collect dialogue lines for ``match_names`` from target and ready chapters."""
+    rows = [
+        row
+        for row in pack_store.get_book_chapters(book_hash)
+        if str(row.get("status") or "") == "ready"
+    ][:20]
+    ordered: list[str] = []
+    wanted = _text(content_digest).lower()
+    if wanted:
+        ordered.append(wanted)
+    for row in rows:
+        digest = _text(row.get("content_digest")).lower()
+        if digest and digest not in ordered:
+            ordered.append(digest)
+
+    found: list[tuple[str, dict[str, str]]] = []
+    for digest in ordered:
+        try:
+            manifest = pack_store.load_manifest(book_hash, digest)
+        except ValueError:
+            continue
+        if not isinstance(manifest, dict):
+            continue
+        for segment in manifest.get("segments") or []:
+            if not isinstance(segment, dict):
+                continue
+            speaker = str(segment.get("speaker") or "").strip()
+            if speaker not in match_names:
+                continue
+            text = str(
+                segment.get("text") or segment.get("ttsText") or ""
+            ).strip()
+            if not text:
+                continue
+            found.append(
+                (
+                    digest,
+                    {
+                        "segmentId": _text(
+                            segment.get("segmentId")
+                            or segment.get("segment_id")
+                        ),
+                        "text": text,
+                        "emotion": _text(segment.get("emotion")),
+                    },
+                )
+            )
+    return found
+
+
+def _preferred_cast_lines(
+    candidates: list[tuple[str, dict[str, str]]], limit: int = 3
+) -> list[dict[str, str]]:
+    """Pick 1-3 lines, preferring 12-45 character dialogue then any valid line."""
+    selected: list[dict[str, str]] = []
+    seen: set[tuple[str, str, str]] = set()
+
+    def add(digest: str, line: dict[str, str]) -> None:
+        key = (digest, line["segmentId"], line["text"])
+        if key in seen:
+            return
+        seen.add(key)
+        selected.append(line)
+
+    for digest, line in candidates:
+        if 12 <= len(line["text"]) <= 45:
+            add(digest, line)
+            if len(selected) >= limit:
+                return selected
+    for digest, line in candidates:
+        add(digest, line)
+        if len(selected) >= limit:
+            break
+    return selected
+
+
+def _narrator_recommendations(
+    voices: list[Any],
+    chapter_used_voices: dict[str, list[str]],
+    limit: int,
+) -> list[dict[str, Any]]:
+    """Rank narrator-capable voices by favourite, match and chapter occupancy."""
+    scored: list[tuple[int, int, dict[str, Any]]] = []
+    for order, voice in enumerate(voices):
+        voice_id = _text(getattr(voice, "voice_id", ""))
+        if not voice_id:
+            continue
+        is_narrator = bool(getattr(voice, "is_narrator", False))
+        marker = " ".join(
+            [
+                str(getattr(voice, "name", "") or ""),
+                str(getattr(voice, "description", "") or ""),
+                str(getattr(voice, "voice_type", "") or ""),
+                str(getattr(voice, "category", "") or ""),
+                *[str(tag) for tag in getattr(voice, "tags", []) or []],
+                *[
+                    str(tag)
+                    for tag in getattr(voice, "persona_tags", []) or []
+                ],
+                *[
+                    str(tag)
+                    for tag in getattr(voice, "timbre_tags", []) or []
+                ],
+            ]
+        ).casefold()
+        narrator_like = is_narrator or any(
+            key in marker for key in ("旁白", "叙述", "讲述", "narrat")
+        )
+        if not narrator_like:
+            continue
+        score = 0
+        reasons: list[str] = []
+        if bool(getattr(voice, "favorite", False)):
+            score += 1000
+            reasons.append("已收藏")
+        if is_narrator:
+            score += 300
+            reasons.append("旁白音色")
+        else:
+            score += 100
+            reasons.append("具备旁白特征")
+        occupied = chapter_used_voices.get(voice_id, [])
+        if occupied:
+            score -= 10000
+            reasons.append("同章音色已被占用：" + "、".join(occupied))
+        else:
+            score += 50
+            reasons.append("当前章节未占用")
+        scored.append(
+            (
+                score,
+                order,
+                {
+                    "voice_id": voice_id,
+                    "name": _text(getattr(voice, "name", ""), voice_id),
+                    "score": score,
+                    "reasons": reasons,
+                    "occupiedBy": list(occupied),
+                },
+            )
+        )
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    return [item[2] for item in scored[:limit]]
 
 
 def _validate_patch_updates(payload: dict[str, Any]) -> dict[str, Any]:
@@ -433,6 +654,47 @@ def _validate_patch_updates(payload: dict[str, Any]) -> dict[str, Any]:
                 status_code=400, detail="tags must be a list of strings"
             )
         updates["tags"] = list(value)
+
+    for field, aliases in (
+        ("timbre_tags", ("timbre_tags", "timbreTags")),
+        ("persona_tags", ("persona_tags", "personaTags")),
+        ("genres", ("genres",)),
+    ):
+        alias = next((key for key in aliases if key in payload), "")
+        if not alias:
+            continue
+        value = payload[alias]
+        if not isinstance(value, list) or any(
+            not isinstance(item, str) for item in value
+        ):
+            raise HTTPException(
+                status_code=400, detail=f"{field} must be a list of strings"
+            )
+        updates[field] = list(value)
+
+    cps_alias = (
+        "base_cps" if "base_cps" in payload else "baseCps"
+        if "baseCps" in payload
+        else ""
+    )
+    if cps_alias:
+        try:
+            updates["base_cps"] = _require_cps(payload[cps_alias])
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    pack_alias = (
+        "pack_name" if "pack_name" in payload else "packName"
+        if "packName" in payload
+        else ""
+    )
+    if pack_alias:
+        value = payload[pack_alias]
+        if not isinstance(value, str):
+            raise HTTPException(
+                status_code=400, detail="pack_name must be a string"
+            )
+        updates["pack_name"] = value
 
     for alias in ("is_narrator", "isNarrator"):
         if alias in payload:
@@ -1329,6 +1591,7 @@ def create_desktop_router() -> APIRouter:
         state = request.app.state
         pack_store: PackStore = state.pack_store
         cast_store: CastStore = state.cast_store
+        voice_store: VoiceStore = state.voice_store
         worker: StudioWorker = state.worker
         manager: DesktopTaskManager = state.task_manager
         body = payload or {}
@@ -1340,17 +1603,71 @@ def create_desktop_router() -> APIRouter:
         if not character_name:
             raise HTTPException(status_code=400, detail="character_name is required")
 
+        if "scope" in body:
+            scope = body.get("scope")
+        else:
+            scope = "book"
+        if not isinstance(scope, str) or scope not in {"chapter", "book"}:
+            raise HTTPException(
+                status_code=400, detail="scope must be 'chapter' or 'book'"
+            )
+        content_digest = _text(body.get("contentDigest")).lower()
+        if scope == "chapter":
+            if not content_digest:
+                raise HTTPException(
+                    status_code=400,
+                    detail="contentDigest is required when scope is 'chapter'",
+                )
+            try:
+                content_digest = pack_store.validate_content_digest(content_digest)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if "lockCast" in body:
+            lock_cast = body.get("lockCast")
+            if not isinstance(lock_cast, bool):
+                raise HTTPException(
+                    status_code=400, detail="lockCast must be a boolean"
+                )
+        else:
+            lock_cast = True
+
+        match_names, cast_entries = _cast_match_names(
+            cast_store, book_hash, character_name
+        )
+        cast_entry = next(
+            (
+                entry
+                for entry in cast_entries
+                if entry.name == character_name
+                or character_name in (entry.aliases or [])
+            ),
+            None,
+        )
+
         voice_id = _text(body.get("voiceId"))
-        if not voice_id:
-            for entry in cast_store.load_cast(book_hash):
-                if entry.name == character_name or character_name in entry.aliases:
-                    voice_id = _text(entry.voice_id)
-                    break
+        if not voice_id and cast_entry is not None:
+            voice_id = _text(cast_entry.voice_id)
         if not voice_id:
             raise HTTPException(
                 status_code=400,
                 detail=f"No voice bound to character: {character_name}",
             )
+
+        if lock_cast and character_name != "旁白" and cast_entry is not None:
+            voice_name = _text(cast_entry.voiceName)
+            for entry in voice_store.load_catalog():
+                if _text(entry.get("voice_id")) == voice_id:
+                    voice_name = _text(entry.get("name"), voice_id)
+                    break
+            else:
+                preset = _find_preset(voice_id)
+                if preset is not None:
+                    voice_name = _text(getattr(preset, "name", ""), voice_id)
+            cast_entry.voice_id = voice_id
+            cast_entry.voiceName = voice_name
+            cast_entry.lockedByUser = True
+            cast_store.save_cast(book_hash, cast_entries)
+            pack_store.invalidate_pending_plans(book_hash)
 
         raw_digests = body.get("contentDigests")
         wanted = (
@@ -1359,25 +1676,42 @@ def create_desktop_router() -> APIRouter:
             else None
         )
         targets: list[tuple[str, str]] = []
-        for row in pack_store.get_book_chapters(book_hash):
-            if str(row.get("status") or "") != "ready":
-                continue
-            digest = _text(row.get("content_digest")).lower()
-            if wanted is not None and digest not in wanted:
-                continue
-            manifest = pack_store.load_manifest(book_hash, digest)
+        if scope == "chapter":
+            manifests = [
+                (content_digest, pack_store.load_manifest(book_hash, content_digest))
+            ]
+        else:
+            manifests = []
+            for row in pack_store.get_book_chapters(book_hash):
+                if str(row.get("status") or "") != "ready":
+                    continue
+                digest = _text(row.get("content_digest")).lower()
+                if wanted is not None and digest not in wanted:
+                    continue
+                manifests.append(
+                    (digest, pack_store.load_manifest(book_hash, digest))
+                )
+        for digest, manifest in manifests:
             if not isinstance(manifest, dict):
                 continue
             for segment in manifest.get("segments") or []:
                 if not isinstance(segment, dict):
                     continue
-                if str(segment.get("speaker") or "") != character_name:
+                if str(segment.get("speaker") or "").strip() not in match_names:
                     continue
                 segment_id = _text(
                     segment.get("segmentId") or segment.get("segment_id")
                 )
                 if segment_id:
                     targets.append((digest, segment_id))
+
+        affected_segments: list[str] = []
+        affected_digests: list[str] = []
+        for digest, segment_id in targets:
+            if segment_id not in affected_segments:
+                affected_segments.append(segment_id)
+            if digest not in affected_digests:
+                affected_digests.append(digest)
 
         async def runner(ctx: TaskContext) -> dict[str, Any]:
             latest_pack_version = 0
@@ -1408,6 +1742,8 @@ def create_desktop_router() -> APIRouter:
                 "voiceId": voice_id,
                 "regenerated": regenerated,
                 "packVersion": latest_pack_version,
+                "affectedSegments": affected_segments,
+                "affectedDigests": affected_digests,
             }
 
         return manager.submit(
@@ -1416,7 +1752,10 @@ def create_desktop_router() -> APIRouter:
             exclusive_inference=True,
             total=len(targets),
             message=f"Regenerating cast: {character_name}",
-            dedupe_key=f"cast_regen_all:{book_hash}:{character_name}",
+            dedupe_key=(
+                f"cast_regen_all:{book_hash}:{character_name}:"
+                f"{scope}:{content_digest}"
+            ),
         )
 
     # ------------------------------------------------------------------
@@ -1437,39 +1776,242 @@ def create_desktop_router() -> APIRouter:
         if not char_name:
             raise HTTPException(status_code=400, detail="character_name is required")
 
-        match_names: set[str] = {char_name}
-        for entry in cast_store.load_cast(book_hash):
-            if entry.name == char_name or char_name in (entry.aliases or []):
-                match_names.add(entry.name)
-                for alias in entry.aliases or []:
-                    clean = _text(alias)
-                    if clean:
-                        match_names.add(clean)
+        match_names, _entries = _cast_match_names(
+            cast_store, book_hash, char_name
+        )
 
         def scan() -> dict[str, Any]:
-            ready_rows = [
-                row
-                for row in pack_store.get_book_chapters(book_hash)
-                if str(row.get("status") or "") == "ready"
-            ][:20]
-            for row in ready_rows:
-                digest = _text(row.get("content_digest")).lower()
-                if not digest:
-                    continue
-                manifest = pack_store.load_manifest(book_hash, digest)
-                if not isinstance(manifest, dict):
-                    continue
-                for seg in manifest.get("segments") or []:
-                    if not isinstance(seg, dict):
-                        continue
-                    if str(seg.get("speaker") or "").strip() not in match_names:
-                        continue
-                    line = str(seg.get("text") or seg.get("ttsText") or "").strip()
-                    if line:
-                        return {"line": line, "contentDigest": digest}
-            return {"line": "", "contentDigest": None}
+            candidates = _cast_line_candidates(
+                pack_store, book_hash, match_names
+            )
+            if not candidates:
+                return {"line": "", "contentDigest": None}
+            digest, line = candidates[0]
+            return {"line": line["text"], "contentDigest": digest}
 
         return await asyncio.to_thread(scan)
+
+    # ------------------------------------------------------------------
+    # 12c. Cast voice recommendations
+    # ------------------------------------------------------------------
+    @router.get("/books/{book_hash}/cast/{character_name}/recommendations")
+    async def cast_recommendations(
+        request: Request,
+        book_hash: str,
+        character_name: str,
+        content_digest: str = "",
+        limit: int = 6,
+    ) -> dict[str, Any]:
+        state = request.app.state
+        pack_store: PackStore = state.pack_store
+        cast_store: CastStore = state.cast_store
+        voice_store: VoiceStore = state.voice_store
+        provider = getattr(state, "provider", None)
+        try:
+            book_hash = pack_store.validate_book_hash(book_hash)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        char_name = _text(character_name)
+        if not char_name:
+            raise HTTPException(status_code=400, detail="character_name is required")
+        limit = max(1, min(int(limit), 20))
+
+        match_names, entries = _cast_match_names(cast_store, book_hash, char_name)
+        cast_entry = next(
+            (
+                entry
+                for entry in entries
+                if entry.name == char_name or char_name in (entry.aliases or [])
+            ),
+            None,
+        )
+        is_narrator = char_name == "旁白"
+        is_ephemeral = cast_entry is None and not is_narrator
+
+        ready_rows = [
+            row
+            for row in pack_store.get_book_chapters(book_hash)
+            if str(row.get("status") or "") == "ready"
+        ][:20]
+        target_digest = _text(content_digest).lower()
+        if not target_digest and ready_rows:
+            target_digest = _text(ready_rows[0].get("content_digest")).lower()
+
+        def scan() -> tuple[
+            list[dict[str, str]], dict[str, list[str]], str, str
+        ]:
+            def load(digest: str) -> dict[str, Any] | None:
+                if not digest:
+                    return None
+                try:
+                    manifest = pack_store.load_manifest(book_hash, digest)
+                except ValueError:
+                    return None
+                return manifest if isinstance(manifest, dict) else None
+
+            target_manifest = load(target_digest)
+            chapter_used_voices: dict[str, list[str]] = {}
+            if target_manifest is not None:
+                for segment in target_manifest.get("segments") or []:
+                    if not isinstance(segment, dict):
+                        continue
+                    voice_id = _text(
+                        segment.get("voiceId") or segment.get("voice_id")
+                    )
+                    if not voice_id:
+                        continue
+                    speaker = _text(segment.get("speaker"))
+                    names = chapter_used_voices.setdefault(voice_id, [])
+                    if speaker and speaker not in names:
+                        names.append(speaker)
+
+            candidates = _cast_line_candidates(
+                pack_store, book_hash, match_names, content_digest=target_digest
+            )
+            sample_lines = _preferred_cast_lines(candidates)
+            if not sample_lines:
+                sample_lines = [
+                    {
+                        "segmentId": "",
+                        "text": _DEFAULT_AUDITION_LINE,
+                        "emotion": "",
+                    }
+                ]
+
+            inferred_voice_id = ""
+            inferred_voice_name = ""
+            ordered: list[str] = []
+            if target_digest:
+                ordered.append(target_digest)
+            for row in ready_rows:
+                digest = _text(row.get("content_digest")).lower()
+                if digest and digest not in ordered:
+                    ordered.append(digest)
+            for digest in ordered:
+                manifest = target_manifest if digest == target_digest else load(digest)
+                if manifest is None:
+                    continue
+                for segment in manifest.get("segments") or []:
+                    if not isinstance(segment, dict):
+                        continue
+                    speaker = str(segment.get("speaker") or "").strip()
+                    if speaker not in match_names:
+                        continue
+                    voice_id = _text(
+                        segment.get("voiceId") or segment.get("voice_id")
+                    )
+                    if not voice_id:
+                        continue
+                    inferred_voice_id = voice_id
+                    inferred_voice_name = _text(
+                        segment.get("voiceName")
+                        or segment.get("voice_name"),
+                        voice_id,
+                    )
+                    break
+                if inferred_voice_id:
+                    break
+            return (
+                sample_lines,
+                chapter_used_voices,
+                inferred_voice_id,
+                inferred_voice_name,
+            )
+
+        (
+            sample_lines,
+            chapter_used_voices,
+            inferred_voice_id,
+            inferred_voice_name,
+        ) = await asyncio.to_thread(scan)
+
+        server_voices: list[dict[str, Any]] = []
+        if provider is not None:
+            try:
+                fetched = await asyncio.wait_for(
+                    provider.list_voices(), timeout=1.0
+                )
+            except Exception:  # noqa: BLE001 - recommendations never fail on upstream
+                fetched = []
+            if isinstance(fetched, list):
+                server_voices = [
+                    dict(entry) for entry in fetched if isinstance(entry, dict)
+                ]
+        voices = voice_store.merge_with_server_voices(server_voices)
+
+        if cast_entry is not None:
+            character = {
+                "name": cast_entry.name,
+                "gender": cast_entry.gender,
+                "ageGroup": cast_entry.ageGroup,
+                "persona": cast_entry.persona,
+                "personaTags": list(cast_entry.personaTags),
+                "timbreTags": list(cast_entry.timbreTags),
+                "voice_id": _text(cast_entry.voice_id),
+                "voiceName": _text(cast_entry.voiceName),
+                "lockedByUser": bool(cast_entry.lockedByUser),
+                "isEphemeral": False,
+                "isNarrator": is_narrator,
+            }
+        else:
+            character = {
+                "name": char_name,
+                "gender": "U",
+                "ageGroup": "adult",
+                "persona": "",
+                "personaTags": [],
+                "timbreTags": [],
+                "voice_id": inferred_voice_id,
+                "voiceName": inferred_voice_name,
+                "lockedByUser": False,
+                "isEphemeral": is_ephemeral,
+                "isNarrator": is_narrator,
+            }
+
+        if is_narrator:
+            recommendations = _narrator_recommendations(
+                voices, chapter_used_voices, limit
+            )
+        else:
+            occupancy = {
+                voice_id: [
+                    name for name in names if name != char_name
+                ]
+                for voice_id, names in chapter_used_voices.items()
+            }
+            occupancy = {
+                voice_id: names
+                for voice_id, names in occupancy.items()
+                if names
+            }
+            ranked = director.rank_voices_for_character(
+                voices,
+                gender=character["gender"],
+                age_group=character["ageGroup"],
+                persona=character["persona"],
+                persona_tags=character["personaTags"],
+                timbre_tags=character["timbreTags"],
+                chapter_used_voices=occupancy,
+                limit=limit,
+            )
+            recommendations = [
+                {
+                    "voice_id": candidate.voice_id,
+                    "name": candidate.name,
+                    "score": candidate.score,
+                    "reasons": list(candidate.reasons),
+                    "occupiedBy": list(candidate.occupied_by),
+                }
+                for candidate in ranked
+            ]
+
+        return {
+            "bookHash": book_hash,
+            "character": character,
+            "sampleLines": sample_lines,
+            "chapterUsedVoices": chapter_used_voices,
+            "recommendations": recommendations,
+        }
 
     # ------------------------------------------------------------------
     # 13. Cast dirty-data audit / clean
@@ -1562,6 +2104,100 @@ def create_desktop_router() -> APIRouter:
             "readyCount": ready_count,
             "voices": voices,
         }
+
+    @router.get("/voices/facets")
+    async def voice_facets(request: Request) -> dict[str, Any]:
+        state = request.app.state
+        voice_store: VoiceStore = state.voice_store
+        provider = getattr(state, "provider", None)
+
+        server_voices: list[dict[str, Any]] = []
+        if provider is not None:
+            try:
+                fetched = await provider.list_voices()
+            except Exception:  # noqa: BLE001 - facets must never fail
+                fetched = []
+            if isinstance(fetched, list):
+                server_voices = [
+                    dict(entry) for entry in fetched if isinstance(entry, dict)
+                ]
+        voices = voice_store.merge_with_server_voices(server_voices)
+        return voice_store.get_catalog_facets(voices)
+
+    @router.post("/voices/import-pack")
+    async def import_voice_pack(request: Request) -> dict[str, Any]:
+        state = request.app.state
+        voice_store: VoiceStore = state.voice_store
+        provider = getattr(state, "provider", None)
+        config: StudioConfig = state.config
+        manager: DesktopTaskManager = state.task_manager
+        supervisor = _supervisor(request)
+
+        upload_bytes: bytes | None = None
+        pack_path: Path | None = None
+        if _content_type(request) == "multipart/form-data":
+            form = await request.form()
+            upload = form.get("file")
+            if upload is None or not hasattr(upload, "read"):
+                raise HTTPException(
+                    status_code=400, detail="file upload is required"
+                )
+            upload_bytes = await upload.read()
+            if not upload_bytes:
+                raise HTTPException(
+                    status_code=400, detail="file upload is empty"
+                )
+            force = _coerce_bool(form.get("force"), default=False)
+        else:
+            body = await _request_payload(request)
+            raw_path = _text(body.get("packPath"))
+            if not raw_path:
+                raise HTTPException(status_code=400, detail="packPath is required")
+            pack_path = Path(raw_path).expanduser()
+            if not pack_path.exists():
+                raise HTTPException(
+                    status_code=400, detail="packPath does not exist"
+                )
+            force = _coerce_bool(body.get("force"), default=False)
+
+        async def runner(ctx: TaskContext) -> dict[str, Any]:
+            temp_dir: Path | None = None
+            try:
+                if upload_bytes is not None:
+                    temp_dir = Path(
+                        tempfile.mkdtemp(prefix="breeze_voice_pack_upload_")
+                    )
+                    source = temp_dir / "pack.zip"
+                    await asyncio.to_thread(source.write_bytes, upload_bytes)
+                else:
+                    source = pack_path
+                result = await voice_pack_importer.import_voice_pack(
+                    source,
+                    voice_store=voice_store,
+                    provider=provider,
+                    force=force,
+                    ffmpeg_bin=config.ffmpeg_bin,
+                    on_progress=lambda current, total, message: ctx.update(
+                        current=current, total=total, message=message
+                    ),
+                    is_cancelled=ctx.is_cancelled,
+                )
+            finally:
+                if temp_dir is not None:
+                    await asyncio.to_thread(
+                        shutil.rmtree, temp_dir, ignore_errors=True
+                    )
+            if result.get("imported", 0) > 0 and supervisor is not None:
+                supervisor.mark_voices_changed()
+            return result
+
+        return manager.submit(
+            "import_voice_pack",
+            runner,
+            exclusive_inference=True,
+            message="Importing voice pack",
+            dedupe_key="import_voice_pack",
+        )
 
     @router.post("/voices/defaults/bake")
     async def bake_default_voices(
@@ -2276,6 +2912,16 @@ def create_desktop_router() -> APIRouter:
         voice_store: VoiceStore = state.voice_store
         config: StudioConfig = state.config
         body = await _request_payload(request)
+        raw_apply_tempo = body.get("applyTempo", True)
+        if not isinstance(raw_apply_tempo, bool):
+            raise HTTPException(
+                status_code=400, detail="applyTempo must be a boolean"
+            )
+        resolved_tempo = (
+            float(getattr(config, "output_tempo", 1.0) or 1.0)
+            if raw_apply_tempo
+            else 1.0
+        )
 
         raw_ids = body.get("voiceIds")
         if not isinstance(raw_ids, list) or not 1 <= len(raw_ids) <= 4:
@@ -2339,7 +2985,9 @@ def create_desktop_router() -> APIRouter:
         items: list[dict[str, Any]] = []
         for vid, pcm in zip(voice_ids, pcm_chunks):
             try:
-                raw_pcm, rate, opus = await _encode_opus(pcm, SAMPLE_RATE, config)
+                raw_pcm, rate, opus = await _encode_opus(
+                    pcm, SAMPLE_RATE, config, tempo=resolved_tempo
+                )
             except Exception as exc:  # noqa: BLE001 - postprocessing failure
                 raise HTTPException(
                     status_code=500, detail=f"Audition encoding failed: {exc}"
@@ -2385,6 +3033,16 @@ def create_desktop_router() -> APIRouter:
         voice_store: VoiceStore = state.voice_store
         config: StudioConfig = state.config
         body = await _request_payload(request)
+        raw_apply_tempo = body.get("applyTempo", True)
+        if not isinstance(raw_apply_tempo, bool):
+            raise HTTPException(
+                status_code=400, detail="applyTempo must be a boolean"
+            )
+        resolved_tempo = (
+            float(getattr(config, "output_tempo", 1.0) or 1.0)
+            if raw_apply_tempo
+            else 1.0
+        )
 
         voice_id = _text(body.get("voiceId"))
         if not voice_store.is_safe_voice_id(voice_id):
@@ -2437,11 +3095,16 @@ def create_desktop_router() -> APIRouter:
                 fmt=fmt,
                 sample_rate=rate,
                 ffmpeg_bin=config.ffmpeg_bin,
+                tempo=resolved_tempo,
             )
         except Exception as exc:  # noqa: BLE001 - encoding failure
             raise HTTPException(
                 status_code=500, detail=f"Audio encoding failed: {exc}"
             ) from exc
+        if fmt == "opus":
+            opus_duration = ogg_opus_duration_ms(encoded)
+            if opus_duration is not None:
+                duration_ms = opus_duration
 
         return {
             "audioBase64": base64.b64encode(encoded).decode("ascii"),

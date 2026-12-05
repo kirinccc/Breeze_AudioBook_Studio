@@ -78,6 +78,7 @@ hiddenimports = [
     "scripts",
     "scripts.bake_default_voices",
     "scripts.clean_dirty_casts",
+    "scripts.import_voice_pack",
     # Application modules loaded through FastAPI/router indirection.
     "app",
     "app.main",
@@ -85,6 +86,7 @@ hiddenimports = [
     "app.task_manager",
     "app.pipeline.importer",
     "app.pipeline.exporter",
+    "app.pipeline.voice_pack_importer",
     "desktop.supervisor",
     "desktop.bridge",
     "desktop.tray",

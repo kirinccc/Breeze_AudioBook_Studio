@@ -165,8 +165,8 @@ def preprocess_pcm_in_memory(
     *,
     threshold_db: float = -45.0,
     min_active_ms: int = 20,
-    pad_start_ms: int = 30,
-    pad_end_ms: int = 50,
+    pad_start_ms: int = 20,
+    pad_end_ms: int = 35,
     fade_ms: int = 8,
 ) -> bytes:
     """Trim edge silence and fade head/tail of raw s16le PCM in memory.
@@ -322,13 +322,21 @@ def _run_ffmpeg(
     return subprocess.run(cmd, **kwargs)  # type: ignore[call-overload]
 
 
-def _filter_chain(gain_db: float, limiter: str) -> str:
+def _filter_chain(gain_db: float, limiter: str, tempo: float = 1.0) -> str:
+    if abs(tempo - 1.0) >= 0.01:
+        clamped = min(max(float(tempo), 0.85), 1.25)
+        # ``atempo`` must precede the limiter: after tempo-stretching the
+        # limiter sees the final peak level, so no overshoot escapes.
+        return (
+            f"volume={gain_db:.2f}dB,atempo={clamped:.4f},"
+            f"{limiter},aresample={OPUS_SAMPLE_RATE}"
+        )
     return f"volume={gain_db:.2f}dB,{limiter},aresample={OPUS_SAMPLE_RATE}"
 
 
-def _filter_candidates(gain_db: float) -> list[str]:
+def _filter_candidates(gain_db: float, tempo: float = 1.0) -> list[str]:
     """Ordered filter chains: preferred first, then compatibility fallbacks."""
-    return [_filter_chain(gain_db, limiter) for limiter in _LIMITERS]
+    return [_filter_chain(gain_db, limiter, tempo) for limiter in _LIMITERS]
 
 
 def _encode_ogg_opus(
@@ -437,6 +445,7 @@ def postprocess_pcm_to_opus(
     compression_level: int = 5,
     *,
     already_preprocessed: bool = False,
+    tempo: float = 1.0,
 ) -> bytes:
     """Preprocess, balance, limit, resample, and encode PCM as Ogg/Opus."""
     if not pcm:
@@ -450,7 +459,7 @@ def postprocess_pcm_to_opus(
     gain_db = compute_clamped_gain_db(audio, rate)
 
     last_error: Exception | None = None
-    for chain in _filter_candidates(gain_db):
+    for chain in _filter_candidates(gain_db, tempo=tempo):
         try:
             return _encode_ogg_opus(
                 audio,
@@ -470,6 +479,7 @@ def encode_pcm_to_mp3(
     sample_rate: int = SAMPLE_RATE,
     bitrate: str = "96k",
     ffmpeg_bin: str = "",
+    tempo: float = 1.0,
 ) -> bytes:
     """Apply the same safe loudness chain and encode mono MP3."""
     if not pcm:
@@ -482,7 +492,7 @@ def encode_pcm_to_mp3(
     gain_db = compute_clamped_gain_db(audio, rate)
 
     last_error: Exception | None = None
-    for chain in _filter_candidates(gain_db):
+    for chain in _filter_candidates(gain_db, tempo=tempo):
         try:
             return _encode_mp3(audio, rate, bitrate, ffmpeg, chain)
         except RuntimeError as exc:
@@ -700,6 +710,7 @@ def encode_pcm_to_format(
     fmt: str = "opus",
     sample_rate: int = SAMPLE_RATE,
     ffmpeg_bin: str = "",
+    tempo: float = 1.0,
 ) -> tuple[bytes, str]:
     """Encode raw mono s16 PCM to ``opus`` (Ogg), ``mp3`` or ``wav``."""
     normalized = str(fmt or "").strip().lower()
@@ -710,12 +721,14 @@ def encode_pcm_to_format(
 
     if normalized == "opus":
         return (
-            postprocess_pcm_to_opus(pcm, sample_rate, ffmpeg_bin=ffmpeg_bin),
+            postprocess_pcm_to_opus(
+                pcm, sample_rate, ffmpeg_bin=ffmpeg_bin, tempo=tempo
+            ),
             "audio/ogg",
         )
     if normalized == "mp3":
         return (
-            encode_pcm_to_mp3(pcm, sample_rate, ffmpeg_bin=ffmpeg_bin),
+            encode_pcm_to_mp3(pcm, sample_rate, ffmpeg_bin=ffmpeg_bin, tempo=tempo),
             "audio/mpeg",
         )
 

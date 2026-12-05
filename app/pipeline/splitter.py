@@ -249,6 +249,7 @@ class DirectedSpan:
     age_group: str = "adult"
     persona: str = ""
     emotion: str = ""
+    emotion_level: str = ""
     vocal_tag: str = ""
     pause_after_ms: int | None = None
     seed: int = 42
@@ -261,6 +262,10 @@ class DirectedSpan:
     @property
     def isDialogue(self) -> bool:
         return self.is_dialogue
+
+    @property
+    def emotionLevel(self) -> str:
+        return self.emotion_level
 
     @property
     def voiceId(self) -> str:
@@ -312,6 +317,7 @@ class PlannedSegment:
     voice_id: str
     voice_name: str
     emotion: str = ""
+    emotion_level: str = ""
     vocal_tag: str = ""
     seed: int = 42
     audio_file: str = ""
@@ -360,6 +366,10 @@ class PlannedSegment:
     @property
     def voiceName(self) -> str:
         return self.voice_name
+
+    @property
+    def emotionLevel(self) -> str:
+        return self.emotion_level
 
     @property
     def vocalTag(self) -> str:
@@ -614,6 +624,7 @@ def split_directed_spans(
     includes_title: bool = False,
     narrator_voice_id: str = "",
     narrator_voice_name: str = "",
+    pause_scale: float = 1.0,
 ) -> list[PlannedSegment]:
     """Split directed spans into TTS-ready ``PlannedSegment`` objects.
 
@@ -634,6 +645,7 @@ def split_directed_spans(
         voice_id: str,
         voice_name: str,
         emotion: str,
+        emotion_level: str,
         vocal_tag: str,
         seed: int,
         char_offset: int,
@@ -657,11 +669,17 @@ def split_directed_spans(
                 voice_id=voice_id,
                 voice_name=voice_name,
                 emotion=emotion,
+                emotion_level=emotion_level,
                 vocal_tag=vocal_tag,
                 seed=seed,
                 pause_after_ms=pause_after_ms,
             )
         )
+
+    def scale_pause(raw_pause: int) -> int:
+        """Scale a non-title pause and quantise it to 20 ms within 80-1200 ms."""
+        scaled = int(round((raw_pause * float(pause_scale)) / 20.0) * 20)
+        return min(max(scaled, 80), 1200)
 
     title = chapter_title.strip() if chapter_title else ""
     if announce_title and title and not includes_title:
@@ -674,6 +692,7 @@ def split_directed_spans(
             voice_id=narrator_voice_id,
             voice_name=narrator_voice_name,
             emotion="",
+            emotion_level="",
             vocal_tag="",
             seed=42,
             char_offset=0,
@@ -722,18 +741,19 @@ def split_directed_spans(
 
             if is_last_chunk:
                 if override is not None:
-                    pause_after_ms = int(override)
+                    raw_pause = int(override)
                 elif last_span_in_paragraph:
-                    pause_after_ms = 320
+                    raw_pause = 320
                 elif next_span is not None and (
                     (next_span.speaker or "旁白").strip() or "旁白"
                 ) != speaker:
-                    pause_after_ms = 180
+                    raw_pause = 180
                 else:
-                    pause_after_ms = 120
+                    raw_pause = 120
+                pause_after_ms = scale_pause(raw_pause)
                 is_last = last_span_in_paragraph
             else:
-                pause_after_ms = 120
+                pause_after_ms = scale_pause(120)
                 is_last = False
 
             append_segment(
@@ -745,6 +765,7 @@ def split_directed_spans(
                 voice_id=span.voice_id,
                 voice_name=span.voice_name,
                 emotion=span.emotion,
+                emotion_level=getattr(span, "emotion_level", ""),
                 vocal_tag=chunk_tag,
                 seed=span.seed,
                 char_offset=span.open_offset_utf16

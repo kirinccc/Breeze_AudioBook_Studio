@@ -75,6 +75,22 @@ director_prefetch_chapters: 1
 # Flush buffered segments to disk every N segments (minimum 1).
 segment_flush_interval: 5
 
+# --- V3 tempo / pacing / expressive dialogue tuning -------------------------
+# Global playback tempo applied to synthesized segments (0.85-1.25).
+output_tempo: 1.08
+
+# Scale inter-segment pauses (0.50-1.50; below 1.0 tightens the flow).
+pause_scale: 0.85
+
+# CFG used for mild dialogue lines when mild emotions are enabled (1.2-2.2).
+mild_dialogue_cfg: 1.7
+
+# Allow the director to emit mild (light) emotions for dialogue segments.
+enable_mild_emotions: true
+
+# Minimum candidate count required to pass the casting funnel (min 1).
+casting_funnel_threshold: 40
+
 # --- Stage 3 optional local ASR quality check ------------------------------
 # mode: "off"       disable ASR checking entirely (default, safest).
 #       "selective" sample only risky segments: >60 effective chars, edge

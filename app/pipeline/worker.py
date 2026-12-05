@@ -55,6 +55,7 @@ _SEGMENT_ALIASES = {
     "char_length": "charLength",
     "tts_text": "ttsText",
     "is_dialogue": "isDialogue",
+    "emotion_level": "emotionLevel",
     "voice_id": "voiceId",
     "voice_name": "voiceName",
     "vocal_tag": "vocalTag",
@@ -212,6 +213,7 @@ def planned_segment_to_dict(segment: PlannedSegment) -> dict[str, Any]:
         "voiceId": segment.voice_id,
         "voiceName": segment.voice_name,
         "emotion": segment.emotion,
+        "emotionLevel": str(getattr(segment, "emotion_level", "") or ""),
         "vocalTag": segment.vocal_tag,
         "seed": int(segment.seed),
         "audioFile": segment.audio_file or f"{segment.segment_id}.opus",
@@ -1030,6 +1032,7 @@ class StudioWorker:
             includes_title=includes_title,
             narrator_voice_id=str(source.get("narratorVoiceId") or ""),
             narrator_voice_name=str(source.get("narratorVoiceName") or ""),
+            pause_scale=float(getattr(self.config, "pause_scale", 1.0) or 1.0),
         )
         return {
             "schemaVersion": 2,
@@ -1039,20 +1042,37 @@ class StudioWorker:
             "segments": [planned_segment_to_dict(item) for item in planned],
         }
 
+    def _resolve_segment_cfg_scale(self, segment: ManifestSegment) -> float:
+        """Resolve the CFG scale, honouring a manual per-segment override."""
+        manual_cfg = getattr(segment, "cfgScale", None)
+        emotion = segment.emotion
+        text = segment.ttsText
+        has_instruction = bool(emotion and emotion.strip())
+        has_vocal_tag = any(tag in (text or "") for tag in OFFICIAL_VOCAL_TAGS)
+        if manual_cfg is not None and not has_instruction and not has_vocal_tag:
+            # Manual override on plain narration/dialogue is passed through as
+            # requested by the regen/batch-regen contract.
+            return float(manual_cfg)
+        return select_cfg_scale(
+            emotion,
+            float(manual_cfg) if manual_cfg is not None else None,
+            text=text,
+            default_dialogue_cfg=float(
+                getattr(self.config, "default_dialogue_cfg", 2.5) or 2.5
+            ),
+            emotion_level=getattr(segment, "emotionLevel", ""),
+            mild_dialogue_cfg=float(
+                getattr(self.config, "mild_dialogue_cfg", 1.7) or 1.7
+            ),
+        )
+
     def _segment_slot_cost(self, segment: ManifestSegment) -> int:
         """Return how many GPU slots a segment needs under Breeze's 2-slot rule."""
         provider_name = str(
             getattr(self.provider, "provider_name", "") or ""
         ).strip().lower()
         if provider_name in {"breeze-cpp", "fake", ""}:
-            cfg = select_cfg_scale(
-                segment.emotion,
-                None,
-                text=segment.ttsText,
-                default_dialogue_cfg=float(
-                    getattr(self.config, "default_dialogue_cfg", 2.5) or 2.5
-                ),
-            )
+            cfg = self._resolve_segment_cfg_scale(segment)
             return 2 if cfg != 1.0 else 1
         return 1
 
@@ -1082,6 +1102,7 @@ class StudioWorker:
             else int(segment.seed or 42)
         )
         cost = self._segment_slot_cost(segment)
+        resolved_cfg = self._resolve_segment_cfg_scale(segment)
         best: dict[str, Any] | None = None
         best_score = (len(_QUALITY_RANK) + 1, float("inf"))
         attempts_done = 0
@@ -1097,7 +1118,7 @@ class StudioWorker:
                             text=segment.ttsText,
                             voice_id=segment.voiceId,
                             instruction=segment.emotion,
-                            cfg_scale=getattr(segment, "cfgScale", None),
+                            cfg_scale=resolved_cfg,
                             seed=seed,
                             split_chars=int(self.config.max_segment_chars or 150),
                         )
@@ -1112,7 +1133,7 @@ class StudioWorker:
                         text=segment.ttsText,
                         voice_id=segment.voiceId,
                         instruction=segment.emotion,
-                        cfg_scale=getattr(segment, "cfgScale", None),
+                        cfg_scale=resolved_cfg,
                         seed=seed,
                         split_chars=int(self.config.max_segment_chars or 150),
                     )
@@ -1184,11 +1205,11 @@ class StudioWorker:
                 self.config.opus_bitrate,
                 self.config.ffmpeg_bin,
                 compression_level=self.config.opus_compression_level,
+                tempo=float(getattr(self.config, "output_tempo", 1.0) or 1.0),
             )
             duration_ms = await self._measure_opus_duration_ms(opus)
-            flag, note = evaluate_speech_speed(segment.ttsText, duration_ms)
             if flag == "ok" and should_run_asr_check(
-                asr_mode, segment.ttsText, duration_ms, quality_flag=flag
+                asr_mode, segment.ttsText, est_duration_ms, quality_flag=flag
             ):
                 asr_flag, asr_note = await asyncio.to_thread(
                     evaluate_asr_quality,
@@ -1216,7 +1237,7 @@ class StudioWorker:
             }
             score = (
                 _QUALITY_RANK.get(flag, 2),
-                _speed_deviation(segment.ttsText, duration_ms),
+                _speed_deviation(segment.ttsText, est_duration_ms),
             )
             if score < best_score:
                 best, best_score = candidate, score
@@ -1235,15 +1256,11 @@ class StudioWorker:
                 self.config.opus_bitrate,
                 self.config.ffmpeg_bin,
                 compression_level=self.config.opus_compression_level,
+                tempo=float(getattr(self.config, "output_tempo", 1.0) or 1.0),
             )
             duration_ms = await self._measure_opus_duration_ms(opus)
-            final_flag, final_note = evaluate_speech_speed(
-                segment.ttsText, duration_ms
-            )
             best["opus"] = opus
             best["durationMs"] = duration_ms
-            best["qualityFlag"] = final_flag
-            best["qualityNote"] = final_note
         self._metric_samples.append(
             (
                 len(segment.ttsText),
@@ -1759,6 +1776,7 @@ class StudioWorker:
             voice_id=segment.voiceId,
             voice_name=segment.voiceName,
             emotion=segment.emotion,
+            emotion_level=str(getattr(segment, "emotionLevel", "") or ""),
             vocal_tag=segment.vocalTag,
             seed=segment.seed,
             audio_file=segment.audioFile,

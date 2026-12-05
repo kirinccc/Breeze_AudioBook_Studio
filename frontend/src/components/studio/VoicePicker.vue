@@ -121,6 +121,10 @@ const filteredVoices = computed<VoiceProfile[]>(() => {
       voice.name,
       voice.description,
       ...(voice.tags ?? []),
+      ...(voice.timbre_tags ?? []),
+      ...(voice.persona_tags ?? []),
+      ...(voice.genres ?? []),
+      voice.pack_name ?? "",
     ]
       .join(" ")
       .toLocaleLowerCase();
@@ -195,26 +199,31 @@ function ageLabel(age: string): string {
 
 function voiceAttrs(voice: VoiceProfile): string[] {
   const attrs: string[] = [];
-  const gender = genderLabel(voice.gender);
-  if (gender) {
-    attrs.push(gender);
-  }
-  const age = ageLabel(voice.age);
-  if (age) {
-    attrs.push(age);
-  }
-  const category = (voice.category ?? "").trim();
-  if (category) {
-    attrs.push(category);
-  }
-  for (const tag of voice.tags ?? []) {
-    if (attrs.length >= 4) {
-      break;
-    }
-    const text = String(tag ?? "").trim();
+  const pushAttr = (value: string | undefined): void => {
+    const text = String(value ?? "").trim();
     if (text && !attrs.includes(text)) {
       attrs.push(text);
     }
+  };
+  pushAttr(genderLabel(voice.gender));
+  pushAttr(ageLabel(voice.age));
+
+  const genres = (voice.genres ?? [])
+    .map((tag) => String(tag ?? "").trim())
+    .filter(Boolean);
+  const timbres = (voice.timbre_tags ?? [])
+    .map((tag) => String(tag ?? "").trim())
+    .filter(Boolean);
+  pushAttr(genres[0]);
+  pushAttr(timbres[0]);
+
+  pushAttr(voice.category);
+
+  for (const tag of [...genres.slice(1), ...timbres.slice(1), ...(voice.tags ?? [])]) {
+    if (attrs.length >= 4) {
+      break;
+    }
+    pushAttr(String(tag ?? ""));
   }
   return attrs;
 }
