@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { FolderOpen, ListPlus, RefreshCw, X } from "lucide-vue-next";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 
 import {
   api,
@@ -9,6 +9,7 @@ import {
   type ParsedLocalBook,
   type ParsedLocalChapter,
 } from "../api/client";
+import { useOverlayLayer } from "../composables/useOverlayStack";
 import { pushToast } from "../stores/appStore";
 
 const props = defineProps<{
@@ -108,12 +109,6 @@ function close(): void {
     return;
   }
   emit("close");
-}
-
-function onKeydown(event: KeyboardEvent): void {
-  if (event.key === "Escape") {
-    close();
-  }
 }
 
 async function chooseFile(): Promise<void> {
@@ -306,21 +301,16 @@ watch(
   (open) => {
     if (open) {
       resetDrawer();
-      window.addEventListener("keydown", onKeydown);
-    } else {
-      window.removeEventListener("keydown", onKeydown);
     }
   },
   { immediate: true },
 );
 
-onBeforeUnmount(() => {
-  window.removeEventListener("keydown", onKeydown);
-});
+useOverlayLayer(() => props.open, { kind: "modal", close });
 </script>
 
 <template>
-  <div v-if="open" class="fixed inset-0 z-40 flex justify-end">
+  <div v-if="open" class="fixed inset-0 z-50 flex justify-end">
     <div
       class="ink-import-backdrop absolute inset-0"
       aria-hidden="true"

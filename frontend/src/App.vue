@@ -38,6 +38,7 @@ import LogDrawer from "./components/LogDrawer.vue";
 import PairModal from "./components/PairModal.vue";
 import ShortcutsModal from "./components/studio/ShortcutsModal.vue";
 import TaskPopover from "./components/TaskPopover.vue";
+import { hasActiveOverlay } from "./composables/useOverlayStack";
 import {
   appStore,
   bootstrap,
@@ -306,17 +307,19 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 function handleGlobalKeydown(event: KeyboardEvent): void {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) {
+    return;
+  }
   if (isEditableTarget(event.target)) {
     return;
   }
   if (event.key === "?" || (event.key === "/" && event.shiftKey)) {
+    if (hasActiveOverlay("modal") && !showShortcutsModal.value) {
+      return;
+    }
     event.preventDefault();
     showShortcutsModal.value = !showShortcutsModal.value;
     return;
-  }
-  if (event.key === "Escape" && showShortcutsModal.value) {
-    event.preventDefault();
-    showShortcutsModal.value = false;
   }
 }
 
@@ -779,7 +782,7 @@ onBeforeUnmount(() => {
 
     <!-- Toasts -->
     <div
-      class="pointer-events-none fixed bottom-4 right-4 z-[60] flex w-[320px] flex-col gap-2"
+      class="pointer-events-none fixed bottom-4 right-4 z-[65] flex w-[320px] flex-col gap-2"
       aria-live="polite"
     >
       <div

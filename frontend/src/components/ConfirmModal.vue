@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { LoaderCircle } from "lucide-vue-next";
-import { onBeforeUnmount, watch } from "vue";
+
+import { useOverlayLayer } from "../composables/useOverlayStack";
 
 const props = withDefaults(
   defineProps<{
@@ -39,28 +40,7 @@ function confirm(): void {
   emit("confirm");
 }
 
-function onKeydown(event: KeyboardEvent): void {
-  if (event.key === "Escape" && !props.busy) {
-    event.preventDefault();
-    emit("cancel");
-  }
-}
-
-watch(
-  () => props.open,
-  (open) => {
-    if (open) {
-      window.addEventListener("keydown", onKeydown);
-    } else {
-      window.removeEventListener("keydown", onKeydown);
-    }
-  },
-  { immediate: true },
-);
-
-onBeforeUnmount(() => {
-  window.removeEventListener("keydown", onKeydown);
-});
+useOverlayLayer(() => props.open, { kind: "modal", close: cancel });
 </script>
 
 <template>

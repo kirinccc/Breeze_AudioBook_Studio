@@ -124,6 +124,14 @@ export interface CastVoiceRecommendation {
   score: number;
   reasons: string[];
   occupiedBy: string[];
+  installed?: boolean;
+  sampleUrl?: string;
+  packName?: string;
+  timbreTags?: string[];
+  personaTags?: string[];
+  genres?: string[];
+  gender?: string;
+  age?: string;
 }
 
 export interface CastRecommendationsResponse {
@@ -144,6 +152,47 @@ export interface CastRecommendationsResponse {
   sampleLines: CastSampleLineItem[];
   chapterUsedVoices: Record<string, string[]>;
   recommendations: CastVoiceRecommendation[];
+}
+
+export interface PersonaDesignBrief {
+  suggestedName: string;
+  voiceDescription: string;
+  sampleText: string;
+  gender: string;
+  age: string;
+  timbreTags: string[];
+  personaTags: string[];
+  genres: string[];
+  rationale: string;
+  usedLlm: boolean;
+}
+
+export interface DesignByPersonaRequest {
+  contentDigest?: string;
+  voiceDescription?: string;
+  sampleText?: string;
+  gender?: string;
+  age?: string;
+  count?: number;
+  cfgScale?: number;
+  suggestedName?: string;
+  timbreTags?: string[];
+  personaTags?: string[];
+  genres?: string[];
+}
+
+export interface PersonaVoiceCandidate {
+  previewId: string;
+  seed: number;
+  durationMs: number;
+  cps: number;
+  audioUrl: string;
+}
+
+export interface DesignByPersonaResponse {
+  characterName: string;
+  brief: PersonaDesignBrief;
+  candidates: PersonaVoiceCandidate[];
 }
 
 export interface BookCastPayload {
@@ -175,6 +224,11 @@ export interface VoiceProfile {
   genres?: string[];
   base_cps?: number | null;
   pack_name?: string;
+  archived?: boolean;
+  registry_version?: string;
+  registry_source?: string;
+  breeze_sha256?: string;
+  origin_type?: string;
 }
 
 export interface VoiceFacetItem {
@@ -189,6 +243,91 @@ export interface VoiceCatalogFacetsResponse {
   timbre_tags: VoiceFacetItem[];
   persona_tags: VoiceFacetItem[];
   pack_name: VoiceFacetItem[];
+}
+
+export interface RegistryVoiceItem {
+  voice_id: string;
+  name: string;
+  description: string;
+  version?: string;
+  registry_version?: string;
+  gender?: string;
+  age?: string;
+  category?: string;
+  language?: string;
+  is_narrator?: boolean;
+  tags?: string[];
+  timbre_tags?: string[];
+  persona_tags?: string[];
+  genres?: string[];
+  pack_name?: string;
+  pack_ids?: string[];
+  origin_type?: string;
+  sample_text?: string;
+  base_cps?: number | null;
+  breeze_url?: string;
+  breeze_sha256?: string;
+  breeze_size_bytes?: number | null;
+  sample_url?: string;
+  sample_sha256?: string;
+  registry_id?: string;
+  registry_source?: string;
+  source_url?: string;
+  engine_compat?: string;
+  compatible?: boolean;
+  status?: string;
+  conflict_custom?: boolean;
+}
+
+export interface RegistryPackItem {
+  pack_id: string;
+  name: string;
+  description: string;
+  count: number;
+  registry_id?: string;
+  registry_source?: string;
+  source_url?: string;
+  engine_compat?: string;
+  compatible?: boolean;
+}
+
+export interface RegistrySourceError {
+  url: string;
+  error: string;
+}
+
+export interface RegistryVoicesResponse {
+  voices: RegistryVoiceItem[];
+  packs: RegistryPackItem[];
+  facets: VoiceCatalogFacetsResponse;
+  update_count: number;
+  installed_count: number;
+  total_count: number;
+  compatible: boolean;
+  engine_compat: string;
+  source_errors: RegistrySourceError[];
+  can_auto_restart: boolean;
+  updated_at: string;
+}
+
+export interface RegistryInstallPayload {
+  voiceIds?: string[];
+  packId?: string;
+  syncAll?: boolean;
+  updatesOnly?: boolean;
+  autoRestart?: boolean;
+}
+
+export interface ArchiveBatchPayload {
+  voiceIds?: string[];
+  archiveDefaultPresets?: boolean;
+  archived: boolean;
+}
+
+export interface ArchiveBatchResponse {
+  updated: string[];
+  count: number;
+  archived: boolean;
 }
 
 export interface DefaultVoicePreset {
@@ -229,6 +368,12 @@ export interface DesktopConfigValues {
   studio_token_masked?: string;
   has_studio_token?: boolean;
   voices_dir?: string;
+  voice_registry_urls?: string[];
+  auto_download_registry_voices?: boolean;
+  auto_restart_engine_on_voice_install?: boolean;
+  registry_cache_ttl_sec?: number;
+  registry_fallback_min_local_score?: number;
+  registry_fallback_score_margin?: number;
   seed_wavs_dir?: string;
   ffmpeg_bin?: string;
   opus_bitrate?: string;
@@ -1283,12 +1428,14 @@ export const api = {
       search?: string;
       voice_type?: string;
       page_size?: number;
+      include_archived?: boolean;
     }): Promise<VoicesResponse> {
       return apiJson<VoicesResponse>(
         `/v1/voices${queryString({
           search: params?.search,
           voice_type: params?.voice_type,
           page_size: params?.page_size,
+          include_archived: params?.include_archived,
         })}`,
       );
     },
@@ -1574,16 +1721,50 @@ export const api = {
     castRecommendations(
       bookHash: string,
       characterName: string,
-      params?: { contentDigest?: string; limit?: number },
+      params?: {
+        contentDigest?: string;
+        limit?: number;
+        includeRegistry?: boolean;
+      },
     ): Promise<CastRecommendationsResponse> {
       const query = queryString({
         content_digest: params?.contentDigest,
         limit: params?.limit,
+        include_registry: params?.includeRegistry,
       });
       return apiJson<CastRecommendationsResponse>(
         `/api/desktop/books/${enc(bookHash)}/cast/${enc(
           characterName,
         )}/recommendations${query}`,
+      );
+    },
+
+    analyzeCastPersona(
+      bookHash: string,
+      characterName: string,
+      contentDigest?: string,
+    ): Promise<PersonaDesignBrief> {
+      return apiJson<PersonaDesignBrief>(
+        `/api/desktop/books/${enc(bookHash)}/cast/${enc(
+          characterName,
+        )}/analyze-persona`,
+        {
+          method: "POST",
+          body: JSON.stringify(contentDigest ? { contentDigest } : {}),
+        },
+      );
+    },
+
+    designCastByPersona(
+      bookHash: string,
+      characterName: string,
+      payload: DesignByPersonaRequest = {},
+    ): Promise<DesignByPersonaResponse> {
+      return apiJson<DesignByPersonaResponse>(
+        `/api/desktop/books/${enc(bookHash)}/cast/${enc(
+          characterName,
+        )}/design-by-persona`,
+        { method: "POST", body: JSON.stringify(payload) },
       );
     },
 
@@ -1614,8 +1795,64 @@ export const api = {
       return apiJson<DefaultVoicesResponse>("/api/desktop/voices/defaults");
     },
 
-    voiceFacets(): Promise<VoiceCatalogFacetsResponse> {
-      return apiJson<VoiceCatalogFacetsResponse>("/api/desktop/voices/facets");
+    voiceFacets(
+      include_archived = false,
+    ): Promise<VoiceCatalogFacetsResponse> {
+      return apiJson<VoiceCatalogFacetsResponse>(
+        `/api/desktop/voices/facets${queryString({
+          include_archived: include_archived || undefined,
+        })}`,
+      );
+    },
+
+    getRegistryVoices(params?: {
+      refresh?: boolean;
+      pack_id?: string;
+      status?: string;
+      gender?: string;
+      age?: string;
+      genre?: string;
+      timbre?: string;
+      persona?: string;
+      search?: string;
+    }): Promise<RegistryVoicesResponse> {
+      return apiJson<RegistryVoicesResponse>(
+        `/api/desktop/registry/voices${queryString({
+          refresh: params?.refresh,
+          pack_id: params?.pack_id,
+          status: params?.status,
+          gender: params?.gender,
+          age: params?.age,
+          genre: params?.genre,
+          timbre: params?.timbre,
+          persona: params?.persona,
+          search: params?.search,
+        })}`,
+      );
+    },
+
+    registryVoiceSampleUrl(voiceId: string): string {
+      return `/api/desktop/registry/voices/${encodeURIComponent(
+        voiceId,
+      )}/sample`;
+    },
+
+    installRegistryVoices(
+      payload: RegistryInstallPayload,
+    ): Promise<DesktopTask> {
+      return apiJson<DesktopTask>("/api/desktop/registry/install", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    archiveVoicesBatch(
+      payload: ArchiveBatchPayload,
+    ): Promise<ArchiveBatchResponse> {
+      return apiJson<ArchiveBatchResponse>(
+        "/api/desktop/voices/archive-batch",
+        { method: "POST", body: JSON.stringify(payload) },
+      );
     },
 
     bakeDefaultVoices(
@@ -1723,6 +1960,16 @@ export const api = {
         "/api/desktop/voices/save-preview",
         { method: "POST", body: JSON.stringify(payload) },
       );
+    },
+
+    previewAudioUrl(previewId: string): string {
+      return `/api/desktop/voices/previews/${encodeURIComponent(
+        previewId,
+      )}/audio`;
+    },
+
+    fetchPreviewAudioBlobUrl(previewId: string): Promise<string> {
+      return apiFetchBlobUrl(api.desktop.previewAudioUrl(previewId));
     },
 
     auditionBatch(

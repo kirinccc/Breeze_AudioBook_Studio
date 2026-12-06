@@ -29,6 +29,14 @@
   --studio-ring: rgba(37, 99, 235, 0.22);
   --studio-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
   --studio-shadow-md: 0 8px 24px rgba(15, 23, 42, 0.09);
+
+  --z-sticky: 10;
+  --z-floating-bar: 30;
+  --z-modal: 50;
+  --z-popover: 55;
+  --z-shortcuts: 60;
+  --z-toast: 65;
+  --z-confirm: 70;
 }
 
 [data-theme="dark"],

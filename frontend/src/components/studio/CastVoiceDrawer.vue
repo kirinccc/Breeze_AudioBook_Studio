@@ -15,15 +15,19 @@ import {
   Volume2,
   X,
 } from "lucide-vue-next";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onDeactivated, ref, watch } from "vue";
 
 import {
   api,
   type CastRecommendationsResponse,
   type DesktopTask,
+  type RegistryVoiceItem,
   type VoiceProfile,
 } from "../../api/client";
+import { useOverlayLayer } from "../../composables/useOverlayStack";
+import { refreshVoices } from "../../stores/appStore";
 import * as audioHub from "../../utils/audioHub";
+import PersonaVoiceDesignPanel from "./PersonaVoiceDesignPanel.vue";
 
 type CastCharacter = CastRecommendationsResponse["character"];
 type CastRecommendation = CastRecommendationsResponse["recommendations"][number];
@@ -32,7 +36,13 @@ type AuditionMode = "live" | "sample";
 type GenderFilter = "all" | "M" | "F";
 type AgeFilter = "all" | "child" | "youth" | "adult" | "middle" | "elder";
 type ApplyScope = "chapter" | "book" | "segment";
+type SourceFilter = "all" | "local" | "online";
 type TaskStatus = "" | "queued" | "running" | "completed" | "failed" | "cancelled";
+type CastVoiceOption = VoiceProfile & {
+  installed?: boolean;
+  packName?: string;
+  isOnline?: boolean;
+};
 
 const props = defineProps<{
   open: boolean;
@@ -77,13 +87,22 @@ const AGE_OPTIONS: { value: AgeFilter; label: string }[] = [
   { value: "elder", label: "老年" },
 ];
 
+const SOURCE_OPTIONS: { value: SourceFilter; label: string }[] = [
+  { value: "all", label: "全部" },
+  { value: "local", label: "仅本地" },
+  { value: "online", label: "在线广场" },
+];
+
 const character = ref<CastCharacter | null>(null);
 const recommendations = ref<CastRecommendation[]>([]);
 const sampleLines = ref<CastSampleLine[]>([]);
+const registryVoices = ref<RegistryVoiceItem[]>([]);
 
 const loadingRecommendations = ref(false);
+const registryLoading = ref(false);
 const loadError = ref("");
 const errorMessage = ref("");
+const personaNotice = ref("");
 
 const targetVoiceId = ref("");
 const auditionText = ref("");
@@ -91,6 +110,7 @@ const sampleIndex = ref(0);
 const auditionMode = ref<AuditionMode>("live");
 
 const libraryOpen = ref(false);
+const sourceFilter = ref<SourceFilter>("all");
 const genderFilter = ref<GenderFilter>("all");
 const ageFilter = ref<AgeFilter>("all");
 const genreFilter = ref("all");
@@ -106,6 +126,7 @@ const applying = ref(false);
 const applyScope = ref<ApplyScope | "">("");
 const applyError = ref("");
 const taskStatus = ref<TaskStatus>("");
+const taskMessage = ref("");
 const taskCurrent = ref(0);
 const taskTotal = ref(0);
 
@@ -164,9 +185,44 @@ const characterTags = computed(() => {
   return uniqueText(tags);
 });
 
+const onlineLibraryVoices = computed<CastVoiceOption[]>(() => {
+  const localIds = new Set(props.voices.map((voice) => voice.voice_id));
+  const seen = new Set<string>();
+  const options: CastVoiceOption[] = [];
+  for (const item of registryVoices.value) {
+    const voiceId = String(item.voice_id ?? "").trim();
+    if (!voiceId || localIds.has(voiceId) || seen.has(voiceId)) {
+      continue;
+    }
+    if (item.status && item.status !== "not_installed") {
+      continue;
+    }
+    seen.add(voiceId);
+    options.push(registryVoiceOption(item));
+  }
+  for (const item of recommendations.value) {
+    if (
+      item.installed !== false ||
+      !item.voice_id ||
+      localIds.has(item.voice_id) ||
+      seen.has(item.voice_id)
+    ) {
+      continue;
+    }
+    seen.add(item.voice_id);
+    options.push(recommendationVoiceOption(item));
+  }
+  return options;
+});
+
+const libraryVoices = computed<CastVoiceOption[]>(() => [
+  ...props.voices.filter((voice) => !voice.archived),
+  ...onlineLibraryVoices.value,
+]);
+
 const genreOptions = computed(() => {
   const values = new Set<string>();
-  for (const voice of props.voices) {
+  for (const voice of libraryVoices.value) {
     for (const genre of voice.genres ?? []) {
       const text = String(genre ?? "").trim();
       if (text) {
@@ -179,7 +235,7 @@ const genreOptions = computed(() => {
 
 const tagOptions = computed(() => {
   const values = new Set<string>();
-  for (const voice of props.voices) {
+  for (const voice of libraryVoices.value) {
     for (const tag of [...(voice.timbre_tags ?? []), ...(voice.persona_tags ?? [])]) {
       const text = String(tag ?? "").trim();
       if (text) {
@@ -190,9 +246,15 @@ const tagOptions = computed(() => {
   return [...values].sort((left, right) => left.localeCompare(right, "zh-Hans-CN"));
 });
 
-const filteredVoices = computed<VoiceProfile[]>(() => {
+const filteredVoices = computed<CastVoiceOption[]>(() => {
   const search = keyword.value.trim().toLocaleLowerCase();
-  return props.voices.filter((voice) => {
+  return libraryVoices.value.filter((voice) => {
+    if (sourceFilter.value === "local" && voice.isOnline) {
+      return false;
+    }
+    if (sourceFilter.value === "online" && !voice.isOnline) {
+      return false;
+    }
     if (genderFilter.value !== "all" && genderBucket(voice.gender) !== genderFilter.value) {
       return false;
     }
@@ -247,6 +309,10 @@ const taskStatusLabel = computed(() => {
   if (taskStatus.value === "completed") {
     return "重算完成";
   }
+  const message = humanizeTaskMessage(taskMessage.value);
+  if (message) {
+    return message;
+  }
   if (taskTotal.value > 0) {
     return "正在逐句重算";
   }
@@ -276,6 +342,90 @@ function uniqueText(values: (string | undefined | null)[]): string[] {
 
 function failureText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function humanizeTaskMessage(message: string): string {
+  const text = String(message ?? "").trim();
+  if (!text) {
+    return "";
+  }
+  const installing = text.match(/^Installing voice\s+(.+)$/i);
+  if (installing) {
+    return `正在安装在线音色 ${installing[1]}…`;
+  }
+  if (/^Downloading registry voices/i.test(text)) {
+    return "正在下载在线音色…";
+  }
+  if (/^Restarting engine/i.test(text)) {
+    return "正在重启引擎加载新声纹…";
+  }
+  return text;
+}
+
+function registryVoiceOption(item: RegistryVoiceItem): CastVoiceOption {
+  return {
+    voice_id: item.voice_id,
+    name: item.name || item.voice_id,
+    description: item.description || "",
+    voice_type: item.category || "registry",
+    preview_url: item.sample_url ?? null,
+    gender: item.gender ?? "",
+    age: item.age ?? "",
+    tags: item.tags ?? [],
+    is_narrator: Boolean(item.is_narrator),
+    category: item.category,
+    language: item.language,
+    sample_text: item.sample_text,
+    timbre_tags: item.timbre_tags,
+    persona_tags: item.persona_tags,
+    genres: item.genres,
+    base_cps: item.base_cps,
+    pack_name: item.pack_name,
+    registry_version: item.registry_version ?? item.version,
+    registry_source: item.registry_source,
+    origin_type: item.origin_type,
+    installed: false,
+    packName: item.pack_name,
+    isOnline: true,
+  };
+}
+
+function recommendationVoiceOption(item: CastRecommendation): CastVoiceOption {
+  return {
+    voice_id: item.voice_id,
+    name: item.name || item.voice_id,
+    description: uniqueText(item.reasons ?? []).join(" · "),
+    voice_type: "registry",
+    preview_url: null,
+    gender: item.gender ?? "",
+    age: item.age ?? "",
+    tags: [],
+    is_narrator: false,
+    timbre_tags: item.timbreTags,
+    persona_tags: item.personaTags,
+    genres: item.genres,
+    pack_name: item.packName,
+    registry_source: "registry",
+    installed: false,
+    packName: item.packName,
+    isOnline: true,
+  };
+}
+
+function isOnlineVoice(voiceId: string): boolean {
+  if (!voiceId) {
+    return false;
+  }
+  if (props.voices.some((voice) => voice.voice_id === voiceId)) {
+    return false;
+  }
+  const recommendation = recommendations.value.find(
+    (item) => item.voice_id === voiceId,
+  );
+  if (recommendation) {
+    return recommendation.installed === false;
+  }
+  return onlineLibraryVoices.value.some((voice) => voice.voice_id === voiceId);
 }
 
 function genderBucket(gender: string | undefined): GenderFilter {
@@ -359,6 +509,10 @@ function voiceName(voiceId: string): string {
   const recommendation = recommendations.value.find((item) => item.voice_id === voiceId);
   if (recommendation) {
     return recommendation.name || voiceId;
+  }
+  const registryVoice = registryVoices.value.find((item) => item.voice_id === voiceId);
+  if (registryVoice) {
+    return registryVoice.name || voiceId;
   }
   const info = character.value;
   if (info && info.voice_id === voiceId) {
@@ -571,7 +725,8 @@ async function auditionVoice(voiceId: string): Promise<void> {
   if (auditionVoiceId.value === voiceId && auditionLoading.value) {
     return;
   }
-  if (auditionMode.value === "live" && !auditionText.value.trim()) {
+  const online = isOnlineVoice(voiceId);
+  if (!online && auditionMode.value === "live" && !auditionText.value.trim()) {
     errorMessage.value = "请先输入试听台词";
     return;
   }
@@ -585,7 +740,9 @@ async function auditionVoice(voiceId: string): Promise<void> {
 
   try {
     let url: string;
-    if (auditionMode.value === "sample") {
+    if (online) {
+      url = api.desktop.registryVoiceSampleUrl(voiceId);
+    } else if (auditionMode.value === "sample") {
       url = await ensureSampleUrl(voiceId);
     } else {
       url = cachedBatchUrl(voiceId) ?? (await ensureLiveUrl(voiceId));
@@ -631,34 +788,54 @@ async function auditionTopRecommendations(): Promise<void> {
   batchLoading.value = true;
 
   try {
-    const response = await api.desktop.auditionBatch({
-      voiceIds,
-      text: auditionText.value,
-      instruction: currentEmotion.value,
-      applyTempo: true,
-    });
-    if (disposed || token !== playToken) {
-      return;
-    }
     for (const url of batchUrls.values()) {
       revokeUrl(url);
     }
     batchUrls.clear();
-    for (const item of response.items ?? []) {
-      if (!item.voiceId || !item.audioBase64) {
-        continue;
+    const localIds: string[] = [];
+    for (const voiceId of voiceIds) {
+      if (isOnlineVoice(voiceId)) {
+        batchUrls.set(voiceId, api.desktop.registryVoiceSampleUrl(voiceId));
+      } else {
+        localIds.push(voiceId);
       }
-      const url = base64ToBlobUrl(item.audioBase64, item.mimeType);
-      auditionUrls.add(url);
-      batchUrls.set(item.voiceId, url);
+    }
+    let localError: unknown = null;
+    if (localIds.length) {
+      try {
+        const response = await api.desktop.auditionBatch({
+          voiceIds: localIds,
+          text: auditionText.value,
+          instruction: currentEmotion.value,
+          applyTempo: true,
+        });
+        if (disposed || token !== playToken) {
+          return;
+        }
+        for (const item of response.items ?? []) {
+          if (!item.voiceId || !item.audioBase64) {
+            continue;
+          }
+          const url = base64ToBlobUrl(item.audioBase64, item.mimeType);
+          auditionUrls.add(url);
+          batchUrls.set(item.voiceId, url);
+        }
+      } catch (error) {
+        localError = error;
+      }
+    }
+    if (disposed || token !== playToken) {
+      return;
     }
     batchCacheKey = currentAuditionKey();
-    const firstVoiceId = voiceIds[0];
-    const firstUrl = batchUrls.get(firstVoiceId);
-    if (firstUrl && token === playToken) {
+    const firstVoiceId = voiceIds.find((voiceId) => batchUrls.has(voiceId)) ?? "";
+    const firstUrl = firstVoiceId ? batchUrls.get(firstVoiceId) : undefined;
+    if (firstVoiceId && firstUrl) {
       auditionVoiceId.value = firstVoiceId;
       auditionLoading.value = true;
       await playBlob(firstVoiceId, firstUrl, token);
+    } else if (localError) {
+      throw localError;
     }
   } catch (error) {
     if (token === playToken) {
@@ -699,11 +876,7 @@ function extractStringArray(value: unknown): string[] {
   return uniqueText(value.map((item) => String(item ?? "")));
 }
 
-async function waitForTask(
-  taskId: string,
-  scope: "chapter" | "book",
-  voiceId: string,
-): Promise<void> {
+async function pollTask(taskId: string): Promise<DesktopTask | null> {
   while (!disposed) {
     let task: DesktopTask;
     try {
@@ -712,35 +885,56 @@ async function waitForTask(
       if (!disposed) {
         applyError.value = `任务进度获取失败：${failureText(error)}`;
       }
-      return;
+      return null;
     }
     if (disposed) {
-      return;
+      return null;
     }
     taskStatus.value = task.status as TaskStatus;
+    taskMessage.value = String(task.message ?? "");
     taskCurrent.value = Number(task.current) || 0;
     taskTotal.value = Number(task.total) || 0;
 
-    if (task.status === "completed") {
-      const result = (task.result ?? {}) as Record<string, unknown>;
-      emit("applied", {
-        bookHash: props.bookHash,
-        contentDigest: props.contentDigest,
-        characterName: props.characterName,
-        voiceId,
-        scope,
-        affectedSegments: extractStringArray(result.affectedSegments),
-        affectedDigests: extractStringArray(result.affectedDigests),
-      });
-      return;
-    }
-    if (task.status === "failed" || task.status === "cancelled") {
-      applyError.value =
-        task.error || (task.status === "cancelled" ? "重算任务已取消" : "重算任务失败");
-      return;
+    if (
+      task.status === "completed" ||
+      task.status === "failed" ||
+      task.status === "cancelled"
+    ) {
+      return task;
     }
     await waitTick();
   }
+  return null;
+}
+
+async function waitForTask(
+  taskId: string,
+  scope: "chapter" | "book",
+  voiceId: string,
+): Promise<void> {
+  const task = await pollTask(taskId);
+  if (!task) {
+    return;
+  }
+  if (task.status === "completed") {
+    const result = (task.result ?? {}) as Record<string, unknown>;
+    await refreshVoices(true);
+    if (disposed) {
+      return;
+    }
+    emit("applied", {
+      bookHash: props.bookHash,
+      contentDigest: props.contentDigest,
+      characterName: props.characterName,
+      voiceId,
+      scope,
+      affectedSegments: extractStringArray(result.affectedSegments),
+      affectedDigests: extractStringArray(result.affectedDigests),
+    });
+    return;
+  }
+  applyError.value =
+    task.error || (task.status === "cancelled" ? "重算任务已取消" : "重算任务失败");
 }
 
 async function applyCast(scope: "chapter" | "book"): Promise<void> {
@@ -754,6 +948,7 @@ async function applyCast(scope: "chapter" | "book"): Promise<void> {
   applyScope.value = scope;
   applyError.value = "";
   taskStatus.value = "queued";
+  taskMessage.value = "";
   taskCurrent.value = 0;
   taskTotal.value = 0;
   const voiceId = targetVoiceId.value;
@@ -773,6 +968,7 @@ async function applyCast(scope: "chapter" | "book"): Promise<void> {
       return;
     }
     taskStatus.value = (task.status as TaskStatus) || "queued";
+    taskMessage.value = String(task.message ?? "");
     taskCurrent.value = Number(task.current) || 0;
     taskTotal.value = Number(task.total) || 0;
     await waitForTask(task.task_id, scope, voiceId);
@@ -792,18 +988,52 @@ async function applySegment(): Promise<void> {
   applying.value = true;
   applyScope.value = "segment";
   applyError.value = "";
-  taskStatus.value = "running";
+  taskStatus.value = "queued";
+  taskMessage.value = "";
   taskCurrent.value = 0;
   taskTotal.value = 1;
   const voiceId = targetVoiceId.value;
 
   try {
+    if (isOnlineVoice(voiceId)) {
+      const installTask = await api.desktop.installRegistryVoices({
+        voiceIds: [voiceId],
+        autoRestart: true,
+      });
+      if (disposed) {
+        return;
+      }
+      taskStatus.value = (installTask.status as TaskStatus) || "queued";
+      taskMessage.value = String(installTask.message ?? "");
+      taskCurrent.value = Number(installTask.current) || 0;
+      taskTotal.value = Number(installTask.total) || 1;
+      const finished = await pollTask(installTask.task_id);
+      if (!finished) {
+        return;
+      }
+      if (finished.status !== "completed") {
+        applyError.value =
+          finished.error ||
+          (finished.status === "cancelled"
+            ? "在线音色安装已取消"
+            : "在线音色安装失败");
+        return;
+      }
+      taskStatus.value = "running";
+      taskMessage.value = "正在重算当前句…";
+      taskCurrent.value = 0;
+      taskTotal.value = 1;
+    }
     await api.studio.regenerateSegment(
       props.bookHash,
       props.contentDigest,
       props.segmentId,
       { voiceId },
     );
+    if (disposed) {
+      return;
+    }
+    await refreshVoices(true);
     if (disposed) {
       return;
     }
@@ -822,6 +1052,7 @@ async function applySegment(): Promise<void> {
     taskStatus.value = "failed";
     applyError.value = `重算当前句失败：${failureText(error)}`;
   } finally {
+    stopPolling();
     applying.value = false;
     applyScope.value = "";
   }
@@ -832,6 +1063,15 @@ function selectTarget(voiceId: string): void {
     return;
   }
   targetVoiceId.value = voiceId;
+}
+
+async function handlePersonaSaved(voice: VoiceProfile): Promise<void> {
+  await refreshVoices(true);
+  if (disposed) {
+    return;
+  }
+  targetVoiceId.value = voice.voice_id;
+  personaNotice.value = `已固化「${voice.name || voice.voice_id}」到本地音色库并选中，可点击下方按钮立即应用重算。`;
 }
 
 function setAuditionMode(mode: AuditionMode): void {
@@ -859,10 +1099,23 @@ function closeDrawer(): void {
   emit("close");
 }
 
-function onKeydown(event: KeyboardEvent): void {
-  if (event.key === "Escape" && props.open) {
-    event.preventDefault();
-    closeDrawer();
+async function loadRegistryCache(): Promise<void> {
+  registryLoading.value = true;
+  registryVoices.value = [];
+  try {
+    const response = await api.desktop.getRegistryVoices({ refresh: false });
+    if (disposed) {
+      return;
+    }
+    registryVoices.value = Array.isArray(response.voices) ? response.voices : [];
+  } catch {
+    if (!disposed) {
+      registryVoices.value = [];
+    }
+  } finally {
+    if (!disposed) {
+      registryLoading.value = false;
+    }
   }
 }
 
@@ -872,17 +1125,25 @@ async function loadRecommendations(): Promise<void> {
     character.value = null;
     recommendations.value = [];
     sampleLines.value = [];
+    registryVoices.value = [];
     loadError.value = "缺少书籍或角色信息，无法加载推荐音色。";
     return;
   }
   loadingRecommendations.value = true;
   loadError.value = "";
   try {
-    const response = await api.desktop.castRecommendations(
-      props.bookHash,
-      props.characterName,
-      { contentDigest: props.contentDigest, limit: RECOMMENDATION_LIMIT },
-    );
+    const [response] = await Promise.all([
+      api.desktop.castRecommendations(
+        props.bookHash,
+        props.characterName,
+        {
+          contentDigest: props.contentDigest,
+          limit: RECOMMENDATION_LIMIT,
+          includeRegistry: true,
+        },
+      ),
+      loadRegistryCache(),
+    ]);
     if (disposed || token !== loadToken) {
       return;
     }
@@ -907,6 +1168,7 @@ async function loadRecommendations(): Promise<void> {
     ageFilter.value = "all";
     genreFilter.value = "all";
     tagFilter.value = "all";
+    sourceFilter.value = "all";
     keyword.value = "";
     libraryOpen.value = false;
   } catch (error) {
@@ -930,15 +1192,18 @@ watch(
   () => [props.open, props.bookHash, props.characterName, props.contentDigest] as const,
   ([open]) => {
     if (!open) {
+      personaNotice.value = "";
       releaseAllAuditionUrls();
       return;
     }
     releaseAllAuditionUrls();
+    personaNotice.value = "";
     batchLoading.value = false;
     applyError.value = "";
     errorMessage.value = "";
     if (!applying.value) {
       taskStatus.value = "";
+      taskMessage.value = "";
       taskCurrent.value = 0;
       taskTotal.value = 0;
     }
@@ -947,20 +1212,14 @@ watch(
   { immediate: true },
 );
 
-watch(
-  () => props.open,
-  (open) => {
-    if (typeof window === "undefined") {
-      return;
-    }
-    if (open) {
-      window.addEventListener("keydown", onKeydown);
-    } else {
-      window.removeEventListener("keydown", onKeydown);
-    }
-  },
-  { immediate: true },
-);
+useOverlayLayer(() => props.open, { kind: "modal", close: closeDrawer });
+
+onDeactivated(() => {
+  playToken += 1;
+  audioHub.pauseOwner("cast-drawer-audition");
+  auditionLoading.value = false;
+  auditionPlaying.value = false;
+});
 
 watch(auditionText, () => {
   batchCacheKey = "";
@@ -972,9 +1231,6 @@ onBeforeUnmount(() => {
   loadToken += 1;
   stopPolling();
   releaseAllAuditionUrls();
-  if (typeof window !== "undefined") {
-    window.removeEventListener("keydown", onKeydown);
-  }
 });
 </script>
 
@@ -1048,10 +1304,10 @@ onBeforeUnmount(() => {
               {{ applyError ? "执行失败" : taskStatusLabel }}
             </span>
             <span
-              v-if="!applyError"
+              v-if="!applyError && taskTotal > 0"
               class="font-mono-num shrink-0 text-ink-secondary"
             >
-              {{ taskCurrent }} / {{ taskTotal }} 句
+              {{ taskCurrent }} / {{ taskTotal }}
             </span>
           </div>
           <div
@@ -1192,6 +1448,13 @@ onBeforeUnmount(() => {
               <p v-if="errorMessage" class="mt-2 text-[11px] text-ink-err">
                 {{ errorMessage }}
               </p>
+              <p
+                v-if="isOnlineVoice(auditionVoiceId) || isOnlineVoice(targetVoiceId)"
+                class="mt-2 flex items-center gap-1 text-[11px] text-studio-accent"
+              >
+                <Sparkles :size="11" :stroke-width="1.75" aria-hidden="true" />
+                在线样音预览，点击应用后自动下载
+              </p>
             </div>
           </section>
 
@@ -1272,10 +1535,24 @@ onBeforeUnmount(() => {
               >
                 <div class="flex items-start justify-between gap-2">
                   <div class="min-w-0 flex-1">
-                    <p class="truncate text-xs font-medium">
-                      {{ recommendation.name || recommendation.voice_id }}
-                    </p>
+                    <div class="flex min-w-0 items-center gap-1">
+                      <p class="truncate text-xs font-medium">
+                        {{ recommendation.name || recommendation.voice_id }}
+                      </p>
+                      <span
+                        v-if="recommendation.installed === false"
+                        class="cast-badge cast-badge--accent shrink-0"
+                      >
+                        在线
+                      </span>
+                    </div>
                     <div class="mt-1 flex flex-wrap gap-1">
+                      <span
+                        v-if="recommendation.packName"
+                        class="cast-tag"
+                      >
+                        {{ recommendation.packName }}
+                      </span>
                       <span
                         v-for="reason in recommendationReasons(recommendation)"
                         :key="reason"
@@ -1357,6 +1634,28 @@ onBeforeUnmount(() => {
             </div>
           </section>
 
+          <section class="border-b border-ink-line px-4 py-3">
+            <PersonaVoiceDesignPanel
+              :key="`${bookHash}:${characterName}`"
+              :book-hash="bookHash"
+              :character-name="characterName"
+              :content-digest="contentDigest"
+              @saved="handlePersonaSaved"
+            />
+            <p
+              v-if="personaNotice"
+              class="mt-2 flex items-start gap-1.5 text-[11px] text-ink-ok"
+            >
+              <Check
+                class="mt-0.5 shrink-0"
+                :size="12"
+                :stroke-width="2"
+                aria-hidden="true"
+              />
+              <span>{{ personaNotice }}</span>
+            </p>
+          </section>
+
           <section class="px-4 py-3">
             <button
               type="button"
@@ -1372,8 +1671,15 @@ onBeforeUnmount(() => {
                   aria-hidden="true"
                 />
                 <span class="text-xs font-semibold">从全部音色库挑选</span>
+                <LoaderCircle
+                  v-if="registryLoading"
+                  class="animate-spin text-ink-tertiary"
+                  :size="11"
+                  :stroke-width="1.75"
+                  aria-hidden="true"
+                />
                 <span class="text-[10px] text-ink-tertiary">
-                  {{ filteredVoices.length }} / {{ voices.length }}
+                  {{ filteredVoices.length }} / {{ libraryVoices.length }}
                 </span>
               </span>
               <ChevronUp
@@ -1394,6 +1700,21 @@ onBeforeUnmount(() => {
 
             <div v-if="libraryOpen" class="mt-3">
               <div class="flex flex-wrap items-center gap-1.5">
+                <span class="cast-filter-label">来源</span>
+                <button
+                  v-for="option in SOURCE_OPTIONS"
+                  :key="option.value"
+                  type="button"
+                  class="cast-pill"
+                  :class="{ 'is-active': sourceFilter === option.value }"
+                  :aria-pressed="sourceFilter === option.value"
+                  @click="sourceFilter = option.value"
+                >
+                  {{ option.label }}
+                </button>
+              </div>
+
+              <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
                 <span class="cast-filter-label">性别</span>
                 <button
                   v-for="option in GENDER_OPTIONS"
@@ -1492,6 +1813,12 @@ onBeforeUnmount(() => {
                       <span class="truncate text-xs font-medium">
                         {{ voice.name || voice.voice_id }}
                       </span>
+                      <span
+                        v-if="voice.isOnline"
+                        class="cast-badge cast-badge--accent shrink-0"
+                      >
+                        在线
+                      </span>
                       <Check
                         v-if="targetVoiceId === voice.voice_id"
                         class="shrink-0 text-studio-accent"
@@ -1511,6 +1838,14 @@ onBeforeUnmount(() => {
                       class="mt-0.5 block truncate text-[10px] text-ink-secondary"
                     >
                       {{ voice.description }}
+                    </span>
+                    <span
+                      v-if="voice.isOnline && (voice.packName || voice.pack_name)"
+                      class="mt-1 flex flex-wrap gap-1"
+                    >
+                      <span class="cast-tag">
+                        {{ voice.packName || voice.pack_name }}
+                      </span>
                     </span>
                     <span
                       v-if="voiceChips(voice).length"
@@ -1774,6 +2109,12 @@ onBeforeUnmount(() => {
 .cast-badge--ok {
   border-color: var(--ink-semantic-ok);
   color: var(--ink-semantic-ok);
+}
+
+.cast-badge--accent {
+  border-color: var(--studio-accent);
+  background: var(--studio-accent-soft);
+  color: var(--studio-accent);
 }
 
 .cast-badge--muted {

@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import {
+  computed,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  ref,
+  watch,
+} from "vue";
 import {
   Pause,
   Play,
@@ -499,6 +506,18 @@ watch(
   },
   { immediate: true },
 );
+
+onDeactivated(() => {
+  pause();
+  waveToken += 1;
+});
+
+onActivated(() => {
+  const segment = currentSegment.value;
+  if (segment && peaks.value.length === 0) {
+    void refreshWaveform(segment);
+  }
+});
 
 onBeforeUnmount(() => {
   disposed = true;

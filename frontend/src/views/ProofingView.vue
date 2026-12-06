@@ -58,6 +58,7 @@ import {
   refreshVoices,
 } from "../stores/appStore";
 import * as audioHub from "../utils/audioHub";
+import { hasActiveOverlay } from "../composables/useOverlayStack";
 
 const PLAY_MODE_STORAGE_KEY = "inkpaper.proofing.playMode";
 const TAKE_PREVIEW_OWNER = "proofing-take-preview";
@@ -965,6 +966,12 @@ function onKeydown(event: KeyboardEvent): void {
   if (!isActive.value) {
     return;
   }
+  if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) {
+    return;
+  }
+  if (hasActiveOverlay()) {
+    return;
+  }
   const target = event.target as HTMLElement | null;
   if (target) {
     const tag = target.tagName;
@@ -978,6 +985,16 @@ function onKeydown(event: KeyboardEvent): void {
     }
   }
 
+  const interactiveEl = target?.closest(
+    'button, a, [role="button"], [role="option"], [role="tab"], summary',
+  );
+  if (event.key === "Enter" && !interactiveEl) {
+    if (selectedIndex.value !== null) {
+      event.preventDefault();
+      togglePlaySelected();
+    }
+    return;
+  }
   if (event.key === " ") {
     event.preventDefault();
     audioBarRef.value?.togglePlay();
@@ -1014,6 +1031,7 @@ function onKeydown(event: KeyboardEvent): void {
     return;
   }
   if (event.key === "n" || event.key === "N") {
+    event.preventDefault();
     const index = nextWarningIndex();
     if (index >= 0) {
       jumpToIndex(index);
@@ -1021,7 +1039,8 @@ function onKeydown(event: KeyboardEvent): void {
     return;
   }
   if (event.key === "r" || event.key === "R") {
-    if (!regenerating.value) {
+    event.preventDefault();
+    if (selectedSegment.value !== null && !regenerating.value) {
       void regenerateSelected();
     }
   }
@@ -1364,7 +1383,9 @@ onDeactivated(() => {
   isActive.value = false;
   window.removeEventListener("keydown", onKeydown);
   audioHub.pauseOwner(TAKE_PREVIEW_OWNER);
-  audioHub.pauseOwner("proofing-audiobar");
+  takePlayToken += 1;
+  takePlayingId.value = "";
+  audioBarRef.value?.pause();
   closeCastDrawer();
 });
 

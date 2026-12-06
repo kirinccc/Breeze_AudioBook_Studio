@@ -27,6 +27,7 @@ import InkSwitch from "../components/InkSwitch.vue";
 import SpeakerBadge from "../components/studio/SpeakerBadge.vue";
 import StudioSelect from "../components/studio/StudioSelect.vue";
 import VoicePicker from "../components/studio/VoicePicker.vue";
+import { useOverlayLayer } from "../composables/useOverlayStack";
 import {
   appStore,
   pushToast,
@@ -579,19 +580,7 @@ function closeAudit(): void {
   auditOpen.value = false;
 }
 
-function onAuditKeydown(event: KeyboardEvent): void {
-  if (event.key === "Escape") {
-    closeAudit();
-  }
-}
-
-watch(auditOpen, (open) => {
-  if (open) {
-    window.addEventListener("keydown", onAuditKeydown);
-  } else {
-    window.removeEventListener("keydown", onAuditKeydown);
-  }
-});
+useOverlayLayer(auditOpen, { kind: "modal", close: closeAudit });
 
 watch(
   () => appStore.selectedBookHash,
@@ -638,9 +627,6 @@ onMounted(() => {
 });
 
 onActivated(() => {
-  if (auditOpen.value) {
-    window.addEventListener("keydown", onAuditKeydown);
-  }
   if (!activatedOnce) {
     activatedOnce = true;
     return;
@@ -650,13 +636,14 @@ onActivated(() => {
 });
 
 onDeactivated(() => {
-  window.removeEventListener("keydown", onAuditKeydown);
+  auditionToken += 1;
   pauseOwner(AUDITION_OWNER);
+  auditionBusy.value = false;
+  auditionPlaying.value = false;
 });
 
 onBeforeUnmount(() => {
   disposed = true;
-  window.removeEventListener("keydown", onAuditKeydown);
   resetAudition();
 });
 </script>

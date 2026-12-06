@@ -32,6 +32,9 @@ interface SettingsForm {
   breeze_server_bin: string;
   breeze_model_path: string;
   voices_dir: string;
+  voice_registry_urls: string;
+  auto_download_registry_voices: boolean;
+  auto_restart_engine_on_voice_install: boolean;
   data_dir: string;
   export_dir: string;
   ffmpeg_bin: string;
@@ -87,6 +90,9 @@ const form = reactive<SettingsForm>({
   breeze_server_bin: "",
   breeze_model_path: "",
   voices_dir: "",
+  voice_registry_urls: "",
+  auto_download_registry_voices: true,
+  auto_restart_engine_on_voice_install: true,
   data_dir: "",
   export_dir: "",
   ffmpeg_bin: "",
@@ -198,6 +204,42 @@ function clampFloat(
   return Math.min(max, Math.max(min, parsed));
 }
 
+function parseRegistryUrls(value: string): string[] {
+  const seen = new Set<string>();
+  const urls: string[] = [];
+  for (const raw of value.split(/\r?\n/)) {
+    const url = raw.trim();
+    if (!url || seen.has(url)) {
+      continue;
+    }
+    seen.add(url);
+    urls.push(url);
+  }
+  return urls;
+}
+
+function isAllowedRegistryUrl(value: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol === "https:") {
+    return true;
+  }
+  if (parsed.protocol !== "http:") {
+    return false;
+  }
+  return parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
+}
+
+const registryUrlErrors = computed(() =>
+  parseRegistryUrls(form.voice_registry_urls).filter(
+    (url) => !isAllowedRegistryUrl(url),
+  ),
+);
+
 function applyConfig(config: DesktopConfigValues): void {
   form.tts_provider = String(config.tts_provider ?? "breeze-cpp");
   if (form.tts_provider !== "openai-compat") {
@@ -207,6 +249,13 @@ function applyConfig(config: DesktopConfigValues): void {
   form.breeze_server_bin = String(config.breeze_server_bin ?? "");
   form.breeze_model_path = String(config.breeze_model_path ?? "");
   form.voices_dir = String(config.voices_dir ?? "");
+  form.voice_registry_urls = Array.isArray(config.voice_registry_urls)
+    ? config.voice_registry_urls.map(String).join("\n")
+    : "";
+  form.auto_download_registry_voices =
+    config.auto_download_registry_voices !== false;
+  form.auto_restart_engine_on_voice_install =
+    config.auto_restart_engine_on_voice_install !== false;
   form.data_dir = String(config.data_dir ?? "");
   form.export_dir = String(config.export_dir ?? "");
   form.ffmpeg_bin = String(config.ffmpeg_bin ?? "");
@@ -410,6 +459,10 @@ function buildPatch(): Record<string, unknown> {
     breeze_server_bin: form.breeze_server_bin.trim(),
     breeze_model_path: form.breeze_model_path.trim(),
     voices_dir: form.voices_dir.trim(),
+    voice_registry_urls: parseRegistryUrls(form.voice_registry_urls),
+    auto_download_registry_voices: form.auto_download_registry_voices,
+    auto_restart_engine_on_voice_install:
+      form.auto_restart_engine_on_voice_install,
     data_dir: form.data_dir.trim(),
     export_dir: form.export_dir.trim(),
     ffmpeg_bin: form.ffmpeg_bin.trim(),
@@ -465,6 +518,10 @@ function buildPatch(): Record<string, unknown> {
 
 async function save(): Promise<void> {
   if (saving.value || loading.value) {
+    return;
+  }
+  if (registryUrlErrors.value.length) {
+    pushToast("在线音色源地址格式不受支持，请修正后再保存", "err");
     return;
   }
   saving.value = true;
@@ -570,7 +627,12 @@ onMounted(() => {
           <button
             type="button"
             class="ink-btn ink-btn-solid rounded-xl px-3 py-1.5 text-xs"
-            :disabled="loading || saving || Boolean(loadError)"
+            :disabled="
+              loading ||
+              saving ||
+              Boolean(loadError) ||
+              registryUrlErrors.length > 0
+            "
             @click="save"
           >
             保存设置
@@ -1004,6 +1066,84 @@ onMounted(() => {
                 />
               </div>
             </template>
+          </div>
+        </section>
+
+        <!-- 1b. 在线音色源 -->
+        <section class="ink-card">
+          <header
+            class="flex flex-wrap items-center gap-2 border-b border-ink-line px-4 py-2.5"
+          >
+            <h3 class="text-sm font-semibold">在线音色源</h3>
+            <p class="text-[11px] text-ink-secondary">
+              在线广场注册表地址与自动安装行为
+            </p>
+          </header>
+          <div class="grid gap-4 p-4 lg:grid-cols-2">
+            <div class="field lg:col-span-2">
+              <div class="field-head">
+                <span class="field-label">音色源地址</span>
+                <span class="tier-pill">即时生效</span>
+              </div>
+              <textarea
+                v-model="form.voice_registry_urls"
+                rows="4"
+                class="ink-input font-mono-num resize-y text-[12px]"
+                spellcheck="false"
+                placeholder="https://example.com/voice-registry.json"
+              ></textarea>
+              <p class="helper">
+                一行一个 URL，保存时自动去除空行并去重；仅支持 https:// 或本地
+                http://127.0.0.1、http://localhost。
+              </p>
+              <p
+                v-for="url in registryUrlErrors"
+                :key="url"
+                class="text-[11px] text-ink-err"
+              >
+                地址格式不受支持：{{ url }}
+              </p>
+            </div>
+
+            <div
+              class="flex items-center justify-between gap-3 rounded border border-ink-line px-3 py-2 lg:col-span-2"
+            >
+              <div class="min-w-0">
+                <p class="text-xs text-ink-text">
+                  本地无合适音色时允许导演自动拉取在线音色
+                </p>
+                <p class="helper mt-0.5">
+                  仅当本地候选不足时按需下载，避免额外带宽与引擎重启。
+                </p>
+              </div>
+              <div class="flex shrink-0 items-center gap-2">
+                <span class="tier-pill">即时生效</span>
+                <InkSwitch
+                  v-model="form.auto_download_registry_voices"
+                  aria-label="本地无合适音色时允许导演自动拉取在线音色"
+                />
+              </div>
+            </div>
+
+            <div
+              class="flex items-center justify-between gap-3 rounded border border-ink-line px-3 py-2 lg:col-span-2"
+            >
+              <div class="min-w-0">
+                <p class="text-xs text-ink-text">
+                  安装新音色后自动无感重启引擎加载
+                </p>
+                <p class="helper mt-0.5">
+                  下载完成后自动在引擎空闲时重启，无需手动操作。
+                </p>
+              </div>
+              <div class="flex shrink-0 items-center gap-2">
+                <span class="tier-pill">即时生效</span>
+                <InkSwitch
+                  v-model="form.auto_restart_engine_on_voice_install"
+                  aria-label="安装新音色后自动无感重启引擎加载"
+                />
+              </div>
+            </div>
           </div>
         </section>
 

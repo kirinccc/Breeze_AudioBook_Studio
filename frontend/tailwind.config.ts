@@ -36,7 +36,7 @@ export default {
           "Microsoft YaHei UI",
           "sans-serif",
         ],
-        serif: ['"LXGW WenKai"', '"Songti SC"', '"Noto Serif SC"', "serif"],
+        serif: ['"Songti SC"', '"Noto Serif SC"', "serif"],
         mono: ['"JetBrains Mono"', '"Cascadia Mono"', "Consolas", "monospace"],
       },
     },

@@ -176,6 +176,7 @@ const activeDialogueIndex = ref(-1);
 let nextLineId = 0;
 let disposed = false;
 let activatedOnce = false;
+let isViewActive = true;
 
 const soloVoice = computed<VoiceProfile | null>(
   () => voices.value.find((voice) => voice.voice_id === solo.voiceId) ?? null,
@@ -569,7 +570,9 @@ async function synthesizeSolo(): Promise<void> {
     soloCurrentId.value = item.id;
     soloDurationSec.value = item.durationMs / 1000;
     soloProgress.value = 0;
-    playSoloItem(item);
+    if (isViewActive) {
+      playSoloItem(item);
+    }
     pushToast("演播音频已合成", "ok");
   } catch (error) {
     if (!disposed) {
@@ -763,12 +766,14 @@ async function synthesizeDialogue(): Promise<void> {
     dialogueDurationSec.value = response.totalDurationMs / 1000;
     dialogueProgress.value = 0;
     activeDialogueIndex.value = -1;
-    void audioHub.playExclusive(
-      DIALOGUE_OWNER,
-      url,
-      1,
-      dialogueCallbacks(),
-    );
+    if (isViewActive) {
+      void audioHub.playExclusive(
+        DIALOGUE_OWNER,
+        url,
+        1,
+        dialogueCallbacks(),
+      );
+    }
     pushToast("整段对话已拼接合成", "ok");
   } catch (error) {
     if (!disposed) {
@@ -816,6 +821,7 @@ onMounted(() => {
 });
 
 onActivated(() => {
+  isViewActive = true;
   if (!activatedOnce) {
     activatedOnce = true;
     return;
@@ -824,6 +830,7 @@ onActivated(() => {
 });
 
 onDeactivated(() => {
+  isViewActive = false;
   audioHub.pauseOwner(SOLO_OWNER);
   audioHub.pauseOwner(DIALOGUE_OWNER);
 });

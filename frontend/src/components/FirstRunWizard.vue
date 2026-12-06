@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { FileBox, FileCog, FolderOpen, X } from "lucide-vue-next";
-import { onBeforeUnmount, ref, watch } from "vue";
+import { ref, watch } from "vue";
 
 import { api, bridge } from "../api/client";
+import { useOverlayLayer } from "../composables/useOverlayStack";
 import { appStore, pushToast, refreshConfig } from "../stores/appStore";
 import InkSwitch from "./InkSwitch.vue";
 
@@ -107,29 +108,18 @@ function close(): void {
   emit("close");
 }
 
-function onKeydown(event: KeyboardEvent): void {
-  if (event.key === "Escape") {
-    close();
-  }
-}
-
 watch(
   () => props.open,
   (open) => {
     if (open) {
       error.value = "";
-      window.addEventListener("keydown", onKeydown);
       void hydrate();
-    } else {
-      window.removeEventListener("keydown", onKeydown);
     }
   },
   { immediate: true },
 );
 
-onBeforeUnmount(() => {
-  window.removeEventListener("keydown", onKeydown);
-});
+useOverlayLayer(() => props.open, { kind: "modal", close });
 </script>
 
 <template>

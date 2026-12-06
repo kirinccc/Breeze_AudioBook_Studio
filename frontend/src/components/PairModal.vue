@@ -3,6 +3,7 @@ import { Check, Copy, RefreshCw, X } from "lucide-vue-next";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 
 import { api, type PairInfo } from "../api/client";
+import { useOverlayLayer } from "../composables/useOverlayStack";
 import { pushToast } from "../stores/appStore";
 import StudioSelect from "./studio/StudioSelect.vue";
 
@@ -102,23 +103,15 @@ function close(): void {
   emit("close");
 }
 
-function onKeydown(event: KeyboardEvent): void {
-  if (event.key === "Escape") {
-    close();
-  }
-}
-
 watch(
   () => props.open,
   (open) => {
     if (open) {
-      window.addEventListener("keydown", onKeydown);
       pairInfo.value = null;
       selectedIp.value = "";
       error.value = "";
       void loadPairInfo();
     } else {
-      window.removeEventListener("keydown", onKeydown);
       requestSeq += 1;
       loading.value = false;
     }
@@ -126,8 +119,9 @@ watch(
   { immediate: true },
 );
 
+useOverlayLayer(() => props.open, { kind: "modal", close });
+
 onBeforeUnmount(() => {
-  window.removeEventListener("keydown", onKeydown);
   requestSeq += 1;
   if (copiedTimer) {
     clearTimeout(copiedTimer);

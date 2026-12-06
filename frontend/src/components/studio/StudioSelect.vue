@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { Check, ChevronDown, Search } from "lucide-vue-next";
+import { useFloatingPopover } from "../../composables/useFloatingPopover";
+import { useOverlayLayer } from "../../composables/useOverlayStack";
 
 interface SelectOption {
   value: string;
@@ -46,7 +48,6 @@ const searchRef = ref<HTMLInputElement | null>(null);
 const open = ref(false);
 const query = ref("");
 const activeIndex = ref(-1);
-const dropUp = ref(false);
 
 const selectedOption = computed<SelectOption | null>(
   () => props.options.find((option) => option.value === props.modelValue) ?? null,
@@ -110,7 +111,7 @@ function openPanel(): void {
   );
   activeIndex.value = selectedIndex >= 0 ? selectedIndex : 0;
   void nextTick(() => {
-    updatePlacement();
+    updatePosition();
     if (props.searchable) {
       searchRef.value?.focus();
     }
@@ -123,6 +124,26 @@ function closePanel(): void {
   query.value = "";
   activeIndex.value = -1;
 }
+
+function closePanelAndFocus(): void {
+  closePanel();
+  triggerRef.value?.focus();
+}
+
+const { panelStyle, dropUp, updatePosition } = useFloatingPopover({
+  triggerRef,
+  panelRef,
+  rootRef,
+  open,
+  minWidth: 0,
+  maxHeight: 288,
+  onClose: closePanel,
+});
+
+useOverlayLayer(open, {
+  kind: "popover",
+  close: closePanelAndFocus,
+});
 
 function togglePanel(): void {
   if (open.value) {
@@ -167,33 +188,6 @@ function scrollActiveIntoView(): void {
   });
 }
 
-function updatePlacement(): void {
-  const trigger = triggerRef.value;
-  const panel = panelRef.value;
-  if (!trigger || !panel || typeof window === "undefined") {
-    return;
-  }
-  const rect = trigger.getBoundingClientRect();
-  const panelHeight = panel.offsetHeight || 260;
-  const spaceBelow = window.innerHeight - rect.bottom;
-  const spaceAbove = rect.top;
-  dropUp.value = spaceBelow < panelHeight + 12 && spaceAbove > spaceBelow;
-}
-
-function onDocumentPointerDown(event: PointerEvent): void {
-  const root = rootRef.value;
-  if (!root || !(event.target instanceof Node)) {
-    return;
-  }
-  if (!root.contains(event.target)) {
-    closePanel();
-  }
-}
-
-function onViewportChange(): void {
-  updatePlacement();
-}
-
 function onWrapperKeydown(event: KeyboardEvent): void {
   if (props.disabled) {
     return;
@@ -205,6 +199,7 @@ function onWrapperKeydown(event: KeyboardEvent): void {
   if (!open.value) {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
+      event.stopPropagation();
       openPanel();
       if (event.key === "ArrowUp") {
         moveActive(-1);
@@ -216,26 +211,25 @@ function onWrapperKeydown(event: KeyboardEvent): void {
   switch (event.key) {
     case "ArrowDown":
       event.preventDefault();
+      event.stopPropagation();
       moveActive(1);
       break;
     case "ArrowUp":
       event.preventDefault();
+      event.stopPropagation();
       moveActive(-1);
       break;
     case "Enter":
       event.preventDefault();
+      event.stopPropagation();
       selectActive();
       break;
     case " ":
       if (!isTextInput) {
         event.preventDefault();
+        event.stopPropagation();
         selectActive();
       }
-      break;
-    case "Escape":
-      event.preventDefault();
-      closePanel();
-      triggerRef.value?.focus();
       break;
     case "Tab":
       closePanel();
@@ -248,32 +242,11 @@ function onWrapperKeydown(event: KeyboardEvent): void {
 watch(query, () => {
   activeIndex.value = filteredOptions.value.length > 0 ? 0 : -1;
   void nextTick(() => {
-    updatePlacement();
+    if (open.value) {
+      updatePosition();
+    }
     scrollActiveIntoView();
   });
-});
-
-watch(open, (isOpen) => {
-  if (typeof document === "undefined") {
-    return;
-  }
-  if (isOpen) {
-    document.addEventListener("pointerdown", onDocumentPointerDown, true);
-    window.addEventListener("resize", onViewportChange);
-    window.addEventListener("scroll", onViewportChange, true);
-  } else {
-    document.removeEventListener("pointerdown", onDocumentPointerDown, true);
-    window.removeEventListener("resize", onViewportChange);
-    window.removeEventListener("scroll", onViewportChange, true);
-  }
-});
-
-onBeforeUnmount(() => {
-  if (typeof document !== "undefined") {
-    document.removeEventListener("pointerdown", onDocumentPointerDown, true);
-    window.removeEventListener("resize", onViewportChange);
-    window.removeEventListener("scroll", onViewportChange, true);
-  }
 });
 </script>
 
@@ -308,75 +281,82 @@ onBeforeUnmount(() => {
       />
     </button>
 
-    <Transition name="select-pop">
-      <div
-        v-if="open"
-        ref="panelRef"
-        class="select-panel"
-        :class="{ 'is-drop-up': dropUp }"
-        role="listbox"
-        :aria-activedescendant="activeOptionId"
-      >
-        <div v-if="searchable" class="select-search">
-          <Search
-            class="search-icon"
-            :size="14"
-            :stroke-width="1.75"
-            aria-hidden="true"
-          />
-          <input
-            ref="searchRef"
-            v-model="query"
-            type="text"
-            class="search-input"
-            placeholder="搜索选项"
-            aria-label="搜索选项"
-            autocomplete="off"
-            spellcheck="false"
-          />
-        </div>
+    <Teleport to="body">
+      <Transition name="select-pop">
+        <div
+          v-if="open"
+          ref="panelRef"
+          class="select-panel"
+          :style="panelStyle"
+          :class="{ 'is-drop-up': dropUp }"
+          role="listbox"
+          :aria-activedescendant="activeOptionId"
+          @keydown="onWrapperKeydown"
+        >
+          <div v-if="searchable" class="select-search">
+            <Search
+              class="search-icon"
+              :size="14"
+              :stroke-width="1.75"
+              aria-hidden="true"
+            />
+            <input
+              ref="searchRef"
+              v-model="query"
+              type="text"
+              class="search-input"
+              placeholder="搜索选项"
+              aria-label="搜索选项"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </div>
 
-        <div class="select-list">
-          <template v-for="group in groupedOptions" :key="group.name || '__all'">
-            <div v-if="group.name" class="group-title">{{ group.name }}</div>
-            <button
-              v-for="entry in group.items"
-              :id="optionId(entry.index)"
-              :key="entry.option.value"
-              type="button"
-              class="select-option"
-              :class="{
-                'is-active': entry.index === activeIndex,
-                'is-selected': entry.option.value === modelValue,
-              }"
-              role="option"
-              :aria-selected="entry.option.value === modelValue"
-              :data-option-index="entry.index"
-              @click="choose(entry.option)"
-              @mouseenter="activeIndex = entry.index"
+          <div class="select-list">
+            <template
+              v-for="group in groupedOptions"
+              :key="group.name || '__all'"
             >
-              <span class="option-text">
-                <span class="option-label">{{ entry.option.label }}</span>
-                <span v-if="entry.option.hint" class="option-hint">
-                  {{ entry.option.hint }}
+              <div v-if="group.name" class="group-title">{{ group.name }}</div>
+              <button
+                v-for="entry in group.items"
+                :id="optionId(entry.index)"
+                :key="entry.option.value"
+                type="button"
+                class="select-option"
+                :class="{
+                  'is-active': entry.index === activeIndex,
+                  'is-selected': entry.option.value === modelValue,
+                }"
+                role="option"
+                :aria-selected="entry.option.value === modelValue"
+                :data-option-index="entry.index"
+                @click="choose(entry.option)"
+                @mouseenter="activeIndex = entry.index"
+              >
+                <span class="option-text">
+                  <span class="option-label">{{ entry.option.label }}</span>
+                  <span v-if="entry.option.hint" class="option-hint">
+                    {{ entry.option.hint }}
+                  </span>
                 </span>
-              </span>
-              <Check
-                v-if="entry.option.value === modelValue"
-                class="option-check"
-                :size="14"
-                :stroke-width="1.75"
-                aria-hidden="true"
-              />
-            </button>
-          </template>
+                <Check
+                  v-if="entry.option.value === modelValue"
+                  class="option-check"
+                  :size="14"
+                  :stroke-width="1.75"
+                  aria-hidden="true"
+                />
+              </button>
+            </template>
 
-          <p v-if="filteredOptions.length === 0" class="select-empty">
-            无匹配选项
-          </p>
+            <p v-if="filteredOptions.length === 0" class="select-empty">
+              无匹配选项
+            </p>
+          </div>
         </div>
-      </div>
-    </Transition>
+      </Transition>
+    </Teleport>
   </div>
 </template>
 
@@ -447,24 +427,13 @@ onBeforeUnmount(() => {
 }
 
 .select-panel {
-  position: absolute;
-  z-index: 40;
-  top: calc(100% + 6px);
-  right: 0;
-  left: 0;
   display: flex;
   flex-direction: column;
-  max-height: 288px;
   overflow: hidden;
   border: 1px solid var(--ink-line);
   border-radius: 12px;
   background: var(--ink-surface);
   box-shadow: var(--studio-shadow-md);
-}
-
-.select-panel.is-drop-up {
-  top: auto;
-  bottom: calc(100% + 6px);
 }
 
 .select-search {
@@ -589,6 +558,11 @@ onBeforeUnmount(() => {
 .select-pop-leave-to {
   opacity: 0;
   transform: translateY(-4px);
+}
+
+.select-panel.is-drop-up.select-pop-enter-from,
+.select-panel.is-drop-up.select-pop-leave-to {
+  transform: translateY(4px);
 }
 
 @media (prefers-reduced-motion: reduce) {

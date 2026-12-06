@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { Keyboard, SlidersHorizontal, X } from "lucide-vue-next";
-import { onBeforeUnmount, watch, type Component } from "vue";
+import { type Component } from "vue";
+
+import { useOverlayLayer } from "../../composables/useOverlayStack";
 
 interface ShortcutItem {
   keys: string[];
@@ -36,7 +38,9 @@ const groups: ShortcutGroup[] = [
     items: [
       { keys: ["Space"], label: "播放/暂停当前句" },
       { keys: ["↑", "↓"], label: "切换上一句/下一句" },
-      { keys: ["Enter"], label: "播放选中句" },
+      { keys: ["Enter"], label: "播放/暂停选中句" },
+      { keys: ["N"], label: "跳转至下一条告警句" },
+      { keys: ["R"], label: "重新合成当前句" },
     ],
   },
 ];
@@ -45,33 +49,13 @@ function close(): void {
   emit("close");
 }
 
-function onKeydown(event: KeyboardEvent): void {
-  if (event.key === "Escape") {
-    close();
-  }
-}
-
-watch(
-  () => props.open,
-  (open) => {
-    if (open) {
-      window.addEventListener("keydown", onKeydown);
-    } else {
-      window.removeEventListener("keydown", onKeydown);
-    }
-  },
-  { immediate: true },
-);
-
-onBeforeUnmount(() => {
-  window.removeEventListener("keydown", onKeydown);
-});
+useOverlayLayer(() => props.open, { kind: "modal", close });
 </script>
 
 <template>
   <div
     v-if="open"
-    class="shortcuts-backdrop fixed inset-0 z-[55] flex items-center justify-center p-4"
+    class="shortcuts-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4"
     @click.self="close"
   >
     <div

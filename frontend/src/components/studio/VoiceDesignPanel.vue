@@ -8,7 +8,7 @@ import {
   Shuffle,
   Sparkles,
 } from "lucide-vue-next";
-import { computed, onBeforeUnmount, reactive, ref } from "vue";
+import { computed, onBeforeUnmount, onDeactivated, reactive, ref } from "vue";
 
 import {
   api,
@@ -370,6 +370,13 @@ async function saveCandidate(item: Candidate): Promise<void> {
     item.saving = false;
   }
 }
+
+onDeactivated(() => {
+  for (const item of candidates.value) {
+    audioHub.pauseOwner(ownerOf(item.key));
+    item.playing = false;
+  }
+});
 
 onBeforeUnmount(() => {
   disposed = true;

@@ -17,6 +17,7 @@ import {
 } from "lucide-vue-next";
 import {
   computed,
+  onActivated,
   onBeforeUnmount,
   onDeactivated,
   reactive,
@@ -127,6 +128,7 @@ let recordStream: MediaStream | null = null;
 let recordChunks: Blob[] = [];
 let recordTimer: number | null = null;
 let disposed = false;
+let isViewActive = true;
 
 const durationMax = computed(() => {
   const value = report.value?.originalDurationSec ?? 0;
@@ -688,6 +690,9 @@ async function runVerify(): Promise<void> {
       url,
       48,
     );
+    if (disposed || !isViewActive) {
+      return;
+    }
     void audioHub.playExclusive(
       VERIFY_OWNER,
       url,
@@ -701,7 +706,12 @@ async function runVerify(): Promise<void> {
   }
 }
 
+onActivated(() => {
+  isViewActive = true;
+});
+
 onDeactivated(() => {
+  isViewActive = false;
   if (recording.value) {
     stopRecording();
   }

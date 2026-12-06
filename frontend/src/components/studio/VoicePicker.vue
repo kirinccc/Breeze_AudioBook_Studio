@@ -12,6 +12,8 @@ import {
 } from "lucide-vue-next";
 
 import { api, type VoiceProfile } from "../../api/client";
+import { useFloatingPopover } from "../../composables/useFloatingPopover";
+import { useOverlayLayer } from "../../composables/useOverlayStack";
 import { pauseOwner, playExclusive } from "../../utils/audioHub";
 
 type GenderFilter = "all" | "male" | "female";
@@ -61,12 +63,21 @@ const panelRef = ref<HTMLDivElement | null>(null);
 const searchRef = ref<HTMLInputElement | null>(null);
 
 const open = ref(false);
-const dropUp = ref(false);
 const query = ref("");
 const genderFilter = ref<GenderFilter>("all");
 const ageFilter = ref<AgeFilter>("all");
 const narratorOnly = ref(false);
 const favoriteOnly = ref(false);
+
+const { panelStyle, dropUp, updatePosition } = useFloatingPopover({
+  triggerRef,
+  panelRef,
+  rootRef,
+  open,
+  minWidth: 280,
+  maxHeight: 440,
+  onClose: closePanel,
+});
 
 const previewVoiceId = ref<string | null>(null);
 const previewPlaying = ref(false);
@@ -239,7 +250,7 @@ function openPanel(): void {
   open.value = true;
   query.value = "";
   void nextTick(() => {
-    updatePlacement();
+    updatePosition();
     searchRef.value?.focus();
   });
 }
@@ -260,6 +271,16 @@ function togglePanel(): void {
   }
   openPanel();
 }
+
+function closePanelAndFocus(): void {
+  closePanel();
+  triggerRef.value?.focus();
+}
+
+useOverlayLayer(open, {
+  kind: "popover",
+  close: closePanelAndFocus,
+});
 
 function choose(voiceId: string): void {
   if (props.disabled) {
@@ -380,60 +401,12 @@ function stopEvent(event: Event): void {
   event.stopPropagation();
 }
 
-function updatePlacement(): void {
-  const trigger = triggerRef.value;
-  const panel = panelRef.value;
-  if (!trigger || !panel || typeof window === "undefined") {
-    return;
-  }
-  const rect = trigger.getBoundingClientRect();
-  const panelHeight = panel.offsetHeight || 380;
-  const spaceBelow = window.innerHeight - rect.bottom;
-  const spaceAbove = rect.top;
-  dropUp.value = spaceBelow < panelHeight + 12 && spaceAbove > spaceBelow;
-}
-
-function onDocumentPointerDown(event: PointerEvent): void {
-  const root = rootRef.value;
-  if (!root || !(event.target instanceof Node)) {
-    return;
-  }
-  if (!root.contains(event.target)) {
-    closePanel();
-  }
-}
-
-function onViewportChange(): void {
-  updatePlacement();
-}
-
-function onWrapperKeydown(event: KeyboardEvent): void {
-  if (event.key === "Escape" && open.value) {
-    event.preventDefault();
-    closePanel();
-    triggerRef.value?.focus();
-  }
-}
-
-watch(open, (isOpen) => {
-  if (typeof document === "undefined") {
-    return;
-  }
-  if (isOpen) {
-    document.addEventListener("pointerdown", onDocumentPointerDown, true);
-    window.addEventListener("resize", onViewportChange);
-    window.addEventListener("scroll", onViewportChange, true);
-  } else {
-    document.removeEventListener("pointerdown", onDocumentPointerDown, true);
-    window.removeEventListener("resize", onViewportChange);
-    window.removeEventListener("scroll", onViewportChange, true);
-  }
-});
-
 watch(
   [query, genderFilter, ageFilter, narratorOnly, favoriteOnly, filteredVoices],
   () => {
-    void nextTick(updatePlacement);
+    if (open.value) {
+      void nextTick(updatePosition);
+    }
   },
 );
 
@@ -455,11 +428,6 @@ onBeforeUnmount(() => {
   }
   sampleUrls.clear();
   pendingSamples.clear();
-  if (typeof document !== "undefined") {
-    document.removeEventListener("pointerdown", onDocumentPointerDown, true);
-    window.removeEventListener("resize", onViewportChange);
-    window.removeEventListener("scroll", onViewportChange, true);
-  }
 });
 </script>
 
@@ -468,7 +436,6 @@ onBeforeUnmount(() => {
     ref="rootRef"
     class="voice-picker"
     :class="{ 'is-open': open, 'is-disabled': disabled, 'is-compact': compact }"
-    @keydown="onWrapperKeydown"
   >
     <button
       ref="triggerRef"
@@ -478,8 +445,8 @@ onBeforeUnmount(() => {
       :aria-expanded="open"
       :disabled="disabled"
       @click="togglePanel"
-      @keydown.down.prevent="openPanel"
-      @keydown.up.prevent="openPanel"
+      @keydown.down.prevent.stop="openPanel"
+      @keydown.up.prevent.stop="openPanel"
     >
       <span
         class="trigger-label"
@@ -496,14 +463,16 @@ onBeforeUnmount(() => {
       />
     </button>
 
-    <Transition name="picker-pop">
-      <div
-        v-if="open"
-        ref="panelRef"
-        class="picker-panel"
-        :class="{ 'is-drop-up': dropUp }"
-        role="listbox"
-      >
+    <Teleport to="body">
+      <Transition name="picker-pop">
+        <div
+          v-if="open"
+          ref="panelRef"
+          class="picker-panel"
+          :class="{ 'is-drop-up': dropUp }"
+          :style="panelStyle"
+          role="listbox"
+        >
         <div class="picker-search">
           <Search
             class="search-icon"
@@ -589,8 +558,8 @@ onBeforeUnmount(() => {
               tabindex="0"
               :aria-selected="!modelValue"
               @click="choose('')"
-              @keydown.enter.prevent="choose('')"
-              @keydown.space.prevent="choose('')"
+              @keydown.enter.prevent.stop="choose('')"
+              @keydown.space.prevent.stop="choose('')"
             >
               <span class="empty-dot" aria-hidden="true"></span>
               <span class="voice-name">{{ emptyLabel }}</span>
@@ -613,8 +582,8 @@ onBeforeUnmount(() => {
             tabindex="0"
             :aria-selected="voice.voice_id === modelValue"
             @click="choose(voice.voice_id)"
-            @keydown.enter.prevent="choose(voice.voice_id)"
-            @keydown.space.prevent="choose(voice.voice_id)"
+            @keydown.enter.prevent.stop="choose(voice.voice_id)"
+            @keydown.space.prevent.stop="choose(voice.voice_id)"
           >
             <div class="voice-main">
               <div class="voice-title-line">
@@ -695,7 +664,8 @@ onBeforeUnmount(() => {
           </p>
         </div>
       </div>
-    </Transition>
+      </Transition>
+    </Teleport>
   </div>
 </template>
 
@@ -772,14 +742,7 @@ onBeforeUnmount(() => {
 }
 
 .picker-panel {
-  position: absolute;
-  z-index: 45;
-  top: calc(100% + 6px);
-  right: 0;
-  left: 0;
   display: flex;
-  max-height: min(72vh, 440px);
-  min-width: 280px;
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--ink-line);
@@ -788,9 +751,9 @@ onBeforeUnmount(() => {
   box-shadow: var(--studio-shadow-md);
 }
 
-.picker-panel.is-drop-up {
-  top: auto;
-  bottom: calc(100% + 6px);
+.picker-panel.is-drop-up.picker-pop-enter-from,
+.picker-panel.is-drop-up.picker-pop-leave-to {
+  transform: translateY(4px);
 }
 
 .picker-search {

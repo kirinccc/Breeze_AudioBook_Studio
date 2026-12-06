@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { FolderOpen, ListChecks, LoaderCircle, X } from "lucide-vue-next";
 
 import { api, bridge, type DesktopTask } from "../api/client";
+import { useOverlayLayer } from "../composables/useOverlayStack";
 import { appStore, pushToast, refreshTasks } from "../stores/appStore";
 
 const KIND_LABELS: Record<string, string> = {
@@ -129,12 +130,6 @@ function onDocumentClick(event: MouseEvent): void {
   }
 }
 
-function onKeydown(event: KeyboardEvent): void {
-  if (event.key === "Escape") {
-    open.value = false;
-  }
-}
-
 async function cancelTask(task: DesktopTask): Promise<void> {
   if (cancellingId.value) {
     return;
@@ -166,16 +161,20 @@ async function openFolder(task: DesktopTask): Promise<void> {
 watch(open, (value) => {
   if (value) {
     document.addEventListener("click", onDocumentClick);
-    window.addEventListener("keydown", onKeydown);
   } else {
     document.removeEventListener("click", onDocumentClick);
-    window.removeEventListener("keydown", onKeydown);
   }
 });
 
 onBeforeUnmount(() => {
   document.removeEventListener("click", onDocumentClick);
-  window.removeEventListener("keydown", onKeydown);
+});
+
+useOverlayLayer(open, {
+  kind: "popover",
+  close: () => {
+    open.value = false;
+  },
 });
 </script>
 
@@ -221,7 +220,7 @@ onBeforeUnmount(() => {
 
     <div
       v-if="open"
-      class="studio-modal-card absolute right-0 top-full z-50 mt-2 max-h-[420px] w-[360px] overflow-y-auto rounded-2xl"
+      class="studio-modal-card absolute right-0 top-full z-[55] mt-2 max-h-[420px] w-[360px] overflow-y-auto rounded-2xl"
       role="dialog"
       aria-label="异步任务列表"
     >

@@ -29,6 +29,7 @@ import {
 } from "../api/client";
 import CastVoiceDrawer from "../components/studio/CastVoiceDrawer.vue";
 import StudioSlider from "../components/studio/StudioSlider.vue";
+import { useOverlayLayer } from "../composables/useOverlayStack";
 import {
   appStore,
   jumpToCast,
@@ -649,12 +650,6 @@ function closeExportDialog(): void {
   exportTarget.value = null;
 }
 
-function onExportKeydown(event: KeyboardEvent): void {
-  if (event.key === "Escape") {
-    closeExportDialog();
-  }
-}
-
 async function pickCoverImage(): Promise<void> {
   const picked = await bridge.pickFile("选择封面图片", [
     "图片文件 (*.png;*.jpg;*.jpeg;*.webp)",
@@ -704,17 +699,6 @@ async function confirmExport(): Promise<void> {
     exportBusy.value = false;
   }
 }
-
-watch(exportTarget, (target) => {
-  if (typeof window === "undefined") {
-    return;
-  }
-  if (target) {
-    window.addEventListener("keydown", onExportKeydown);
-  } else {
-    window.removeEventListener("keydown", onExportKeydown);
-  }
-});
 
 let autoRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -841,9 +825,6 @@ watch(
 
 onActivated(() => {
   isActive.value = true;
-  if (exportTarget.value !== null) {
-    window.addEventListener("keydown", onExportKeydown);
-  }
   void loadBooks(true);
   if (expandedBookHash.value) {
     void loadChapters(expandedBookHash.value, true);
@@ -853,9 +834,7 @@ onActivated(() => {
 onDeactivated(() => {
   isActive.value = false;
   clearAutoRefreshTimer();
-  if (exportBusy.value) {
-    window.removeEventListener("keydown", onExportKeydown);
-  } else {
+  if (!exportBusy.value) {
     closeExportDialog();
   }
 });
@@ -870,7 +849,19 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearAutoRefreshTimer();
-  window.removeEventListener("keydown", onExportKeydown);
+});
+
+useOverlayLayer(() => Boolean(exportTarget.value), {
+  kind: "modal",
+  close: closeExportDialog,
+});
+useOverlayLayer(() => Boolean(castPicker.value), {
+  kind: "modal",
+  close: closeCastPicker,
+});
+useOverlayLayer(() => Boolean(deleteTarget.value), {
+  kind: "modal",
+  close: closeDeleteModal,
 });
 </script>
 
