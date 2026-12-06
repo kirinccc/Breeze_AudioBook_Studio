@@ -28,7 +28,7 @@ from .audio_post import (
     preprocess_pcm_in_memory,
     strip_wav_header_if_needed,
 )
-from .director import ChapterDirector
+from .director import ChapterDirector, rank_voices_for_character
 from .quality_gate import (
     count_effective_chars,
     evaluate_asr_quality,
@@ -261,6 +261,8 @@ class StudioWorker:
         cast_store: CastStore | None = None,
         asr_transcriber: Callable[[Any], str] | None = None,
         supervisor: Any = None,
+        registry_store: Any = None,
+        engine_reloader: Any = None,
     ) -> None:
         self.pack_store = pack_store
         self.provider = provider
@@ -268,6 +270,8 @@ class StudioWorker:
         self.priority_gate = priority_gate or _ImmediateGate()
         self.config = config or StudioConfig()
         self.supervisor = supervisor
+        self.registry_store = registry_store
+        self.engine_reloader = engine_reloader
         self.cast_store = (
             cast_store if cast_store is not None else CastStore(pack_store.data_dir)
         )
@@ -547,6 +551,15 @@ class StudioWorker:
             if self._active_chapter is not None:
                 self._active_chapter["completedSegments"] = completed
 
+            if pending:
+                # A plan can reference on-demand registry voices (built live, via
+                # prefetch or resumed from disk).  Install and load them before
+                # any synthesis slot is taken so the chapter runs on one engine
+                # generation and a failed voice degrades instead of aborting.
+                await self._ensure_chapter_voices_ready(
+                    book_hash, content_digest, plan, segments
+                )
+
             dirty_since_flush = 0
             last_flush_ts = time.monotonic()
             flush_interval = max(
@@ -693,6 +706,337 @@ class StudioWorker:
             )
         finally:
             self._active_chapter = None
+
+    # -- on-demand registry voices --------------------------------------
+    def _registry_voice_index(self) -> dict[str, dict[str, Any]]:
+        """Return the currently loaded registry index keyed by voice id."""
+        entries = getattr(self.registry_store, "voices", None)
+        if isinstance(entries, dict):
+            entries = list(entries.values())
+        index: dict[str, dict[str, Any]] = {}
+        if isinstance(entries, (list, tuple)):
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                voice_id = str(entry.get("voice_id") or "").strip()
+                if voice_id:
+                    index[voice_id] = entry
+        if index:
+            return index
+        raw_index = getattr(self.registry_store, "_voice_index", None)
+        if isinstance(raw_index, dict):
+            for voice_id, entry in raw_index.items():
+                if isinstance(entry, dict):
+                    index[str(voice_id)] = entry
+        return index
+
+    def _local_active_voices(self) -> list[dict[str, Any]]:
+        """Non-archived local voices used as the automatic casting pool."""
+        if self.voice_store is None:
+            return []
+        try:
+            profiles = self.voice_store.merge_with_server_voices(
+                [], include_archived=False
+            )
+        except Exception as exc:  # noqa: BLE001 - fallback is best effort
+            logger.warning("Unable to read local voices for fallback: %s", exc)
+            return []
+        return [profile.model_dump() for profile in profiles if not profile.archived]
+
+    def _pick_fallback_voice(
+        self,
+        failed_voice_id: str,
+        character: str,
+        available: list[dict[str, Any]],
+        cast_entries: list[Any],
+    ) -> tuple[str, str] | None:
+        """Best same-gender local replacement for one impacted character."""
+        if not available:
+            return None
+        entry = next(
+            (item for item in cast_entries if item.name == character), None
+        )
+        gender = str(getattr(entry, "gender", "U") or "U")
+        age_group = str(getattr(entry, "ageGroup", "adult") or "adult")
+        persona = str(getattr(entry, "persona", "") or "")
+        persona_tags = list(getattr(entry, "personaTags", []) or [])
+        timbre_tags = list(getattr(entry, "timbreTags", []) or [])
+        ranked: list[Any] = []
+        for candidate_gender in (gender, "U"):
+            try:
+                ranked = rank_voices_for_character(
+                    available,
+                    gender=candidate_gender,
+                    age_group=age_group,
+                    persona=persona,
+                    persona_tags=persona_tags,
+                    timbre_tags=timbre_tags,
+                    exclude_ids={failed_voice_id},
+                    limit=1,
+                )
+            except Exception as exc:  # noqa: BLE001 - degrade to any voice
+                logger.warning(
+                    "Ranking fallback voices failed for %s: %s", character, exc
+                )
+                ranked = []
+            if ranked:
+                break
+        if ranked:
+            chosen = ranked[0]
+            return str(chosen.voice_id), str(chosen.name or chosen.voice_id)
+        first = available[0]
+        fallback_id = str(first.get("voice_id") or "").strip()
+        if not fallback_id:
+            return None
+        return fallback_id, str(first.get("name") or fallback_id)
+
+    def _apply_voice_fallbacks(
+        self,
+        book_hash: str,
+        content_digest: str,
+        plan: dict[str, Any] | list[Any],
+        segments: list[ManifestSegment],
+        failed_voice_ids: set[str],
+    ) -> None:
+        """Replace failed voices in memory, ``plan.json`` and unlocked cast."""
+        available = self._local_active_voices()
+        if not available:
+            logger.warning(
+                "No local voice available to replace failed voices: %s",
+                sorted(failed_voice_ids),
+            )
+            return
+        try:
+            cast_entries = list(self.cast_store.load_cast(book_hash)) if book_hash else []
+        except Exception as exc:  # noqa: BLE001 - plan rewrite must still happen
+            logger.warning("Unable to load cast for voice fallback: %s", exc)
+            cast_entries = []
+
+        replacements: dict[tuple[str, str], tuple[str, str]] = {}
+        for failed_voice_id in sorted(failed_voice_ids):
+            characters = {
+                str(segment.speaker or "")
+                for segment in segments
+                if str(segment.voiceId or "") == failed_voice_id
+            }
+            characters.update(
+                str(entry.name or "")
+                for entry in cast_entries
+                if str(getattr(entry, "voice_id", "") or "") == failed_voice_id
+            )
+            for character in characters:
+                fallback = self._pick_fallback_voice(
+                    failed_voice_id, character, available, cast_entries
+                )
+                if fallback is None:
+                    continue
+                replacements[(failed_voice_id, character)] = fallback
+                logger.warning(
+                    "Voice %s is unavailable for %s; falling back to %s (%s)",
+                    failed_voice_id,
+                    character or "未命名角色",
+                    fallback[1],
+                    fallback[0],
+                )
+
+        if not replacements:
+            logger.warning(
+                "Failed voices remain without a local fallback: %s",
+                sorted(failed_voice_ids),
+            )
+            return
+
+        for segment in segments:
+            voice_id = str(segment.voiceId or "")
+            if voice_id not in failed_voice_ids:
+                continue
+            fallback = replacements.get(
+                (voice_id, str(segment.speaker or ""))
+            ) or replacements.get((voice_id, ""))
+            if fallback is None:
+                continue
+            segment.voiceId, segment.voiceName = fallback
+
+        updated_by_segment = {
+            str(segment.segmentId): (str(segment.voiceId), str(segment.voiceName))
+            for segment in segments
+        }
+        items = plan.get("segments") if isinstance(plan, dict) else plan
+        if isinstance(items, list):
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                segment_id = str(
+                    item.get("segmentId") or item.get("segment_id") or ""
+                )
+                if segment_id in updated_by_segment:
+                    voice_id, voice_name = updated_by_segment[segment_id]
+                    item["voiceId"] = voice_id
+                    item["voiceName"] = voice_name
+                    if "voice_id" in item:
+                        item["voice_id"] = voice_id
+                    if "voice_name" in item:
+                        item["voice_name"] = voice_name
+        try:
+            self.pack_store.save_plan(book_hash, content_digest, plan)
+        except Exception as exc:  # noqa: BLE001 - never abort the chapter
+            logger.warning("Unable to persist fallback voices to plan.json: %s", exc)
+
+        cast_changed = False
+        for entry in cast_entries:
+            voice_id = str(getattr(entry, "voice_id", "") or "")
+            if voice_id not in failed_voice_ids:
+                continue
+            if bool(getattr(entry, "lockedByUser", False)):
+                continue
+            fallback = replacements.get(
+                (voice_id, str(entry.name or ""))
+            ) or replacements.get((voice_id, ""))
+            if fallback is None:
+                continue
+            entry.voice_id, entry.voiceName = fallback
+            cast_changed = True
+        if cast_changed and book_hash:
+            try:
+                self.cast_store.save_cast(book_hash, cast_entries)
+            except Exception as exc:  # noqa: BLE001 - never abort the chapter
+                logger.warning("Unable to persist fallback voices to cast: %s", exc)
+
+    async def _ensure_chapter_voices_ready(
+        self,
+        book_hash: str,
+        content_digest: str,
+        plan: dict[str, Any] | list[Any],
+        segments: list[ManifestSegment],
+    ) -> None:
+        """Install and load registry voices before this chapter is synthesised.
+
+        Download/reload failures are downgraded to a same-gender local voice and
+        written back to the plan and unlocked cast entries; they never abort the
+        whole chapter.  This method never runs inside ``_build_plan``.
+        """
+        if self.registry_store is None or self.voice_store is None:
+            return
+        urls = list(getattr(self.config, "voice_registry_urls", None) or [])
+        if not urls or not bool(
+            getattr(self.config, "auto_download_registry_voices", True)
+        ):
+            return
+
+        wanted: list[str] = []
+        for segment in segments:
+            voice_id = str(getattr(segment, "voiceId", "") or "").strip()
+            if voice_id and voice_id not in wanted:
+                wanted.append(voice_id)
+        if not wanted:
+            return
+
+        registry_index = self._registry_voice_index()
+        if not registry_index:
+            fetch = getattr(self.registry_store, "fetch_registries", None)
+            if not callable(fetch):
+                return
+            try:
+                await fetch(urls)
+            except Exception as exc:  # noqa: BLE001 - degrade to local voices
+                logger.warning(
+                    "Registry fetch before chapter %s failed: %s",
+                    content_digest,
+                    exc,
+                )
+                return
+            registry_index = self._registry_voice_index()
+
+        provider_ids: set[str] = set()
+        if self.provider is not None:
+            try:
+                listing = await self.provider.list_voices()
+            except Exception as exc:  # noqa: BLE001 - local files still count
+                logger.warning(
+                    "Failed to list upstream voices before chapter %s: %s",
+                    content_digest,
+                    exc,
+                )
+            else:
+                for item in listing or []:
+                    if not isinstance(item, dict):
+                        continue
+                    voice_id = str(
+                        item.get("voice_id")
+                        or item.get("id")
+                        or item.get("name")
+                        or ""
+                    ).strip()
+                    if voice_id:
+                        provider_ids.add(voice_id)
+
+        missing_voice_ids: list[str] = []
+        for voice_id in wanted:
+            if voice_id in provider_ids:
+                continue
+            if (self.voice_store.voices_dir / f"{voice_id}.breeze").is_file():
+                continue
+            if voice_id in registry_index:
+                missing_voice_ids.append(voice_id)
+        if not missing_voice_ids:
+            return
+
+        if self._active_chapter is not None:
+            self._active_chapter["message"] = "正在下载本章所需音色..."
+        logger.info(
+            "Chapter %s needs %d on-demand voice(s): %s",
+            content_digest,
+            len(missing_voice_ids),
+            missing_voice_ids,
+        )
+        try:
+            install_res = (
+                await self.registry_store.install_voices(
+                    missing_voice_ids, urls=urls
+                )
+                or {}
+            )
+        except Exception as exc:  # noqa: BLE001 - fallback below
+            logger.warning(
+                "On-demand voice install failed for chapter %s: %s",
+                content_digest,
+                exc,
+            )
+            install_res = {}
+        downloaded_ids = list(install_res.get("installed") or []) + list(
+            install_res.get("updated") or []
+        )
+
+        still_missing: set[str] = set()
+        if downloaded_ids and self.engine_reloader is not None:
+            if self._active_chapter is not None:
+                self._active_chapter["message"] = "正在重启引擎加载新声纹..."
+            try:
+                reload_res = (
+                    await self.engine_reloader.graceful_restart(
+                        wait_ready=True, expected_voice_ids=downloaded_ids
+                    )
+                    or {}
+                )
+            except Exception as exc:  # noqa: BLE001 - all downloads degrade
+                logger.warning(
+                    "Engine restart after voice install failed for chapter %s: %s",
+                    content_digest,
+                    exc,
+                )
+                reload_res = {}
+            still_missing = set(reload_res.get("missing_voice_ids") or [])
+            if not reload_res.get("restarted"):
+                still_missing.update(downloaded_ids)
+
+        failed_voice_ids = (
+            set(missing_voice_ids) - set(downloaded_ids)
+        ) | still_missing
+        if not failed_voice_ids:
+            return
+        self._apply_voice_fallbacks(
+            book_hash, content_digest, plan, segments, failed_voice_ids
+        )
 
     # -- cross-chapter director prefetch --------------------------------
     def _schedule_prefetch(
@@ -910,34 +1254,90 @@ class StudioWorker:
                 logger.warning("Failed to list upstream voices: %s", exc)
                 server_voices = []
 
+        all_local_voices: list[dict[str, Any]] = []
         if self.voice_store is not None:
             try:
-                voices = [
+                # Red line A: archived ids stay "valid" so existing books keep
+                # their locked archived voices across cast merges.
+                all_local_voices = [
                     profile.model_dump()
                     for profile in self.voice_store.merge_with_server_voices(
-                        server_voices
+                        server_voices, include_archived=True
                     )
                 ]
             except Exception as exc:
                 logger.warning("Failed to merge server voices: %s", exc)
-                voices = [
+                all_local_voices = [
                     dict(voice)
                     for voice in server_voices
                     if isinstance(voice, dict)
                 ]
         else:
-            voices = [
+            all_local_voices = [
                 dict(voice) for voice in server_voices if isinstance(voice, dict)
             ]
+        # The director only ever casts from active local voices; archived voices
+        # remain in ``valid_voice_ids`` for cast sanitisation.
+        active_local_voices = [
+            voice
+            for voice in all_local_voices
+            if not bool(voice.get("archived"))
+        ]
 
         valid_voice_ids: set[str] | None = None
-        if voices:
+        if all_local_voices:
             valid_voice_ids = {
                 str(entry.get("voice_id") or entry.get("voiceId") or "").strip()
-                for entry in voices
+                for entry in all_local_voices
                 if isinstance(entry, dict)
             }
             valid_voice_ids.discard("")
+
+        registry_voices: list[dict[str, Any]] = []
+        can_auto_restart = False
+        if self.engine_reloader is not None:
+            try:
+                can_auto_restart = bool(self.engine_reloader.can_auto_restart())
+            except Exception as exc:  # noqa: BLE001 - never break planning
+                logger.warning("Unable to check engine auto-restart: %s", exc)
+                can_auto_restart = False
+        if (
+            self.registry_store is not None
+            and can_auto_restart
+            and bool(getattr(self.config, "auto_download_registry_voices", True))
+            and bool(getattr(self.config, "voice_registry_urls", None))
+        ):
+            registry_payload: dict[str, Any] = {}
+            try:
+                registry_payload = (
+                    await self.registry_store.fetch_registries(
+                        self.config.voice_registry_urls
+                    )
+                    or {}
+                )
+            except Exception as exc:  # noqa: BLE001 - planning continues offline
+                logger.warning("Failed to fetch voice registries: %s", exc)
+                registry_payload = {}
+            local_ids = set(valid_voice_ids or ())
+            for entry in registry_payload.get("voices") or []:
+                if not isinstance(entry, dict):
+                    continue
+                if entry.get("compatible") is False:
+                    continue
+                voice_id = str(entry.get("voice_id") or "").strip()
+                if not voice_id or voice_id in local_ids:
+                    continue
+                if (
+                    self.voice_store is not None
+                    and (
+                        self.voice_store.voices_dir / f"{voice_id}.breeze"
+                    ).is_file()
+                ):
+                    continue
+                registry_voices.append(entry)
+                if valid_voice_ids is None:
+                    valid_voice_ids = set()
+                valid_voice_ids.add(voice_id)
 
         book_cast: list[Any] = list(source.get("cast") or [])
         pronunciation_map: dict[str, str] = {}
@@ -996,7 +1396,8 @@ class StudioWorker:
         spans, cast = await director.direct_chapter(
             paragraphs=paragraphs,
             chapter_title=title,
-            available_voices=voices,
+            available_voices=active_local_voices,
+            registry_voices=registry_voices,
             book_cast=book_cast,
             default_voices=source.get("defaultVoices") or {},
             chapter_index=chapter_index,

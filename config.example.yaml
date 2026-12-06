@@ -115,3 +115,25 @@ compat_tts_base_url: ""
 compat_tts_api_key: ""
 compat_tts_model: "tts-1"
 compat_tts_format: "wav"
+
+# --- Voice Registry (online catalog & auto-sync) ---------------------------
+# Ordered list of online registry.json subscription URLs (earlier wins).
+# A multi-line or comma-separated string is also accepted; blank entries are
+# dropped and duplicates removed while keeping the original order.
+voice_registry_urls: []
+
+# Allow the director to auto-download missing voices from the registry.
+auto_download_registry_voices: true
+
+# Gracefully restart the engine after batch/auto voice installation.
+auto_restart_engine_on_voice_install: true
+
+# Local registry.json cache TTL in seconds.
+registry_cache_ttl_sec: 3600
+
+# Trigger an on-demand fetch when the best local candidate is below this score.
+registry_fallback_min_local_score: 20
+
+# Only fetch online when the best online candidate leads the local one by this
+# margin (in points).
+registry_fallback_score_margin: 12

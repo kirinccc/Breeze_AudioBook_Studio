@@ -20,7 +20,7 @@ from pydantic import (
 class VoiceProfile(BaseModel):
     model_config = ConfigDict(extra="allow")
 
-    voice_id: str
+    voice_id: str = Field(validation_alias=AliasChoices("voice_id", "id"))
     name: str
     description: str = ""
     voice_type: str = "personal"
@@ -43,6 +43,13 @@ class VoiceProfile(BaseModel):
     genres: list[str] = Field(default_factory=list)
     base_cps: float | None = None
     pack_name: str = ""
+
+    # -- Voice Registry -------------------------------------------------
+    archived: bool = False
+    registry_version: str = ""
+    registry_source: str = ""
+    breeze_sha256: str = ""
+    origin_type: str = "custom"
 
     @field_validator("timbre_tags", "persona_tags", "genres", mode="before")
     @classmethod

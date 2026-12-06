@@ -26,7 +26,7 @@ from urllib.parse import urlparse
 
 import httpx
 import segno
-from fastapi import APIRouter, Body, HTTPException, Request, Response
+from fastapi import APIRouter, Body, HTTPException, Query, Request, Response
 
 from .config import (
     StudioConfig,
@@ -53,6 +53,10 @@ from .pipeline.audio_post import (
 )
 from .pipeline.exporter import ExportCancelledError, export_book_audio
 from .pipeline.importer import parse_local_book
+from .pipeline.persona_designer import (
+    analyze_character_for_voice_design,
+    generate_persona_voice_candidates,
+)
 from .pipeline.quality_gate import transcribe_wav_bytes
 from .pipeline.splitter import compute_content_digest
 from .pipeline.worker import StudioWorker
@@ -413,6 +417,24 @@ def _find_preset(voice_id: str) -> Any:
     return None
 
 
+def _voice_available_locally(voice_store: VoiceStore, voice_id: str) -> bool:
+    """True when the voice is already installed (catalog, file or preset)."""
+    target = _text(voice_id)
+    if not target:
+        return False
+    try:
+        if voice_store.get_voice(target) is not None:
+            return True
+    except Exception:  # noqa: BLE001 - catalog access is advisory
+        pass
+    try:
+        if (voice_store.voices_dir / f"{target}.breeze").is_file():
+            return True
+    except Exception:  # noqa: BLE001 - storage access is advisory
+        pass
+    return _find_preset(target) is not None
+
+
 async def _encode_opus(
     pcm: bytes,
     rate: int,
@@ -539,32 +561,206 @@ def _preferred_cast_lines(
     return selected
 
 
+def _voice_attr(voice: Any, *names: str, default: Any = None) -> Any:
+    """Read the first present attribute/key, tolerating dicts and profiles."""
+    if isinstance(voice, dict):
+        for name in names:
+            if name in voice and voice[name] is not None:
+                return voice[name]
+        return default
+    for name in names:
+        value = getattr(voice, name, None)
+        if value is not None:
+            return value
+    return default
+
+
+def _recommendation_meta(voice: Any) -> dict[str, Any]:
+    """Extra recommendation fields shared by cast and narrator candidates."""
+    voice_id = _text(_voice_attr(voice, "voice_id", "voiceId", "id", default=""))
+    installed = _coerce_bool(
+        _voice_attr(voice, "installed", default=True), default=True
+    )
+    if installed:
+        sample_url = f"/api/desktop/voices/{voice_id}/sample"
+    else:
+        sample_url = f"/api/desktop/registry/voices/{voice_id}/sample"
+    return {
+        "installed": installed,
+        "sampleUrl": sample_url,
+        "timbreTags": _coerce_tags(
+            _voice_attr(voice, "timbre_tags", "timbreTags", default=[])
+        ),
+        "personaTags": _coerce_tags(
+            _voice_attr(voice, "persona_tags", "personaTags", default=[])
+        ),
+        "genres": _coerce_tags(_voice_attr(voice, "genres", default=[])),
+        "packName": _text(
+            _voice_attr(voice, "pack_name", "packName", default="")
+        ),
+        "gender": _text(_voice_attr(voice, "gender", default=""), "U"),
+        "age": _text(
+            _voice_attr(voice, "age_group", "ageGroup", "age", default="")
+        ),
+    }
+
+
+async def _registry_recommendation_voices(
+    state: Any, local_ids: set[str]
+) -> list[dict[str, Any]]:
+    """Compatible, not-yet-installed online voices for manual casting.
+
+    The registry index is read from the store's TTL cache/fetch; any network or
+    cache failure simply means "no online candidates" so the drawer still works
+    offline.
+    """
+    registry_store = getattr(state, "registry_store", None)
+    config = getattr(state, "config", None)
+    voice_store = getattr(state, "voice_store", None)
+    urls = list(getattr(config, "voice_registry_urls", None) or [])
+    if registry_store is None or not urls:
+        return []
+
+    entries: list[dict[str, Any]] = []
+    fetch = getattr(registry_store, "fetch_registries", None)
+    if callable(fetch):
+        try:
+            fetched = await fetch(urls)
+        except Exception:  # noqa: BLE001 - recommendations never fail offline
+            fetched = None
+        if isinstance(fetched, dict):
+            entries = [
+                dict(entry)
+                for entry in fetched.get("voices") or []
+                if isinstance(entry, dict)
+            ]
+    if not entries:
+        cached = getattr(registry_store, "voices", None)
+        if isinstance(cached, dict):
+            cached = list(cached.values())
+        if isinstance(cached, (list, tuple)):
+            entries = [
+                dict(entry) for entry in cached if isinstance(entry, dict)
+            ]
+    if not entries:
+        return []
+
+    diff_fn = getattr(registry_store, "diff_with_local", None)
+    if callable(diff_fn):
+        try:
+            diffed = diff_fn(entries)
+        except Exception:  # noqa: BLE001 - raw entries still rank fine
+            diffed = None
+        if isinstance(diffed, list):
+            entries = diffed
+
+    pool: list[dict[str, Any]] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        voice_id = _text(entry.get("voice_id") or entry.get("id"))
+        if not voice_id or voice_id in local_ids:
+            continue
+        if entry.get("compatible") is False:
+            continue
+        status = _text(entry.get("status"))
+        if status and status != "not_installed":
+            continue
+        if voice_store is not None:
+            try:
+                if voice_store.get_voice(voice_id) is not None:
+                    continue
+                if (
+                    voice_store.voices_dir / f"{voice_id}.breeze"
+                ).is_file():
+                    continue
+            except Exception:  # noqa: BLE001 - storage lookups are advisory
+                pass
+        pack_ids = _coerce_tags(entry.get("pack_ids"))
+        pack_name = _text(entry.get("pack_name")) or (
+            pack_ids[0] if pack_ids else ""
+        )
+        pool.append(
+            {
+                "voice_id": voice_id,
+                "name": _text(entry.get("name"), voice_id),
+                "description": _text(entry.get("description")),
+                "voice_type": _text(entry.get("voice_type"), "personal"),
+                "gender": _text(entry.get("gender"), "U"),
+                "age": _text(
+                    entry.get("age")
+                    or entry.get("ageGroup")
+                    or entry.get("age_group")
+                ),
+                "ageGroup": _text(
+                    entry.get("age")
+                    or entry.get("ageGroup")
+                    or entry.get("age_group")
+                ),
+                "tags": _coerce_tags(entry.get("tags")),
+                "is_narrator": _coerce_bool(entry.get("is_narrator")),
+                "category": _text(entry.get("category")),
+                "language": _text(entry.get("language"), "zh"),
+                "timbre_tags": _coerce_tags(entry.get("timbre_tags")),
+                "persona_tags": _coerce_tags(entry.get("persona_tags")),
+                "genres": _coerce_tags(entry.get("genres")),
+                "pack_name": pack_name,
+                "registry_source": _text(
+                    entry.get("registry_source") or entry.get("registry_id")
+                ),
+                "base_cps": entry.get("base_cps"),
+                "installed": False,
+                "sample_url": (
+                    f"/api/desktop/registry/voices/{voice_id}/sample"
+                ),
+            }
+        )
+    return pool
+
+
 def _narrator_recommendations(
     voices: list[Any],
     chapter_used_voices: dict[str, list[str]],
     limit: int,
+    *,
+    include_meta: bool = False,
 ) -> list[dict[str, Any]]:
     """Rank narrator-capable voices by favourite, match and chapter occupancy."""
     scored: list[tuple[int, int, dict[str, Any]]] = []
     for order, voice in enumerate(voices):
-        voice_id = _text(getattr(voice, "voice_id", ""))
+        voice_id = _text(_voice_attr(voice, "voice_id", "voiceId", "id"))
         if not voice_id:
             continue
-        is_narrator = bool(getattr(voice, "is_narrator", False))
+        is_narrator = _coerce_bool(
+            _voice_attr(voice, "is_narrator", "isNarrator", default=False)
+        )
         marker = " ".join(
             [
-                str(getattr(voice, "name", "") or ""),
-                str(getattr(voice, "description", "") or ""),
-                str(getattr(voice, "voice_type", "") or ""),
-                str(getattr(voice, "category", "") or ""),
-                *[str(tag) for tag in getattr(voice, "tags", []) or []],
+                str(_voice_attr(voice, "name", default="") or ""),
+                str(_voice_attr(voice, "description", default="") or ""),
+                str(_voice_attr(voice, "voice_type", "voiceType", default="") or ""),
+                str(_voice_attr(voice, "category", default="") or ""),
                 *[
                     str(tag)
-                    for tag in getattr(voice, "persona_tags", []) or []
+                    for tag in _coerce_tags(
+                        _voice_attr(voice, "tags", default=[])
+                    )
                 ],
                 *[
                     str(tag)
-                    for tag in getattr(voice, "timbre_tags", []) or []
+                    for tag in _coerce_tags(
+                        _voice_attr(
+                            voice, "persona_tags", "personaTags", default=[]
+                        )
+                    )
+                ],
+                *[
+                    str(tag)
+                    for tag in _coerce_tags(
+                        _voice_attr(
+                            voice, "timbre_tags", "timbreTags", default=[]
+                        )
+                    )
                 ],
             ]
         ).casefold()
@@ -575,7 +771,7 @@ def _narrator_recommendations(
             continue
         score = 0
         reasons: list[str] = []
-        if bool(getattr(voice, "favorite", False)):
+        if _coerce_bool(_voice_attr(voice, "favorite", default=False)):
             score += 1000
             reasons.append("已收藏")
         if is_narrator:
@@ -591,19 +787,16 @@ def _narrator_recommendations(
         else:
             score += 50
             reasons.append("当前章节未占用")
-        scored.append(
-            (
-                score,
-                order,
-                {
-                    "voice_id": voice_id,
-                    "name": _text(getattr(voice, "name", ""), voice_id),
-                    "score": score,
-                    "reasons": reasons,
-                    "occupiedBy": list(occupied),
-                },
-            )
-        )
+        item = {
+            "voice_id": voice_id,
+            "name": _text(_voice_attr(voice, "name", default=""), voice_id),
+            "score": score,
+            "reasons": reasons,
+            "occupiedBy": list(occupied),
+        }
+        if include_meta:
+            item.update(_recommendation_meta(voice))
+        scored.append((score, order, item))
     scored.sort(key=lambda item: (-item[0], item[1]))
     return [item[2] for item in scored[:limit]]
 
@@ -829,7 +1022,9 @@ def create_desktop_router() -> APIRouter:
                 status_code=400, detail="Engine supervisor is unavailable"
             )
         state = request.app.state
+        reloader = getattr(state, "engine_reloader", None)
         worker = getattr(state, "worker", None)
+        gate = getattr(state, "gate", None)
         pending = getattr(state, "graceful_restart_task", None)
         if pending is not None and not pending.done():
             return {
@@ -837,15 +1032,28 @@ def create_desktop_router() -> APIRouter:
                 "restarted": False,
                 "status": supervisor.status(),
             }
-        if worker is not None and int(worker.active_slots or 0) > 0:
-            worker.acquire_system_hold()
+
+        gate_active = bool(
+            getattr(gate, "is_realtime_active", False) if gate is not None else False
+        )
+        has_active_slots = bool(worker is not None and int(worker.active_slots or 0) > 0)
+        if reloader is None:
+            raise HTTPException(
+                status_code=400, detail="Engine reload coordinator is unavailable"
+            )
+
+        if has_active_slots or gate_active:
+            # Keep the worker paused immediately; the coordinator takes its own
+            # hold while it drains slots and the realtime gate before restart.
+            if worker is not None:
+                worker.acquire_system_hold()
 
             async def _restart_when_idle() -> None:
                 try:
-                    await worker.wait_slots_idle(timeout=120.0)
-                    await asyncio.to_thread(supervisor.restart, wait=False)
+                    await reloader.graceful_restart(wait_ready=False)
                 finally:
-                    worker.release_system_hold()
+                    if worker is not None:
+                        worker.release_system_hold()
                     state.graceful_restart_task = None
 
             state.graceful_restart_task = asyncio.create_task(
@@ -856,16 +1064,11 @@ def create_desktop_router() -> APIRouter:
                 "restarted": False,
                 "status": supervisor.status(),
             }
-        if worker is not None:
-            worker.acquire_system_hold()
-        try:
-            await asyncio.to_thread(supervisor.restart, wait=False)
-        finally:
-            if worker is not None:
-                worker.release_system_hold()
+
+        result = await reloader.graceful_restart(wait_ready=False)
         return {
             "scheduled": False,
-            "restarted": True,
+            "restarted": bool(result.get("restarted")),
             "status": supervisor.status(),
         }
 
@@ -1594,6 +1797,9 @@ def create_desktop_router() -> APIRouter:
         voice_store: VoiceStore = state.voice_store
         worker: StudioWorker = state.worker
         manager: DesktopTaskManager = state.task_manager
+        config: StudioConfig = state.config
+        registry_store = getattr(state, "registry_store", None)
+        engine_reloader = getattr(state, "engine_reloader", None)
         body = payload or {}
         try:
             book_hash = pack_store.validate_book_hash(book_hash)
@@ -1653,21 +1859,45 @@ def create_desktop_router() -> APIRouter:
                 detail=f"No voice bound to character: {character_name}",
             )
 
-        if lock_cast and character_name != "旁白" and cast_entry is not None:
+        voice_is_local = _voice_available_locally(voice_store, voice_id)
+        registry_urls = list(getattr(config, "voice_registry_urls", None) or [])
+        # An unresolved voice is downloaded inside the async runner; locking it
+        # into the cast up-front would create a ghost binding on failure.
+        needs_registry_install = bool(
+            not voice_is_local and registry_store is not None and registry_urls
+        )
+
+        def lock_cast_binding(*, fallback_name: str = "") -> bool:
+            """Persist the requested voice on the cast entry and invalidate plans."""
+            if not (
+                lock_cast
+                and character_name != "旁白"
+                and cast_entry is not None
+            ):
+                return False
             voice_name = _text(cast_entry.voiceName)
-            for entry in voice_store.load_catalog():
-                if _text(entry.get("voice_id")) == voice_id:
-                    voice_name = _text(entry.get("name"), voice_id)
-                    break
+            try:
+                catalog_entry = voice_store.get_voice(voice_id)
+            except Exception:  # noqa: BLE001 - catalog access is advisory
+                catalog_entry = None
+            if catalog_entry is not None:
+                voice_name = _text(catalog_entry.get("name"), voice_id)
             else:
                 preset = _find_preset(voice_id)
                 if preset is not None:
                     voice_name = _text(getattr(preset, "name", ""), voice_id)
+            if not voice_name:
+                voice_name = fallback_name or voice_id
             cast_entry.voice_id = voice_id
             cast_entry.voiceName = voice_name
             cast_entry.lockedByUser = True
             cast_store.save_cast(book_hash, cast_entries)
             pack_store.invalidate_pending_plans(book_hash)
+            return True
+
+        if not needs_registry_install:
+            # Local voices keep the existing synchronous lock + background regen.
+            lock_cast_binding()
 
         raw_digests = body.get("contentDigests")
         wanted = (
@@ -1714,9 +1944,57 @@ def create_desktop_router() -> APIRouter:
                 affected_digests.append(digest)
 
         async def runner(ctx: TaskContext) -> dict[str, Any]:
+            if needs_registry_install:
+                ctx.update(message=f"正在下载在线音色 {voice_id}...")
+                install_res = (
+                    await registry_store.install_voices(
+                        [voice_id], urls=registry_urls
+                    )
+                    or {}
+                )
+                installed_ids = set(install_res.get("installed") or [])
+                installed_ids.update(install_res.get("updated") or [])
+                failed_ids = {
+                    _text(item.get("voice_id"))
+                    for item in install_res.get("failed") or []
+                    if isinstance(item, dict)
+                }
+                if voice_id in failed_ids or voice_id not in installed_ids:
+                    detail = next(
+                        (
+                            _text(item.get("error"))
+                            for item in install_res.get("failed") or []
+                            if isinstance(item, dict)
+                            and _text(item.get("voice_id")) == voice_id
+                        ),
+                        "",
+                    )
+                    raise RuntimeError(
+                        f"在线音色 {voice_id} 下载安装失败"
+                        + (f": {detail}" if detail else "")
+                    )
+                ctx.update(message="正在重启引擎加载新声纹...")
+                if engine_reloader is None:
+                    raise RuntimeError(
+                        "引擎处于非托管模式，请先手动重启引擎加载新音色"
+                    )
+                reload_res = await engine_reloader.graceful_restart(
+                    wait_ready=True, expected_voice_ids=[voice_id]
+                )
+                if not (reload_res or {}).get("restarted"):
+                    raise RuntimeError(
+                        "引擎处于非托管模式，请先手动重启引擎加载新音色"
+                    )
+                # Only now is the downloaded voice guaranteed usable; write the
+                # correct binding and drop plans that still reference the old one.
+                lock_cast_binding(fallback_name=voice_id)
+                pack_store.invalidate_pending_plans(book_hash)
+
             latest_pack_version = 0
             regenerated = 0
             total = len(targets)
+            if total:
+                ctx.update(message=f"正在重算 {character_name} ...")
             for index, (digest, segment_id) in enumerate(targets):
                 ctx.check_cancelled()
                 result = await worker.regenerate_segment(
@@ -1801,6 +2079,7 @@ def create_desktop_router() -> APIRouter:
         character_name: str,
         content_digest: str = "",
         limit: int = 6,
+        include_registry: bool = Query(default=True),
     ) -> dict[str, Any]:
         state = request.app.state
         pack_store: PackStore = state.pack_store
@@ -1939,6 +2218,26 @@ def create_desktop_router() -> APIRouter:
                 ]
         voices = voice_store.merge_with_server_voices(server_voices)
 
+        # Manual casting intentionally shows both local and online voices.  The
+        # online pool only ever contains compatible voices that are not on disk
+        # yet; a fetch/cache failure simply leaves the local pool untouched.
+        registry_urls = list(
+            getattr(getattr(state, "config", None), "voice_registry_urls", None)
+            or []
+        )
+        registry_available = bool(
+            registry_urls and getattr(state, "registry_store", None) is not None
+        )
+        include_meta = registry_available or (
+            "include_registry" in request.query_params
+        )
+        online_voices: list[dict[str, Any]] = []
+        if include_registry:
+            online_voices = await _registry_recommendation_voices(
+                state, {voice.voice_id for voice in voices}
+            )
+        ranking_voices: list[Any] = [*voices, *online_voices]
+
         if cast_entry is not None:
             character = {
                 "name": cast_entry.name,
@@ -1970,7 +2269,10 @@ def create_desktop_router() -> APIRouter:
 
         if is_narrator:
             recommendations = _narrator_recommendations(
-                voices, chapter_used_voices, limit
+                ranking_voices,
+                chapter_used_voices,
+                limit,
+                include_meta=include_meta,
             )
         else:
             occupancy = {
@@ -1985,7 +2287,7 @@ def create_desktop_router() -> APIRouter:
                 if names
             }
             ranked = director.rank_voices_for_character(
-                voices,
+                ranking_voices,
                 gender=character["gender"],
                 age_group=character["ageGroup"],
                 persona=character["persona"],
@@ -1994,16 +2296,18 @@ def create_desktop_router() -> APIRouter:
                 chapter_used_voices=occupancy,
                 limit=limit,
             )
-            recommendations = [
-                {
+            recommendations = []
+            for candidate in ranked:
+                item = {
                     "voice_id": candidate.voice_id,
                     "name": candidate.name,
                     "score": candidate.score,
                     "reasons": list(candidate.reasons),
                     "occupiedBy": list(candidate.occupied_by),
                 }
-                for candidate in ranked
-            ]
+                if include_meta:
+                    item.update(_recommendation_meta(candidate.voice))
+                recommendations.append(item)
 
         return {
             "bookHash": book_hash,
@@ -2106,7 +2410,9 @@ def create_desktop_router() -> APIRouter:
         }
 
     @router.get("/voices/facets")
-    async def voice_facets(request: Request) -> dict[str, Any]:
+    async def voice_facets(
+        request: Request, include_archived: bool = Query(default=False)
+    ) -> dict[str, Any]:
         state = request.app.state
         voice_store: VoiceStore = state.voice_store
         provider = getattr(state, "provider", None)
@@ -2121,8 +2427,267 @@ def create_desktop_router() -> APIRouter:
                 server_voices = [
                     dict(entry) for entry in fetched if isinstance(entry, dict)
                 ]
-        voices = voice_store.merge_with_server_voices(server_voices)
+        voices = voice_store.merge_with_server_voices(
+            server_voices, include_archived=include_archived
+        )
         return voice_store.get_catalog_facets(voices)
+
+    # ------------------------------------------------------------------
+    # 14b. Online voice registry (marketplace)
+    # ------------------------------------------------------------------
+    @router.get("/registry/voices")
+    async def list_registry_voices(
+        request: Request,
+        refresh: bool = Query(default=False),
+        pack_id: str | None = Query(default=None),
+        status: str | None = Query(default=None),
+        gender: str | None = Query(default=None),
+        age: str | None = Query(default=None),
+        genre: str | None = Query(default=None),
+        timbre: str | None = Query(default=None),
+        persona: str | None = Query(default=None),
+        search: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        state = request.app.state
+        config: StudioConfig = state.config
+        voice_store: VoiceStore = state.voice_store
+        registry_store = getattr(state, "registry_store", None)
+        if registry_store is None:
+            raise HTTPException(
+                status_code=503, detail="Registry store is unavailable"
+            )
+
+        fetched = await registry_store.fetch_registries(
+            config.voice_registry_urls, force_refresh=refresh
+        )
+        voices = registry_store.diff_with_local(fetched.get("voices") or [])
+        facets = voice_store.get_catalog_facets(voices)
+
+        def _match_list(entry: dict[str, Any], key: str, wanted: str) -> bool:
+            values = entry.get(key) or []
+            if isinstance(values, str):
+                values = [values]
+            return any(
+                str(value).strip().casefold() == wanted.casefold()
+                for value in values
+            )
+
+        def _keep(entry: dict[str, Any]) -> bool:
+            if pack_id and not (
+                pack_id in (entry.get("pack_ids") or [])
+                or entry.get("pack_name") == pack_id
+            ):
+                return False
+            entry_status = _text(entry.get("status"))
+            if status and status.lower() != "all" and entry_status != status:
+                return False
+            if gender and _text(entry.get("gender")).casefold() != gender.casefold():
+                return False
+            if age and _text(entry.get("age")).casefold() != age.casefold():
+                return False
+            if genre and not _match_list(entry, "genres", genre):
+                return False
+            if timbre and not _match_list(entry, "timbre_tags", timbre):
+                return False
+            if persona and not _match_list(entry, "persona_tags", persona):
+                return False
+            if search:
+                needle = search.casefold()
+                haystack = [
+                    entry.get("voice_id"),
+                    entry.get("name"),
+                    entry.get("description"),
+                    entry.get("pack_name"),
+                    *(entry.get("tags") or []),
+                    *(entry.get("genres") or []),
+                    *(entry.get("timbre_tags") or []),
+                    *(entry.get("persona_tags") or []),
+                ]
+                if not any(needle in str(value or "").casefold() for value in haystack):
+                    return False
+            return True
+
+        filtered = [entry for entry in voices if _keep(entry)]
+        reloader = getattr(state, "engine_reloader", None)
+        return {
+            "voices": filtered,
+            "packs": fetched.get("packs") or [],
+            "facets": facets,
+            "update_count": sum(
+                1 for entry in voices if entry.get("status") == "update_available"
+            ),
+            "installed_count": sum(
+                1
+                for entry in voices
+                if entry.get("status") in {"installed", "update_available"}
+            ),
+            "total_count": len(voices),
+            "compatible": bool(fetched.get("compatible", True)),
+            "engine_compat": fetched.get("engine_compat") or "",
+            "source_errors": fetched.get("source_errors") or [],
+            "can_auto_restart": bool(
+                reloader.can_auto_restart() if reloader is not None else False
+            ),
+            "updated_at": fetched.get("updated_at") or "",
+        }
+
+    @router.get("/registry/voices/{voice_id}/sample")
+    async def registry_voice_sample(request: Request, voice_id: str) -> Response:
+        state = request.app.state
+        config: StudioConfig = state.config
+        voice_store: VoiceStore = state.voice_store
+        registry_store = getattr(state, "registry_store", None)
+        if registry_store is None:
+            raise HTTPException(
+                status_code=503, detail="Registry store is unavailable"
+            )
+        if not voice_store.is_safe_voice_id(voice_id):
+            raise HTTPException(status_code=404, detail="Sample not found")
+        data = await registry_store.get_or_fetch_sample_opus(
+            voice_id, urls=config.voice_registry_urls
+        )
+        if not data:
+            raise HTTPException(status_code=404, detail="Sample not found")
+        return Response(
+            content=data,
+            media_type="audio/ogg",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
+    @router.post("/registry/install")
+    async def install_registry_voices(
+        request: Request, payload: dict[str, Any] | None = Body(default=None)
+    ) -> dict[str, Any]:
+        state = request.app.state
+        config: StudioConfig = state.config
+        registry_store = getattr(state, "registry_store", None)
+        if registry_store is None:
+            raise HTTPException(
+                status_code=503, detail="Registry store is unavailable"
+            )
+        supervisor = _supervisor(request)
+        body = payload or {}
+
+        requested_ids = [
+            _text(voice_id)
+            for voice_id in (body.get("voiceIds") or [])
+            if _text(voice_id)
+        ]
+        pack_id = _text(body.get("packId"))
+        sync_all = _coerce_bool(body.get("syncAll"), default=False)
+        updates_only = _coerce_bool(body.get("updatesOnly"), default=False)
+        raw_auto_restart = body.get("autoRestart")
+        auto_restart = (
+            bool(config.auto_restart_engine_on_voice_install)
+            if raw_auto_restart is None
+            else _coerce_bool(raw_auto_restart, default=False)
+        )
+
+        fetched = await registry_store.fetch_registries(
+            config.voice_registry_urls
+        )
+        diff = registry_store.diff_with_local(fetched.get("voices") or [])
+        if requested_ids:
+            target_ids = list(dict.fromkeys(requested_ids))
+        else:
+            candidates = list(diff)
+            if pack_id:
+                candidates = [
+                    entry
+                    for entry in candidates
+                    if pack_id in (entry.get("pack_ids") or [])
+                    or entry.get("pack_name") == pack_id
+                ]
+            if updates_only:
+                candidates = [
+                    entry
+                    for entry in candidates
+                    if entry.get("status") == "update_available"
+                ]
+            elif sync_all:
+                candidates = [
+                    entry
+                    for entry in candidates
+                    if entry.get("status") in {"not_installed", "update_available"}
+                ]
+            target_ids = list(
+                dict.fromkeys(
+                    _text(entry.get("voice_id")) for entry in candidates
+                )
+            )
+            target_ids = [voice_id for voice_id in target_ids if voice_id]
+
+        async def runner(ctx: TaskContext) -> dict[str, Any]:
+            def on_progress(current: int, total: int, voice_id: str) -> None:
+                ctx.update(
+                    current=current,
+                    total=total,
+                    message=f"Installing voice {voice_id}",
+                )
+
+            result = await registry_store.install_voices(
+                target_ids,
+                urls=config.voice_registry_urls,
+                on_progress=on_progress,
+                is_cancelled=ctx.is_cancelled,
+            )
+            if result.get("needs_restart"):
+                if supervisor is not None:
+                    supervisor.mark_voices_changed()
+                reloader = getattr(state, "engine_reloader", None)
+                if (
+                    auto_restart
+                    and reloader is not None
+                    and reloader.can_auto_restart()
+                ):
+                    installed = list(result.get("installed") or [])
+                    updated = list(result.get("updated") or [])
+                    ctx.update(message="Restarting engine to load new voices")
+                    result["restart"] = await reloader.graceful_restart(
+                        wait_ready=True,
+                        expected_voice_ids=installed + updated,
+                    )
+            return result
+
+        return state.task_manager.submit(
+            "registry_install",
+            runner,
+            exclusive_inference=False,
+            total=len(target_ids),
+            message="Downloading registry voices",
+            dedupe_key="registry_install",
+        )
+
+    @router.post("/voices/archive-batch")
+    async def archive_voices_batch(
+        request: Request, payload: dict[str, Any] | None = Body(default=None)
+    ) -> dict[str, Any]:
+        state = request.app.state
+        voice_store: VoiceStore = state.voice_store
+        body = payload or {}
+
+        archived = _coerce_bool(body.get("archived"), default=True)
+        archive_defaults = _coerce_bool(
+            body.get("archiveDefaultPresets"), default=False
+        )
+        target_ids = [
+            _text(voice_id)
+            for voice_id in (body.get("voiceIds") or [])
+            if _text(voice_id)
+        ]
+        if archive_defaults:
+            target_ids.extend(preset.voice_id for preset in DEFAULT_VOICES)
+            target_ids.extend(
+                _text(entry.get("voice_id"))
+                for entry in voice_store.load_catalog()
+                if _text(entry.get("source")).casefold() == "preset"
+            )
+        updated = voice_store.set_archived(target_ids, archived)
+        return {
+            "updated": updated,
+            "count": len(updated),
+            "archived": archived,
+        }
 
     @router.post("/voices/import-pack")
     async def import_voice_pack(request: Request) -> dict[str, Any]:
@@ -2904,6 +3469,106 @@ def create_desktop_router() -> APIRouter:
             "needs_engine_restart": True,
             "voice": profile.model_dump(),
         }
+
+    @router.post("/books/{book_hash}/cast/{character_name}/analyze-persona")
+    async def analyze_persona(request: Request, book_hash: str, character_name: str) -> dict[str, Any]:
+        state = request.app.state
+        char_name = _text(character_name)
+        if not char_name:
+            raise HTTPException(status_code=400, detail="character_name is required")
+        try:
+            book_hash = state.pack_store.validate_book_hash(book_hash)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        match_names, entries = _cast_match_names(state.cast_store, book_hash, char_name)
+        cast_entry = next((entry for entry in entries if entry.name == char_name
+                           or char_name in (entry.aliases or [])), None)
+        candidates = await asyncio.to_thread(
+            _cast_line_candidates, state.pack_store, book_hash, match_names)
+        return await analyze_character_for_voice_design(
+            char_name, cast_entry=cast_entry,
+            sample_lines=_preferred_cast_lines(candidates, limit=6), config=state.config)
+
+    @router.post("/books/{book_hash}/cast/{character_name}/design-by-persona")
+    async def design_by_persona(request: Request, book_hash: str, character_name: str) -> dict[str, Any]:
+        state = request.app.state
+        char_name = _text(character_name)
+        if not char_name:
+            raise HTTPException(status_code=400, detail="character_name is required")
+        try:
+            book_hash = state.pack_store.validate_book_hash(book_hash)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        body = await _request_payload(request)
+        voice_description = _text(body.get("voiceDescription"))
+        sample_text = _text(body.get("sampleText"))
+        analysis: dict[str, Any] = {}
+        if not voice_description or not sample_text:
+            match_names, entries = _cast_match_names(state.cast_store, book_hash, char_name)
+            cast_entry = next((entry for entry in entries if entry.name == char_name
+                               or char_name in (entry.aliases or [])), None)
+            candidates = await asyncio.to_thread(
+                _cast_line_candidates, state.pack_store, book_hash, match_names)
+            analysis = await analyze_character_for_voice_design(
+                char_name, cast_entry=cast_entry,
+                sample_lines=_preferred_cast_lines(candidates, limit=6), config=state.config)
+            voice_description = voice_description or analysis["voiceDescription"]
+            sample_text = sample_text or analysis["sampleText"]
+        gender = _text(body.get("gender")).upper()
+        if gender not in _VALID_GENDERS:
+            gender = _text(analysis.get("gender"), "U")
+        if gender not in _VALID_GENDERS:
+            gender = "U"
+        age = _text(body.get("age")) or _text(analysis.get("age"), "adult")
+        try:
+            count = int(body.get("count", 3))
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail="count must be an integer") from exc
+        count = max(1, min(count, 4))
+        cfg_scale = _legal_cfg(body.get("cfgScale")) or 3.8
+        brief = {
+            "suggestedName": _text(body.get("suggestedName"))
+            or _text(analysis.get("suggestedName"), char_name),
+            "voiceDescription": voice_description, "sampleText": sample_text,
+            "gender": gender, "age": age,
+            "timbreTags": _coerce_tags(body.get("timbreTags"))
+            or _coerce_tags(analysis.get("timbreTags")),
+            "personaTags": _coerce_tags(body.get("personaTags"))
+            or _coerce_tags(analysis.get("personaTags")),
+            "genres": _coerce_tags(body.get("genres")) or _coerce_tags(analysis.get("genres")),
+            "rationale": _text(analysis.get("rationale")),
+            "usedLlm": bool(analysis.get("usedLlm")),
+        }
+
+        async def render() -> list[dict[str, Any]]:
+            return await generate_persona_voice_candidates(
+                state.provider, state.voice_store, voice_description=voice_description,
+                sample_text=sample_text, gender=gender, age=age, count=count, cfg_scale=cfg_scale)
+
+        gate = getattr(state, "gate", None)
+        try:
+            if gate is not None:
+                async with gate.hold():
+                    candidates = await render()
+            else:
+                candidates = await render()
+        except RuntimeError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return {"characterName": char_name, "brief": brief, "candidates": candidates}
+
+    @router.get("/voices/previews/{preview_id}/audio")
+    async def preview_audio(request: Request, preview_id: str) -> Response:
+        voice_store: VoiceStore = request.app.state.voice_store
+        if not voice_store.is_valid_preview_id(preview_id):
+            raise HTTPException(status_code=400, detail="Invalid preview id")
+        try:
+            wav_bytes, _info = voice_store.read_preview(preview_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Preview not found") from exc
+        return Response(content=wav_bytes, media_type="audio/wav",
+                        headers={"Cache-Control": "no-store"})
 
     @router.post("/voices/audition-batch")
     async def audition_batch(request: Request) -> dict[str, Any]:

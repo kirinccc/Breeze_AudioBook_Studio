@@ -1452,6 +1452,10 @@ class _VoiceInfo:
     persona_tags: tuple[str, ...] = ()
     genres: tuple[str, ...] = ()
     category: str = ""
+    installed: bool = True
+    sample_url: str = ""
+    registry_source: str = ""
+    pack_name: str = ""
 
 
 def _coerce_voice(raw: Any, index: int = 0) -> _VoiceInfo | None:
@@ -1515,6 +1519,14 @@ def _coerce_voice(raw: Any, index: int = 0) -> _VoiceInfo | None:
         persona_tags=tuple(raw_persona),
         genres=tuple(raw_genres),
         category=category,
+        installed=_coerce_bool_value(
+            _attr(raw, "installed", default=True)
+        ),
+        sample_url=_as_str(_attr(raw, "sample_url", "sampleUrl", default="")),
+        registry_source=_as_str(
+            _attr(raw, "registry_source", "registrySource", default="")
+        ),
+        pack_name=_as_str(_attr(raw, "pack_name", "packName", default="")),
     )
 
 
@@ -1624,7 +1636,10 @@ _ELDER_FALLBACK_CUES = ("沉稳", "成熟", "冷", "温润")
 
 
 def _has_modern_char_voices(voices: Sequence[_VoiceInfo]) -> bool:
-    return any(voice.voice_id.lower().startswith("char_") for voice in voices)
+    return any(
+        voice.voice_id.lower().startswith(("char_", "reg_"))
+        for voice in voices
+    )
 
 
 def _is_legacy_voc_voice(voice: _VoiceInfo) -> bool:
@@ -1691,6 +1706,10 @@ class ScoredVoiceCandidate:
     score: int
     reasons: list[str] = field(default_factory=list)
     occupied_by: list[str] = field(default_factory=list)
+    installed: bool = True
+    sample_url: str = ""
+    registry_source: str = ""
+    pack_name: str = ""
     voice: _VoiceInfo = field(
         default_factory=lambda: _VoiceInfo(voice_id="", name="")
     )
@@ -1990,6 +2009,10 @@ def rank_voices_for_character(
                     score=value,
                     reasons=reasons,
                     occupied_by=occupied_by,
+                    installed=voice.installed,
+                    sample_url=voice.sample_url,
+                    registry_source=voice.registry_source,
+                    pack_name=voice.pack_name,
                     voice=voice,
                 ),
                 order,
@@ -2127,6 +2150,7 @@ class ChapterDirector:
         book_cast: Sequence[Any] | None = None,
         default_voices: Mapping[str, str] | None = None,
         *,
+        registry_voices: Sequence[Any] | None = None,
         spans: Sequence[IntactSpan] | None = None,
         chapter_index: int = 0,
         chapter_url: str = "",
@@ -2201,6 +2225,14 @@ class ChapterDirector:
             voice = _coerce_voice(raw, index)
             if voice is not None:
                 voices.append(voice)
+        remote_voices: list[_VoiceInfo] = []
+        for index, raw in enumerate(registry_voices or []):
+            voice = _coerce_voice(raw, index)
+            if voice is not None:
+                # The registry pool only ever contains on-demand (uninstalled)
+                # online voices, regardless of what the caller serialised.
+                voice.installed = False
+                remote_voices.append(voice)
         defaults = dict(default_voices or {})
 
         annotated = [
@@ -2230,6 +2262,7 @@ class ChapterDirector:
                     narrator_voice_id=narrator_voice_id,
                     narrator_voice_name=narrator_voice_name,
                     defaults=defaults,
+                    remote_voices=remote_voices,
                 )
             except Exception as exc:  # pragma: no cover - never break a job
                 logger.warning(
@@ -2260,6 +2293,7 @@ class ChapterDirector:
             narrator_voice_id=narrator_voice_id,
             narrator_voice_name=narrator_voice_name,
             known_characters=known_characters,
+            remote_voices=remote_voices,
         )
         return annotated, cast
 
@@ -2435,6 +2469,7 @@ class ChapterDirector:
         defaults: Mapping[str, Any],
         narrator_voice_id: str,
         narrator_voice_name: str,
+        remote_voices: Sequence[_VoiceInfo] = (),
     ) -> _VoiceInfo:
         requested = _as_str(narrator_voice_id)
         if requested:
@@ -2481,6 +2516,16 @@ class ChapterDirector:
         for voice in voices:
             if voice.narrator_like:
                 return voice
+        if not requested and remote_voices:
+            # Local first: an explicitly locked narrator, a configured default
+            # or any local narrator-like voice always wins.  Only a genuine
+            # local gap falls back to the online registry narrator pool.
+            for voice in voices:
+                if voice.is_narrator or _is_narrator_voice(voice):
+                    return voice
+            for voice in remote_voices:
+                if voice.is_narrator or _is_narrator_voice(voice):
+                    return voice
         for voice in voices:
             if voice.gender == "M":
                 return voice
@@ -2614,6 +2659,7 @@ class ChapterDirector:
         preselected_voice_id: str = "",
         exclude_ids: Collection[str] = (),
         chapter_used_voices: Collection[str] = (),
+        remote_voices: Sequence[_VoiceInfo] = (),
     ) -> _VoiceInfo:
         """Resolve one character's voice for the chapter.
 
@@ -2708,6 +2754,7 @@ class ChapterDirector:
             persona_tags=persona_tags,
             timbre_tags=timbre_tags,
             chapter_genre=getattr(self, "_chapter_genre", ""),
+            remote_voices=remote_voices,
         )
         if picked.voice_id:
             return picked
@@ -2768,6 +2815,60 @@ class ChapterDirector:
         del child_fallback  # adjacent-age scoring covers the old fallback
         return value
 
+    def _rank_pick_candidates(
+        self,
+        voices: Sequence[_VoiceInfo],
+        *,
+        gender: str,
+        age_group: str,
+        persona: str,
+        used_counts: Mapping[str, int],
+        narrator_id: str,
+        exclude_ids: Collection[str],
+        chapter_used_voices: Collection[str],
+        is_system_character: bool,
+        persona_tags: Sequence[str],
+        timbre_tags: Sequence[str],
+        chapter_genre: str,
+    ) -> list[ScoredVoiceCandidate]:
+        if not voices:
+            return []
+        pool = self._candidate_pool(
+            voices,
+            gender=gender,
+            is_system_character=is_system_character,
+            narrator_id=narrator_id,
+        )
+        if not pool:
+            return []
+        blocked = set(exclude_ids) | set(chapter_used_voices)
+        elder_fallback = False
+        if age_group == "elder":
+            elder = [voice for voice in pool if voice.age_group == "elder"]
+            if elder:
+                if all(voice.voice_id in blocked for voice in elder):
+                    # Every same-gender elder voice is already cast in this
+                    # chapter: fall back to a mature adult voice instead of
+                    # duplicating an elder.
+                    elder_fallback = True
+                else:
+                    pool = elder
+        return rank_voices_for_character(
+            pool,
+            gender=gender,
+            age_group=age_group,
+            persona=persona,
+            persona_tags=tuple(_as_str_list(persona_tags)),
+            timbre_tags=tuple(_as_str_list(timbre_tags)),
+            chapter_genre=chapter_genre,
+            narrator_id=narrator_id,
+            exclude_ids=exclude_ids,
+            chapter_used_voices=chapter_used_voices,
+            used_counts=used_counts,
+            is_system_character=is_system_character,
+            elder_fallback=elder_fallback,
+        )
+
     def _pick_voice(
         self,
         voices: Sequence[_VoiceInfo],
@@ -2783,53 +2884,77 @@ class ChapterDirector:
         persona_tags: Sequence[str] = (),
         timbre_tags: Sequence[str] = (),
         chapter_genre: str = "",
+        remote_voices: Sequence[_VoiceInfo] = (),
     ) -> _VoiceInfo:
-        if not voices:
-            return _VoiceInfo(voice_id="", name="", gender=gender, age_group=age_group)
-
-        pool = self._candidate_pool(
-            voices,
-            gender=gender,
-            is_system_character=is_system_character,
-            narrator_id=narrator_id,
-        )
-        if not pool:
-            return _VoiceInfo(voice_id="", name="", gender=gender, age_group=age_group)
-
-        blocked = set(exclude_ids) | set(chapter_used_voices)
-
-        elder_fallback = False
-        if age_group == "elder":
-            elder = [voice for voice in pool if voice.age_group == "elder"]
-            if elder:
-                if all(voice.voice_id in blocked for voice in elder):
-                    # Every same-gender elder voice is already cast in this
-                    # chapter: fall back to a mature adult voice instead of
-                    # duplicating an elder.
-                    elder_fallback = True
-                else:
-                    pool = elder
-
-        ranked = rank_voices_for_character(
-            pool,
+        empty = _VoiceInfo(voice_id="", name="", gender=gender, age_group=age_group)
+        if not voices and not remote_voices:
+            return empty
+        rank_kwargs = dict(
             gender=gender,
             age_group=age_group,
             persona=persona,
-            persona_tags=tuple(_as_str_list(persona_tags)),
-            timbre_tags=tuple(_as_str_list(timbre_tags)),
-            chapter_genre=chapter_genre,
+            used_counts=used_counts,
             narrator_id=narrator_id,
             exclude_ids=exclude_ids,
             chapter_used_voices=chapter_used_voices,
-            used_counts=used_counts,
             is_system_character=is_system_character,
-            elder_fallback=elder_fallback,
+            persona_tags=persona_tags,
+            timbre_tags=timbre_tags,
+            chapter_genre=chapter_genre,
         )
-        if not ranked:
-            return _VoiceInfo(
-                voice_id="", name="", gender=gender, age_group=age_group
-            )
-        chosen = ranked[0]
+        local_ranked = self._rank_pick_candidates(voices, **rank_kwargs)
+        blocked = set(exclude_ids) | set(chapter_used_voices)
+
+        if not remote_voices:
+            if not local_ranked:
+                return empty
+            chosen = local_ranked[0]
+            if chosen.voice_id in blocked:
+                logger.warning(
+                    "Same-chapter voice pool exhausted for gender=%s age=%s; "
+                    "reusing %s",
+                    gender,
+                    age_group,
+                    chosen.voice_id,
+                )
+            return chosen.voice
+
+        # On-demand casting: local voices are always tried first.  A registry
+        # voice is only adopted when the local best is missing / too weak, or
+        # when the online candidate is clearly more fitting.
+        remote_ranked = self._rank_pick_candidates(remote_voices, **rank_kwargs)
+        local_best = next(
+            (cand for cand in local_ranked if not cand.occupied_by), None
+        )
+        remote_best = next(
+            (cand for cand in remote_ranked if not cand.occupied_by), None
+        )
+        min_local_score = int(
+            getattr(self.config, "registry_fallback_min_local_score", 20)
+        )
+        score_margin = int(
+            getattr(self.config, "registry_fallback_score_margin", 12)
+        )
+
+        chosen: ScoredVoiceCandidate | None = None
+        if local_best is not None and local_best.score >= min_local_score:
+            if (
+                remote_best is not None
+                and remote_best.score - local_best.score >= score_margin
+            ):
+                chosen = remote_best
+            else:
+                chosen = local_best
+        elif remote_best is not None:
+            chosen = remote_best
+        elif remote_ranked:
+            # Every online candidate is already taken this chapter: degrade to
+            # the regular best-effort reuse instead of failing the role.
+            chosen = remote_ranked[0]
+        elif local_ranked:
+            chosen = local_ranked[0]
+        if chosen is None:
+            return empty
         if chosen.voice_id in blocked:
             logger.warning(
                 "Same-chapter voice pool exhausted for gender=%s age=%s; "
@@ -2851,6 +2976,7 @@ class ChapterDirector:
         *,
         exclude_ids: Collection[str] = (),
         chapter_used_voices: Collection[str] = (),
+        remote_voices: Sequence[_VoiceInfo] = (),
     ) -> _VoiceInfo:
         blocked = set(exclude_ids) | set(chapter_used_voices)
         default_id = self._default_character_voice(defaults, gender, age_group)
@@ -2873,6 +2999,7 @@ class ChapterDirector:
             narrator_id=narrator_id,
             exclude_ids=exclude_ids,
             chapter_used_voices=chapter_used_voices,
+            remote_voices=remote_voices,
         )
 
 
@@ -2887,6 +3014,7 @@ class ChapterDirector:
         narrator_voice_id: str,
         narrator_voice_name: str,
         known_characters: Sequence[str] | None,
+        remote_voices: Sequence[_VoiceInfo] = (),
     ) -> None:
         # Snapshot the pre-chapter state before Stage A merges can touch the
         # entries.  Early persona recasts are only allowed for characters that
@@ -2904,7 +3032,11 @@ class ChapterDirector:
                 for entry in cast
             }
         narrator = self._resolve_narrator(
-            voices, defaults, narrator_voice_id, narrator_voice_name
+            voices,
+            defaults,
+            narrator_voice_id,
+            narrator_voice_name,
+            remote_voices=remote_voices,
         )
         self._chapter_genre = _normalize_genre(
             getattr(self, "_last_llm_chapter_genre", ""),
@@ -3031,6 +3163,7 @@ class ChapterDirector:
                 ),
                 timbre_tags=tuple(_as_str_list(entry.timbreTags)),
                 chapter_genre=getattr(self, "_chapter_genre", ""),
+                remote_voices=remote_voices,
             )
             if fallback.voice_id:
                 entry.voice_id = fallback.voice_id
@@ -3330,6 +3463,7 @@ class ChapterDirector:
                 preselected_voice_id=preselected_voice_id,
                 exclude_ids=exclude_ids,
                 chapter_used_voices=chapter_used_voices,
+                remote_voices=remote_voices,
             )
             if not entry.lockedByUser:
                 previous_voice_id = entry.voice_id
@@ -3455,6 +3589,7 @@ class ChapterDirector:
                         chapter_used_voices | reserved_stage_voices
                     ),
                     chapter_used_voices=chapter_used_voices,
+                    remote_voices=remote_voices,
                 )
                 span.speaker = GENERIC_SPEAKER
                 span.voice_id = voice.voice_id
@@ -3482,6 +3617,7 @@ class ChapterDirector:
                         chapter_used_voices | reserved_stage_voices
                     ),
                     chapter_used_voices=chapter_used_voices,
+                    remote_voices=remote_voices,
                 )
                 span.speaker = GENERIC_SPEAKER
                 span.voice_id = voice.voice_id
@@ -3518,6 +3654,7 @@ class ChapterDirector:
         narrator_voice_id: str = "",
         narrator_voice_name: str = "",
         defaults: Mapping[str, Any] | None = None,
+        remote_voices: Sequence[_VoiceInfo] = (),
     ) -> None:
         self._llm_success_windows = 0
         self._llm_total_windows = 0
@@ -3531,6 +3668,7 @@ class ChapterDirector:
             defaults or {},
             narrator_voice_id,
             narrator_voice_name,
+            remote_voices=remote_voices,
         )
 
         timeout_sec = float(getattr(self.config, "llm_timeout_sec", 75.0) or 75.0)

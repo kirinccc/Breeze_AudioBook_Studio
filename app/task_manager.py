@@ -14,6 +14,7 @@ TASK_KINDS = (
     "bake_voices",
     "export_audio",
     "import_voice_pack",
+    "registry_install",
 )
 TASK_STATUSES = ("queued", "running", "completed", "failed", "cancelled")
 

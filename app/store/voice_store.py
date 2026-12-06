@@ -378,6 +378,16 @@ class VoiceStore:
                     not in {"timbre_tags", "persona_tags", "genres", "base_cps", "pack_name"}
                 }
             )
+            if "archived" in extra and extra["archived"] is not None:
+                updated["archived"] = _normalise_bool(extra["archived"])
+            for key in (
+                "registry_version",
+                "registry_source",
+                "breeze_sha256",
+                "origin_type",
+            ):
+                if key in extra and extra[key] is not None:
+                    updated[key] = _as_text(extra[key])
             if tags is not None:
                 updated["tags"] = _normalise_tags(tags)
             if is_narrator is not None:
@@ -457,6 +467,7 @@ class VoiceStore:
             "favorite",
             "default_cfg",
             "sample_text",
+            "archived",
         }
         with self._lock:
             entries = self.load_catalog()
@@ -492,6 +503,8 @@ class VoiceStore:
                         updated["is_narrator"] = _normalise_narrator(value)
                     elif key == "favorite":
                         updated["favorite"] = _normalise_bool(value)
+                    elif key == "archived":
+                        updated["archived"] = _normalise_bool(value)
                     elif key == "default_cfg":
                         if value is None:
                             updated["default_cfg"] = None
@@ -509,6 +522,40 @@ class VoiceStore:
                 return dict(updated)
         return None
 
+    def set_archived(
+        self, voice_ids: Sequence[str], archived: bool
+    ) -> list[str]:
+        """Toggle ``archived`` for existing catalog voices.
+
+        Archiving only hides entries from the default catalog view; the
+        ``.breeze`` / ``.opus`` / ``.wav`` files are never deleted.
+        """
+        flag = _normalise_bool(archived)
+        wanted: list[str] = []
+        seen: set[str] = set()
+        for raw in voice_ids or []:
+            voice_id = _as_text(raw)
+            if voice_id and voice_id not in seen:
+                seen.add(voice_id)
+                wanted.append(voice_id)
+        if not wanted:
+            return []
+        updated_ids: list[str] = []
+        with self._lock:
+            entries = self.load_catalog()
+            by_id = {
+                _as_text(entry.get("voice_id")): entry for entry in entries
+            }
+            for voice_id in wanted:
+                entry = by_id.get(voice_id)
+                if entry is None:
+                    continue
+                entry["archived"] = flag
+                updated_ids.append(voice_id)
+            if updated_ids:
+                self.save_catalog(entries)
+        return updated_ids
+
     # -- merging --------------------------------------------------------
     def merge_with_server_voices(
         self,
@@ -517,6 +564,7 @@ class VoiceStore:
         search: str | None = None,
         voice_type: str | None = None,
         page_size: int | None = None,
+        include_archived: bool = False,
     ) -> list[VoiceProfile]:
         """Combine catalog metadata (authoritative) with upstream voices."""
         merged: dict[str, dict[str, Any]] = {}
@@ -551,6 +599,8 @@ class VoiceStore:
         wanted_type = (voice_type or "").strip().lower()
         profiles: list[VoiceProfile] = []
         for entry in merged.values():
+            if not include_archived and _normalise_bool(entry.get("archived")):
+                continue
             entry_type = _as_text(entry.get("voice_type"), "personal").lower()
             if wanted_type and wanted_type not in {"all", "*"} and entry_type != wanted_type:
                 continue
@@ -594,6 +644,11 @@ class VoiceStore:
                     genres=genres,
                     base_cps=_normalise_base_cps(entry.get("base_cps")),
                     pack_name=_as_text(entry.get("pack_name")),
+                    archived=_normalise_bool(entry.get("archived")),
+                    registry_version=_as_text(entry.get("registry_version")),
+                    registry_source=_as_text(entry.get("registry_source")),
+                    breeze_sha256=_as_text(entry.get("breeze_sha256")),
+                    origin_type=_as_text(entry.get("origin_type"), "custom"),
                 )
             )
 

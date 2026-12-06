@@ -6,7 +6,7 @@ import os
 import sys
 import tempfile
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
@@ -133,6 +133,14 @@ class StudioConfig:
     mild_dialogue_cfg: float = 1.7
     enable_mild_emotions: bool = True
     casting_funnel_threshold: int = 40
+
+    # -- Voice Registry (online catalog & auto-sync) --------------------
+    voice_registry_urls: list[str] = field(default_factory=list)
+    auto_download_registry_voices: bool = True
+    auto_restart_engine_on_voice_install: bool = True
+    registry_cache_ttl_sec: int = 3600
+    registry_fallback_min_local_score: int = 20
+    registry_fallback_score_margin: int = 12
 
     # -- Stage 3 ASR quality check --------------------------------------
     # ``asr_check_mode`` is the authoritative switch ("off" | "selective" |
@@ -349,6 +357,9 @@ _INT_DEFAULTS = {
     "segment_flush_interval": 5,
     "breeze_ws_port": 8090,
     "casting_funnel_threshold": 40,
+    "registry_cache_ttl_sec": 3600,
+    "registry_fallback_min_local_score": 20,
+    "registry_fallback_score_margin": 12,
 }
 _FLOAT_DEFAULTS = {
     "default_dialogue_cfg": 2.5,
@@ -362,7 +373,28 @@ _FLOAT_DEFAULTS = {
 _TRUE_TEXT = {"1", "true", "yes", "on", "y"}
 
 
+def _parse_registry_urls(value: Any) -> list[str]:
+    """Normalise ``voice_registry_urls`` to a clean, ordered, unique list."""
+    if isinstance(value, str):
+        items: list[Any] = value.replace(",", "\n").splitlines()
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        items = list(value)
+    else:
+        return []
+    urls: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        text = str(item).strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        urls.append(text)
+    return urls
+
+
 def _coerce(key: str, value: Any) -> Any:
+    if key == "voice_registry_urls":
+        return _parse_registry_urls(value)
     if key in _INT_DEFAULTS:
         try:
             parsed = int(value)
@@ -405,6 +437,8 @@ def _coerce(key: str, value: Any) -> Any:
         "filter_neutral_emotions",
         "auto_start_engine",
         "minimize_to_tray",
+        "auto_download_registry_voices",
+        "auto_restart_engine_on_voice_install",
     }:
         if isinstance(value, bool):
             return value

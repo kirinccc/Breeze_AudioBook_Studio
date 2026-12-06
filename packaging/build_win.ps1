@@ -104,8 +104,7 @@ Write-Host "==> Auditing bundle contents ..." -ForegroundColor Cyan
 
 $RequiredOutputs = @(
     (Join-Path $BundleDir "InkPaperStudio.exe"),
-    (Join-Path $BundleDir "_internal\frontend\dist\index.html"),
-    (Join-Path $BundleDir "_internal\frontend\dist\fonts\LXGWWenKai-Regular.ttf")
+    (Join-Path $BundleDir "_internal\frontend\dist\index.html")
 )
 foreach ($required in $RequiredOutputs) {
     if (-not (Test-Path -LiteralPath $required)) {

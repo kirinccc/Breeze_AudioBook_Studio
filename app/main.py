@@ -7,11 +7,12 @@ import base64
 import hashlib
 import ipaddress
 import logging
+import os
 import secrets
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Iterator
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,6 +21,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from . import __version__
 from .config import StudioConfig, load_config, resolve_frontend_dist_dir
 from .desktop_api import create_desktop_router
+from .engine_reload import EngineReloadCoordinator
 from .net_utils import detect_lan_ips
 from .pipeline.audio_post import (
     SAMPLE_RATE,
@@ -51,6 +53,7 @@ from .schemas import (
 )
 from .store.cast_store import CastStore
 from .store.pack_store import PackStore
+from .store.registry_store import RegistryStore
 from .store.voice_store import VoiceStore
 from .task_manager import DesktopTaskManager
 
@@ -143,6 +146,36 @@ def build_tts_provider(config: StudioConfig) -> TtsProvider:
     )
 
 
+@contextmanager
+def _normalised_proxy_env() -> Iterator[None]:
+    """Temporarily drop brackets from IPv6 ``NO_PROXY`` entries.
+
+    ``httpx`` (0.29) mis-parses bracketed IPv6 entries such as ``[::1]`` as a
+    URL with an invalid port, which would otherwise break ``RegistryStore``
+    construction on machines whose environment uses that notation.
+    """
+    saved: dict[str, str] = {}
+    for key in ("NO_PROXY", "no_proxy"):
+        raw = os.environ.get(key)
+        if not raw:
+            continue
+        parts = []
+        for part in raw.split(","):
+            token = part.strip()
+            if token.startswith("[") and token.endswith("]"):
+                token = token[1:-1]
+            parts.append(token)
+        cleaned = ",".join(parts)
+        if cleaned != raw:
+            saved[key] = raw
+            os.environ[key] = cleaned
+    try:
+        yield
+    finally:
+        for key, value in saved.items():
+            os.environ[key] = value
+
+
 def create_app(
     config: StudioConfig | None = None,
     provider: TtsProvider | None = None,
@@ -161,6 +194,12 @@ def create_app(
     gate = RealtimePriorityGate()
     pack_store = PackStore(studio_config.resolved_data_dir())
     cast_store = CastStore(pack_store.data_dir)
+    with _normalised_proxy_env():
+        registry_store = RegistryStore(
+            studio_config.resolved_data_dir(),
+            voice_store,
+            cache_ttl_sec=studio_config.registry_cache_ttl_sec,
+        )
     studio_worker = StudioWorker(
         pack_store,
         tts_provider,
@@ -169,7 +208,15 @@ def create_app(
         studio_config,
         cast_store=cast_store,
         supervisor=supervisor,
+        registry_store=registry_store,
     )
+    engine_reloader = EngineReloadCoordinator(
+        supervisor=supervisor,
+        worker=studio_worker,
+        gate=gate,
+        provider=tts_provider,
+    )
+    studio_worker.engine_reloader = engine_reloader
     task_manager = DesktopTaskManager(worker=studio_worker)
 
     @asynccontextmanager
@@ -182,6 +229,10 @@ def create_app(
             await task_manager.shutdown()
             if start_worker:
                 await studio_worker.stop()
+            try:
+                await registry_store.aclose()
+            except Exception:  # pragma: no cover - shutdown best effort
+                logger.warning("Failed to close registry store", exc_info=True)
             # Only close the client this app created; an injected provider stays
             # owned by its caller (handy for tests that reuse one).
             if owns_provider:
@@ -209,6 +260,8 @@ def create_app(
     app.state.pack_store = pack_store
     app.state.cast_store = cast_store
     app.state.worker = studio_worker
+    app.state.registry_store = registry_store
+    app.state.engine_reloader = engine_reloader
     silence_cache: dict[int, bytes] = {}
     app.state.silence_cache = silence_cache
 
@@ -445,13 +498,18 @@ def create_app(
         search: str | None = Query(default=None),
         voice_type: str | None = Query(default=None),
         page_size: int | None = Query(default=None),
+        include_archived: bool = Query(default=False),
     ) -> VoicesResponse:
         try:
             server_voices = await tts_provider.list_voices()
         except Exception as exc:
             raise _bad_gateway("voice listing", exc) from exc
         profiles = voice_store.merge_with_server_voices(
-            server_voices, search=search, voice_type=voice_type, page_size=page_size
+            server_voices,
+            search=search,
+            voice_type=voice_type,
+            page_size=page_size,
+            include_archived=include_archived,
         )
         return VoicesResponse(voices=profiles)
 
