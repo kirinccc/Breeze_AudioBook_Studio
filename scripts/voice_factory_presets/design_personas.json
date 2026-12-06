@@ -1,0 +1,5304 @@
+[
+  {
+    "voice_id": "reg_m_adult_xuan_yi_shu_bo_001",
+    "name": "悬疑说书·暗潮",
+    "description": "成年男声，三十岁上下，声线压得很低，句尾收得干净，留白感强，音色低沉、沙哑、磁性，气质说书、克制、悬念，适合悬疑、灵异、刑侦题材的悬疑说书旁白演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "低沉",
+      "沙哑",
+      "磁性"
+    ],
+    "persona_tags": [
+      "说书",
+      "克制",
+      "悬念"
+    ],
+    "genres": [
+      "悬疑",
+      "灵异",
+      "刑侦"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "清晨的阳光落在安静的街道上，行人沿着树荫慢慢走过路口，远处传来几声鸟鸣。"
+  },
+  {
+    "voice_id": "reg_f_adult_xuan_yi_nv_sheng_002",
+    "name": "悬疑女声·冷雾",
+    "description": "成年女声，三十岁上下，声线清冷中带一点沙，语速平稳，重音克制，音色清冷、柔韧、暗哑，气质冷静、敏锐、疏离，适合悬疑、刑侦、灵异题材的悬疑女声旁白演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "清冷",
+      "柔韧",
+      "暗哑"
+    ],
+    "persona_tags": [
+      "冷静",
+      "敏锐",
+      "疏离"
+    ],
+    "genres": [
+      "悬疑",
+      "刑侦",
+      "灵异"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "列车缓缓驶入站台，广播里传来平稳的报站声，旅客们提着行李依次走出车厢。"
+  },
+  {
+    "voice_id": "reg_m_youth_gu_feng_nan_sheng_003",
+    "name": "古风旁白·青简",
+    "description": "青年男声，二十岁出头，音色清朗干净，气息绵长，断句有古韵，音色清朗、温润、干净，气质从容、书卷、克制，适合古风、仙侠、武侠题材的古风旁白演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "清朗",
+      "温润",
+      "干净"
+    ],
+    "persona_tags": [
+      "从容",
+      "书卷",
+      "克制"
+    ],
+    "genres": [
+      "古风",
+      "仙侠",
+      "武侠"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "风从山谷深处吹来，带着潮湿的草木气息，掠过古老的石阶与斑驳的院墙。"
+  },
+  {
+    "voice_id": "reg_f_youth_gu_feng_nv_sheng_004",
+    "name": "古风旁白·浮烟",
+    "description": "年轻女声，二十岁出头，声线空灵通透，尾音轻收，像隔着一层薄雾，音色空灵、清澈、轻盈，气质清冷、灵动、疏离，适合古风、仙侠、神话题材的古风女声旁白演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "空灵",
+      "清澈",
+      "轻盈"
+    ],
+    "persona_tags": [
+      "清冷",
+      "灵动",
+      "疏离"
+    ],
+    "genres": [
+      "古风",
+      "仙侠",
+      "神话"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "夜色落在城市的楼宇之间，窗内的灯光一盏接着一盏亮起，街道渐渐安静下来。"
+  },
+  {
+    "voice_id": "reg_m_middle_li_shi_hou_zhong_005",
+    "name": "历史旁白·山河",
+    "description": "中年男声，四十多岁，胸腔共鸣厚实，语速偏慢，句读有分量，音色浑厚、醇重、沧桑，气质庄重、沉稳、克制，适合历史、战争、纪实题材的历史旁白演播。",
+    "gender": "M",
+    "age": "middle",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "浑厚",
+      "醇重",
+      "沧桑"
+    ],
+    "persona_tags": [
+      "庄重",
+      "沉稳",
+      "克制"
+    ],
+    "genres": [
+      "历史",
+      "战争",
+      "纪实"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "雨后的青石巷格外安静，檐角的水珠顺着瓦片缓缓滴落，敲出细碎的声响。"
+  },
+  {
+    "voice_id": "reg_f_middle_li_shi_duan_shu_006",
+    "name": "历史旁白·端肃",
+    "description": "中年女声，四十多岁，音色醇和端正，吐字清晰，情绪收而不放，音色醇厚、端庄、温稳，气质庄重、理性、克制，适合历史、人文、纪实题材的历史女声旁白演播。",
+    "gender": "F",
+    "age": "middle",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "醇厚",
+      "端庄",
+      "温稳"
+    ],
+    "persona_tags": [
+      "庄重",
+      "理性",
+      "克制"
+    ],
+    "genres": [
+      "历史",
+      "人文",
+      "纪实"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "书房里只点着一盏灯，纸页翻动的声音在夜色中格外清晰，偶尔传来一声轻咳。"
+  },
+  {
+    "voice_id": "reg_m_adult_du_shi_jing_ying_007",
+    "name": "都市旁白·顾行",
+    "description": "成年男声，三十岁上下，声线干净利落，语速适中，带职业播音的稳定感，音色干净、利落、温和，气质干练、理性、可靠，适合都市、职场、现代题材的都市精英旁白演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "干净",
+      "利落",
+      "温和"
+    ],
+    "persona_tags": [
+      "干练",
+      "理性",
+      "可靠"
+    ],
+    "genres": [
+      "都市",
+      "职场",
+      "现代"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "远处的钟声穿过薄雾，惊起林间的几只飞鸟，又慢慢归于平静的山谷深处。"
+  },
+  {
+    "voice_id": "reg_f_adult_du_shi_zhi_xing_008",
+    "name": "都市旁白·知夏",
+    "description": "成年女声，三十岁上下，音色温润清亮，气声自然，叙述节奏舒展，音色知性、温润、清亮，气质从容、理性、亲和，适合都市、职场、情感题材的都市知性旁白演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "知性",
+      "温润",
+      "清亮"
+    ],
+    "persona_tags": [
+      "从容",
+      "理性",
+      "亲和"
+    ],
+    "genres": [
+      "都市",
+      "职场",
+      "情感"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "茶馆里坐满了人，说书先生轻敲醒木，慢慢讲起一段发生在旧年的江湖往事。"
+  },
+  {
+    "voice_id": "reg_f_youth_tian_chong_nv_sheng_009",
+    "name": "甜宠旁白·软糖",
+    "description": "年轻女声，二十岁出头，声线软糯偏甜，尾音轻轻上扬，语气亲昵，音色软糯、甜润、轻盈，气质温柔、俏皮、亲和，适合甜宠、言情、青春题材的甜宠旁白演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "软糯",
+      "甜润",
+      "轻盈"
+    ],
+    "persona_tags": [
+      "温柔",
+      "俏皮",
+      "亲和"
+    ],
+    "genres": [
+      "甜宠",
+      "言情",
+      "青春"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "江面上浮着淡淡的雾气，渔船的灯火在远处忽明忽暗，水声轻轻拍着岸边。"
+  },
+  {
+    "voice_id": "reg_f_adult_nue_lian_nv_sheng_010",
+    "name": "虐恋旁白·微澜",
+    "description": "成年女声，三十岁上下，音色柔中带一点哑，气息轻颤，情绪含而不露，音色柔韧、微哑、细腻，气质隐忍、深情、克制，适合言情、古言、悲剧题材的虐恋旁白演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "柔韧",
+      "微哑",
+      "细腻"
+    ],
+    "persona_tags": [
+      "隐忍",
+      "深情",
+      "克制"
+    ],
+    "genres": [
+      "言情",
+      "古言",
+      "悲剧"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "老屋的木门被轻轻推开，院子里的桂花落了一地，空气里都是淡淡的香气。"
+  },
+  {
+    "voice_id": "reg_m_adult_xuan_huan_hong_da_011",
+    "name": "玄幻旁白·九霄",
+    "description": "成年男声，三十岁上下，音色开阔明亮，中气足，长句推进有气势，音色辽阔、浑厚、明亮，气质大气、激昂、庄重，适合玄幻、仙侠、史诗题材的玄幻旁白演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "辽阔",
+      "浑厚",
+      "明亮"
+    ],
+    "persona_tags": [
+      "大气",
+      "激昂",
+      "庄重"
+    ],
+    "genres": [
+      "玄幻",
+      "仙侠",
+      "史诗"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "午后的阳光穿过窗纱，落在桌面的茶盏上，泛起温润的光，屋里静得能听见风声。"
+  },
+  {
+    "voice_id": "reg_f_youth_xian_xia_piao_miao_012",
+    "name": "仙侠旁白·云隙",
+    "description": "年轻女声，二十岁出头，声线清润缥缈，气声轻，句尾散去，音色缥缈、空灵、清润，气质出尘、淡然、疏离，适合仙侠、古风、神话题材的仙侠旁白演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "缥缈",
+      "空灵",
+      "清润"
+    ],
+    "persona_tags": [
+      "出尘",
+      "淡然",
+      "疏离"
+    ],
+    "genres": [
+      "仙侠",
+      "古风",
+      "神话"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "街道两旁的梧桐叶已经泛黄，风一吹便轻轻飘落下来，铺满了整条人行道。"
+  },
+  {
+    "voice_id": "reg_m_adult_ke_huan_leng_diao_013",
+    "name": "科幻旁白·零度",
+    "description": "成年男声，三十岁上下，音色冷冽偏金属，咬字精准，语气没有起伏，音色冷冽、干净、金属，气质理性、疏离、克制，适合科幻、赛博朋克、未来题材的科幻旁白演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "冷冽",
+      "干净",
+      "金属"
+    ],
+    "persona_tags": [
+      "理性",
+      "疏离",
+      "克制"
+    ],
+    "genres": [
+      "科幻",
+      "赛博朋克",
+      "未来"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "他沿着长廊慢慢向前走，脚步声在空旷的院落里回响，惊起了檐下的一只麻雀。"
+  },
+  {
+    "voice_id": "reg_f_adult_ke_huan_zhi_xing_014",
+    "name": "科幻旁白·星尘",
+    "description": "成年女声，三十岁上下，声线清澈带一点电子质感，节奏均匀，音色清冷、清澈、电子感，气质冷静、理性、疏离，适合科幻、未来、悬疑题材的科幻女声旁白演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "清冷",
+      "清澈",
+      "电子感"
+    ],
+    "persona_tags": [
+      "冷静",
+      "理性",
+      "疏离"
+    ],
+    "genres": [
+      "科幻",
+      "未来",
+      "悬疑"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "山间的雾气渐渐散去，远处的轮廓在晨光中变得清晰起来，溪水从石缝间流过。"
+  },
+  {
+    "voice_id": "reg_m_middle_mo_ri_sha_ya_015",
+    "name": "末日旁白·荒原",
+    "description": "中年男声，四十多岁，嗓音沙哑粗粝，气息沉重，叙述带着风尘感，音色沙哑、粗粝、低沉，气质疲惫、坚韧、沧桑，适合末日、废土、生存题材的末日旁白演播。",
+    "gender": "M",
+    "age": "middle",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "沙哑",
+      "粗粝",
+      "低沉"
+    ],
+    "persona_tags": [
+      "疲惫",
+      "坚韧",
+      "沧桑"
+    ],
+    "genres": [
+      "末日",
+      "废土",
+      "生存"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "柜台后的老人抬起头，推了推鼻梁上的眼镜，继续低头整理那本翻旧的账册。"
+  },
+  {
+    "voice_id": "reg_m_adult_jun_shi_keng_qiang_016",
+    "name": "军事旁白·铁流",
+    "description": "成年男声，三十岁上下，音色刚硬有力，吐字短促，重音落得干脆，音色铿锵、浑厚、刚硬，气质果决、威严、热血，适合军事、战争、历史题材的军事旁白演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "铿锵",
+      "浑厚",
+      "刚硬"
+    ],
+    "persona_tags": [
+      "果决",
+      "威严",
+      "热血"
+    ],
+    "genres": [
+      "军事",
+      "战争",
+      "历史"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "湖面平静得像一面镜子，偶尔有鱼跃出水面，荡开细小的波纹，又很快消失不见。"
+  },
+  {
+    "voice_id": "reg_m_adult_xin_wen_nan_sheng_017",
+    "name": "新闻播报·正声",
+    "description": "成年男声，三十岁上下，标准播音腔，字正腔圆，节奏规整，音色清晰、端正、醇厚，气质专业、客观、可靠，适合新闻、纪实、财经题材的新闻男声播报演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "清晰",
+      "端正",
+      "醇厚"
+    ],
+    "persona_tags": [
+      "专业",
+      "客观",
+      "可靠"
+    ],
+    "genres": [
+      "新闻",
+      "纪实",
+      "财经"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "旧唱片在留声机上缓缓转动，沙沙的声音填满了整间屋子，窗外的天色渐渐暗了。"
+  },
+  {
+    "voice_id": "reg_f_adult_xin_wen_nv_sheng_018",
+    "name": "新闻播报·清音",
+    "description": "成年女声，三十岁上下，吐字圆润清晰，语调平稳，职业感强，音色清亮、端正、圆润，气质专业、客观、亲和，适合新闻、纪实、人文题材的新闻女声播报演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "清亮",
+      "端正",
+      "圆润"
+    ],
+    "persona_tags": [
+      "专业",
+      "客观",
+      "亲和"
+    ],
+    "genres": [
+      "新闻",
+      "纪实",
+      "人文"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "校门口的梧桐树下，几个学生背着书包，说笑着走向远处，影子被夕阳拉得很长。"
+  },
+  {
+    "voice_id": "reg_m_middle_ji_lu_pian_nan_019",
+    "name": "纪录片旁白·厚土",
+    "description": "中年男声，四十多岁，音色温厚醇和，语速舒缓，画面感强，音色温厚、醇和、磁性，气质沉稳、克制、人文，适合人文、纪实、自然题材的纪录片旁白演播。",
+    "gender": "M",
+    "age": "middle",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "温厚",
+      "醇和",
+      "磁性"
+    ],
+    "persona_tags": [
+      "沉稳",
+      "克制",
+      "人文"
+    ],
+    "genres": [
+      "人文",
+      "纪实",
+      "自然"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "厨房里飘出饭菜的香气，锅盖被热气顶得轻轻作响，母亲在灶台前忙碌着。"
+  },
+  {
+    "voice_id": "reg_f_adult_ji_lu_pian_nv_020",
+    "name": "纪录片旁白·溪光",
+    "description": "成年女声，三十岁上下，声线清澈温润，气息均匀，娓娓道来，音色清澈、温润、干净，气质平和、细腻、亲和，适合人文、自然、旅行题材的纪录片女声旁白演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "清澈",
+      "温润",
+      "干净"
+    ],
+    "persona_tags": [
+      "平和",
+      "细腻",
+      "亲和"
+    ],
+    "genres": [
+      "人文",
+      "自然",
+      "旅行"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "车站的候车厅里人来人往，电子屏上的时间安静地跳动着，广播声一遍遍响起。"
+  },
+  {
+    "voice_id": "reg_m_elder_ping_shu_lao_jiang_021",
+    "name": "评书旁白·醒木",
+    "description": "老年男声，六十岁开外，嗓音苍劲洪亮，停顿讲究，带着老派说书味，音色苍劲、洪亮、沙哑，气质老辣、诙谐、江湖，适合评书、江湖、民间题材的评书旁白演播。",
+    "gender": "M",
+    "age": "elder",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "苍劲",
+      "洪亮",
+      "沙哑"
+    ],
+    "persona_tags": [
+      "老辣",
+      "诙谐",
+      "江湖"
+    ],
+    "genres": [
+      "评书",
+      "江湖",
+      "民间"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "细雨落在青瓦上，发出细密的声响，院中的竹叶被洗得发亮，空气清新而湿润。"
+  },
+  {
+    "voice_id": "reg_m_middle_min_guo_shuo_shu_022",
+    "name": "民国说书·旧巷",
+    "description": "中年男声，四十多岁，音色低沉微哑，语速从容，有旧上海的余韵，音色低沉、醇厚、微哑，气质怀旧、克制、深沉，适合民国、谍战、传奇题材的民国说书旁白演播。",
+    "gender": "M",
+    "age": "middle",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "低沉",
+      "醇厚",
+      "微哑"
+    ],
+    "persona_tags": [
+      "怀旧",
+      "克制",
+      "深沉"
+    ],
+    "genres": [
+      "民国",
+      "谍战",
+      "传奇"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "图书馆的走廊很长，两侧的书架一直延伸到看不见的尽头，只听见翻书的轻响。"
+  },
+  {
+    "voice_id": "reg_f_youth_er_tong_shui_qian_023",
+    "name": "儿童睡前·暖灯",
+    "description": "年轻女声，二十岁出头，声线轻柔温暖，语速放慢，尾音柔和，音色轻柔、温暖、甜润，气质温柔、耐心、亲和，适合儿童、童话、治愈题材的儿童睡前旁白演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "轻柔",
+      "温暖",
+      "甜润"
+    ],
+    "persona_tags": [
+      "温柔",
+      "耐心",
+      "亲和"
+    ],
+    "genres": [
+      "儿童",
+      "童话",
+      "治愈"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "黄昏时分，归巢的鸟群掠过屋顶，天边只剩下一线微光，炊烟从村落里升起。"
+  },
+  {
+    "voice_id": "reg_m_youth_er_tong_gu_shi_024",
+    "name": "儿童故事·跳跳",
+    "description": "青年男声，二十岁出头，音色明亮轻快，语气有画面感，角色切换自然，音色明亮、清朗、轻快，气质活泼、亲切、幽默，适合儿童、童话、校园题材的儿童故事旁白演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "明亮",
+      "清朗",
+      "轻快"
+    ],
+    "persona_tags": [
+      "活泼",
+      "亲切",
+      "幽默"
+    ],
+    "genres": [
+      "儿童",
+      "童话",
+      "校园"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "他把信纸折好放进抽屉，窗外的天色已经渐渐暗了下来，远处传来几声犬吠。"
+  },
+  {
+    "voice_id": "reg_m_youth_zhi_yu_nuan_nan_025",
+    "name": "治愈旁白·晚风",
+    "description": "青年男声，二十岁出头，声线温暖干净，气息柔和，像在耳边说话，音色温暖、干净、磁性，气质温柔、耐心、治愈，适合治愈、情感、生活题材的治愈男声旁白演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "温暖",
+      "干净",
+      "磁性"
+    ],
+    "persona_tags": [
+      "温柔",
+      "耐心",
+      "治愈"
+    ],
+    "genres": [
+      "治愈",
+      "情感",
+      "生活"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "古镇的河水缓缓流过石桥，岸边的柳枝垂到水面上，随着晚风轻轻来回摆动。"
+  },
+  {
+    "voice_id": "reg_f_youth_zhi_yu_nuan_nv_026",
+    "name": "治愈旁白·晴窗",
+    "description": "年轻女声，二十岁出头，音色柔软温润，语速轻缓，尾音带笑意，音色柔软、温润、清甜，气质温柔、共情、治愈，适合治愈、情感、生活题材的治愈女声旁白演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "柔软",
+      "温润",
+      "清甜"
+    ],
+    "persona_tags": [
+      "温柔",
+      "共情",
+      "治愈"
+    ],
+    "genres": [
+      "治愈",
+      "情感",
+      "生活"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "演播室里很安静，只有麦克风前的呼吸声和翻页的轻响，灯光落在稿纸上。"
+  },
+  {
+    "voice_id": "reg_m_youth_xiao_yuan_shao_nian_027",
+    "name": "校园旁白·白杨",
+    "description": "青年男声，二十岁出头，声线清澈带少年气，语速轻快，情绪明亮，音色清朗、干净、少年感，气质明朗、真诚、青春，适合校园、青春、成长题材的校园男声旁白演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "清朗",
+      "干净",
+      "少年感"
+    ],
+    "persona_tags": [
+      "明朗",
+      "真诚",
+      "青春"
+    ],
+    "genres": [
+      "校园",
+      "青春",
+      "成长"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "深夜的街道上行人稀少，路灯把影子拉得很长很长，偶尔有车从远处驶过。"
+  },
+  {
+    "voice_id": "reg_f_youth_xiao_yuan_shao_nv_028",
+    "name": "校园旁白·栀子",
+    "description": "年轻女声，二十岁出头，声线清甜轻盈，重音轻快，带青春气息，音色清甜、轻盈、明亮，气质活泼、真诚、青春，适合校园、青春、甜宠题材的校园女声旁白演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "清甜",
+      "轻盈",
+      "明亮"
+    ],
+    "persona_tags": [
+      "活泼",
+      "真诚",
+      "青春"
+    ],
+    "genres": [
+      "校园",
+      "青春",
+      "甜宠"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "山林深处传来几声鸟鸣，阳光透过树叶落成斑驳的光点，脚下的落叶松软而厚实。"
+  },
+  {
+    "voice_id": "reg_f_adult_hao_men_leng_yan_029",
+    "name": "豪门旁白·冷金",
+    "description": "成年女声，三十岁上下，音色冷艳华丽，语调克制，句尾利落，音色冷艳、华丽、清冷，气质高傲、克制、疏离，适合豪门、都市、言情题材的豪门女声旁白演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "冷艳",
+      "华丽",
+      "清冷"
+    ],
+    "persona_tags": [
+      "高傲",
+      "克制",
+      "疏离"
+    ],
+    "genres": [
+      "豪门",
+      "都市",
+      "言情"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "她坐在窗前整理旧照片，指尖停留在一张泛黄的合影上，目光久久没有移开。"
+  },
+  {
+    "voice_id": "reg_m_middle_quan_mou_shen_chen_030",
+    "name": "权谋旁白·沉沙",
+    "description": "中年男声，四十多岁，声线深沉厚实，语速平稳，暗流藏在停顿里，音色深沉、低哑、厚实，气质城府、冷静、老练，适合权谋、朝堂、历史题材的权谋旁白演播。",
+    "gender": "M",
+    "age": "middle",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "深沉",
+      "低哑",
+      "厚实"
+    ],
+    "persona_tags": [
+      "城府",
+      "冷静",
+      "老练"
+    ],
+    "genres": [
+      "权谋",
+      "朝堂",
+      "历史"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "集市上的吆喝声此起彼伏，热气从早点摊上缓缓升起，空气里混着油条的香味。"
+  },
+  {
+    "voice_id": "reg_f_adult_gong_dou_duan_li_031",
+    "name": "宫斗旁白·朱墙",
+    "description": "成年女声，三十岁上下，音色端丽清冷，语气含蓄，转折轻巧，音色端丽、清冷、柔韧，气质端庄、机敏、克制，适合宫斗、古言、权谋题材的宫斗旁白演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "端丽",
+      "清冷",
+      "柔韧"
+    ],
+    "persona_tags": [
+      "端庄",
+      "机敏",
+      "克制"
+    ],
+    "genres": [
+      "宫斗",
+      "古言",
+      "权谋"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "雪后的清晨格外明亮，屋顶和树梢都覆着一层薄薄的白，脚印一直延伸到巷口。"
+  },
+  {
+    "voice_id": "reg_m_adult_ling_yi_yin_leng_032",
+    "name": "灵异旁白·夜谈",
+    "description": "成年男声，三十岁上下，气声偏重，音色阴冷，句尾带一点凉意，音色阴冷、气声、沙哑，气质神秘、诡谲、克制，适合灵异、悬疑、盗墓题材的灵异旁白演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "阴冷",
+      "气声",
+      "沙哑"
+    ],
+    "persona_tags": [
+      "神秘",
+      "诡谲",
+      "克制"
+    ],
+    "genres": [
+      "灵异",
+      "悬疑",
+      "盗墓"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "老式收音机里传来熟悉的旋律，让整间屋子都安静下来，只剩下钟摆的声响。"
+  },
+  {
+    "voice_id": "reg_m_middle_dao_mu_cu_li_033",
+    "name": "盗墓旁白·土腥",
+    "description": "中年男声，四十多岁，嗓音粗粝，语速忽快忽慢，讲述感强，音色粗粝、低沉、沙哑，气质老练、江湖、谨慎，适合盗墓、冒险、悬疑题材的盗墓旁白演播。",
+    "gender": "M",
+    "age": "middle",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "粗粝",
+      "低沉",
+      "沙哑"
+    ],
+    "persona_tags": [
+      "老练",
+      "江湖",
+      "谨慎"
+    ],
+    "genres": [
+      "盗墓",
+      "冒险",
+      "悬疑"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "石阶上落满了松针，踩上去发出细碎而柔软的声响，山风从耳边轻轻掠过。"
+  },
+  {
+    "voice_id": "reg_f_adult_mei_shi_qin_qie_034",
+    "name": "美食旁白·人间",
+    "description": "成年女声，三十岁上下，音色温润明亮，语气热络，带着烟火气，音色温润、明亮、甜润，气质亲切、热情、生活，适合美食、生活、治愈题材的美食旁白演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "温润",
+      "明亮",
+      "甜润"
+    ],
+    "persona_tags": [
+      "亲切",
+      "热情",
+      "生活"
+    ],
+    "genres": [
+      "美食",
+      "生活",
+      "治愈"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "码头的雾气还没散尽，船只的轮廓在远处若隐若现，汽笛声低沉而悠长，久久回荡。"
+  },
+  {
+    "voice_id": "reg_m_youth_lv_xing_zi_you_035",
+    "name": "旅行旁白·远山",
+    "description": "青年男声，二十岁出头，声线开阔清朗，气息松弛，像在旅途闲聊，音色清朗、开阔、温暖，气质自由、随性、真诚，适合旅行、人文、自然题材的旅行旁白演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "清朗",
+      "开阔",
+      "温暖"
+    ],
+    "persona_tags": [
+      "自由",
+      "随性",
+      "真诚"
+    ],
+    "genres": [
+      "旅行",
+      "人文",
+      "自然"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "夏夜的风穿过纱窗，带来院子里栀子花的淡淡香气，虫鸣在草丛里此起彼伏。"
+  },
+  {
+    "voice_id": "reg_m_youth_dian_jing_re_xue_036",
+    "name": "电竞旁白·燃点",
+    "description": "青年男声，二十岁出头，音色明亮锐利，语速偏快，重音干脆，音色明亮、锐利、有力，气质热血、激昂、自信，适合电竞、青春、竞技题材的电竞旁白演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "明亮",
+      "锐利",
+      "有力"
+    ],
+    "persona_tags": [
+      "热血",
+      "激昂",
+      "自信"
+    ],
+    "genres": [
+      "电竞",
+      "青春",
+      "竞技"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "会议室的窗帘半掩着，桌上的文件被风翻动了几页，投影仪的光落在白墙上。"
+  },
+  {
+    "voice_id": "reg_m_adult_jian_ke_leng_jun_037",
+    "name": "剑客·霜刃孤鸿",
+    "description": "成年男声，三十岁上下，声线清冷偏薄，气息收得极稳，咬字利落，音色清冷、低沉、锋利，气质冷峻、克制、孤傲，适合古风、武侠、悬疑题材的冷峻剑客演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清冷",
+      "低沉",
+      "锋利"
+    ],
+    "persona_tags": [
+      "冷峻",
+      "克制",
+      "孤傲"
+    ],
+    "genres": [
+      "古风",
+      "武侠",
+      "悬疑"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "xianxia_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "他从书架上取下一本旧书，轻轻拂去封面上的薄尘，坐在窗边的椅子上翻开。"
+  },
+  {
+    "voice_id": "reg_m_youth_jian_ke_shuang_xue_038",
+    "name": "剑客·霜雪无言",
+    "description": "青年男声，二十岁出头，声线清澈冷冽，语速偏慢，句尾轻轻收住，音色清澈、冷冽、干净，气质孤傲、倔强、寡言，适合武侠、古风、成长题材的少年剑客演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清澈",
+      "冷冽",
+      "干净"
+    ],
+    "persona_tags": [
+      "孤傲",
+      "倔强",
+      "寡言"
+    ],
+    "genres": [
+      "武侠",
+      "古风",
+      "成长"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "xianxia_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "田野里的麦浪随风起伏，远处的村庄升起几缕炊烟，田埂上有人慢慢走过。"
+  },
+  {
+    "voice_id": "reg_m_middle_jian_ke_lang_zi_039",
+    "name": "剑客·风尘浪子",
+    "description": "中年男声，四十多岁，嗓音沙哑带磁性，笑意藏在语气里，音色沙哑、磁性、沧桑，气质洒脱、不羁、疲惫，适合武侠、江湖、传奇题材的江湖剑客演播。",
+    "gender": "M",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "沙哑",
+      "磁性",
+      "沧桑"
+    ],
+    "persona_tags": [
+      "洒脱",
+      "不羁",
+      "疲惫"
+    ],
+    "genres": [
+      "武侠",
+      "江湖",
+      "传奇"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "xianxia_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "长街尽头传来马蹄声，由远及近，又渐渐消失在雨里，只留下空荡悠长的回响。"
+  },
+  {
+    "voice_id": "reg_m_youth_wen_run_gong_zi_040",
+    "name": "温润公子·如玉",
+    "description": "青年男声，二十岁出头，音色温润清朗，语速舒缓，尾音柔和，音色温润、清朗、干净，气质谦和、从容、书卷，适合古风、言情、权谋题材的温润公子演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "温润",
+      "清朗",
+      "干净"
+    ],
+    "persona_tags": [
+      "谦和",
+      "从容",
+      "书卷"
+    ],
+    "genres": [
+      "古风",
+      "言情",
+      "权谋"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "炉火映着墙上的影子，壶里的水发出细微的沸腾声，整间屋子里暖意融融。"
+  },
+  {
+    "voice_id": "reg_m_adult_wen_run_gong_zi_yue_041",
+    "name": "温润公子·月白",
+    "description": "成年男声，三十岁上下，声线醇和温雅，气声自然，句读有礼，音色醇和、温雅、磁性，气质温柔、克制、深情，适合古言、甜宠、权谋题材的深情的世家公子演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "醇和",
+      "温雅",
+      "磁性"
+    ],
+    "persona_tags": [
+      "温柔",
+      "克制",
+      "深情"
+    ],
+    "genres": [
+      "古言",
+      "甜宠",
+      "权谋"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "清晨的码头已经开始忙碌，工人推着货车来回穿梭，海风里带着咸湿的气息。"
+  },
+  {
+    "voice_id": "reg_m_adult_yin_rou_mou_shi_042",
+    "name": "阴柔谋士·素手",
+    "description": "成年男声，三十岁上下，音色细润偏冷，语速不急，尾音常带意味，音色阴柔、细润、清冷，气质深沉、狡黠、克制，适合权谋、朝堂、古风题材的阴柔谋士演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "阴柔",
+      "细润",
+      "清冷"
+    ],
+    "persona_tags": [
+      "深沉",
+      "狡黠",
+      "克制"
+    ],
+    "genres": [
+      "权谋",
+      "朝堂",
+      "古风"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "古寺的钟声在山间回荡，香客沿着石阶缓缓向上走去，林间的雾气还未散尽。"
+  },
+  {
+    "voice_id": "reg_m_youth_yin_rou_mou_shi_bai_043",
+    "name": "阴柔谋士·白衣",
+    "description": "青年男声，二十岁出头，声线轻柔微哑，重音轻巧，停顿意味深长，音色轻柔、清冷、暗哑，气质隐忍、算计、疏离，适合权谋、宫斗、悬疑题材的白衣谋士演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "轻柔",
+      "清冷",
+      "暗哑"
+    ],
+    "persona_tags": [
+      "隐忍",
+      "算计",
+      "疏离"
+    ],
+    "genres": [
+      "权谋",
+      "宫斗",
+      "悬疑"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "窗外的雨下了一整夜，天亮时只剩下屋檐滴水的声音，街道被洗得干干净净。"
+  },
+  {
+    "voice_id": "reg_m_elder_cang_sang_zong_zhu_044",
+    "name": "沧桑宗主·旧山",
+    "description": "老年男声，六十岁开外，嗓音苍老浑厚，气息悠长，句尾收得沉，音色沧桑、浑厚、沙哑，气质威严、疲惫、深沉，适合仙侠、古风、门派题材的沧桑老宗主演播。",
+    "gender": "M",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "沧桑",
+      "浑厚",
+      "沙哑"
+    ],
+    "persona_tags": [
+      "威严",
+      "疲惫",
+      "深沉"
+    ],
+    "genres": [
+      "仙侠",
+      "古风",
+      "门派"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "xianxia_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "他站在城墙之上远眺，风卷起衣角，云层压得很低，远处的山影轮廓若隐若现。"
+  },
+  {
+    "voice_id": "reg_m_middle_cang_sang_zong_zhu_gu_045",
+    "name": "沧桑宗主·孤峰",
+    "description": "中年男声，四十多岁，音色厚重苍凉，语速缓慢，压迫感自然，音色厚重、低沉、苍凉，气质威严、孤寂、隐忍，适合仙侠、权谋、战争题材的孤高的宗门之主演播。",
+    "gender": "M",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "厚重",
+      "低沉",
+      "苍凉"
+    ],
+    "persona_tags": [
+      "威严",
+      "孤寂",
+      "隐忍"
+    ],
+    "genres": [
+      "仙侠",
+      "权谋",
+      "战争"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "xianxia_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "书店的角落里坐着一个年轻人，正低头认真地读着书，偶尔在页边写下几行字。"
+  },
+  {
+    "voice_id": "reg_m_youth_xiao_zhang_wan_ku_046",
+    "name": "嚣张纨绔·金玉",
+    "description": "青年男声，二十岁出头，音色明亮华丽，语调上扬，带着漫不经心，音色明亮、轻浮、华丽，气质嚣张、玩世、张扬，适合古风、轻喜剧、权谋题材的嚣张纨绔演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "明亮",
+      "轻浮",
+      "华丽"
+    ],
+    "persona_tags": [
+      "嚣张",
+      "玩世",
+      "张扬"
+    ],
+    "genres": [
+      "古风",
+      "轻喜剧",
+      "权谋"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "老街的铺子陆续开了门，木门轴发出吱呀的声响，早点摊前升起白色的热气。"
+  },
+  {
+    "voice_id": "reg_m_adult_xiao_zhang_wan_ku_zui_047",
+    "name": "嚣张纨绔·醉马",
+    "description": "成年男声，三十岁上下，声线清亮带磁性，笑意明显，尾音拖长，音色清亮、浮夸、磁性，气质狂妄、散漫、风流，适合古风、江湖、轻喜剧题材的风流纨绔演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "浮夸",
+      "磁性"
+    ],
+    "persona_tags": [
+      "狂妄",
+      "散漫",
+      "风流"
+    ],
+    "genres": [
+      "古风",
+      "江湖",
+      "轻喜剧"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "月光落在庭院的石桌上，茶壶里的水早已凉透，墙角的虫鸣一声接着一声。"
+  },
+  {
+    "voice_id": "reg_m_youth_shao_nian_xia_ke_048",
+    "name": "少年侠客·初雪",
+    "description": "青年男声，二十岁出头，声线清亮干净，语速明快，重音有冲劲，音色清亮、干净、意气，气质热血、真诚、倔强，适合武侠、仙侠、成长题材的少年侠客演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "干净",
+      "意气"
+    ],
+    "persona_tags": [
+      "热血",
+      "真诚",
+      "倔强"
+    ],
+    "genres": [
+      "武侠",
+      "仙侠",
+      "成长"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "xianxia_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "他推开窗，清晨的风带着露水的气息涌进来，桌上的稿纸被吹得轻轻翻动。"
+  },
+  {
+    "voice_id": "reg_m_youth_shao_nian_xia_ke_chang_049",
+    "name": "少年侠客·长风",
+    "description": "青年男声，二十岁出头，音色明朗锐利，语气轻快，尾音利落，音色明朗、锐利、少年感，气质果敢、赤诚、活泼，适合武侠、江湖、热血题材的闯荡江湖的少年演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "明朗",
+      "锐利",
+      "少年感"
+    ],
+    "persona_tags": [
+      "果敢",
+      "赤诚",
+      "活泼"
+    ],
+    "genres": [
+      "武侠",
+      "江湖",
+      "热血"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "xianxia_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "河岸边的芦苇随风摇摆，几只白鹭从水面掠过，远处的桥上行人不紧不慢。"
+  },
+  {
+    "voice_id": "reg_m_adult_mo_zun_ye_yuan_050",
+    "name": "魔尊·夜渊",
+    "description": "成年男声，三十岁上下，音色低沉华丽，气声冷，句尾带压迫，音色低沉、暗哑、华丽，气质狂傲、阴郁、危险，适合仙侠、玄幻、反派题材的魔尊演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "低沉",
+      "暗哑",
+      "华丽"
+    ],
+    "persona_tags": [
+      "狂傲",
+      "阴郁",
+      "危险"
+    ],
+    "genres": [
+      "仙侠",
+      "玄幻",
+      "反派"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "xianxia_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "夜深了，街角的书店还亮着灯，玻璃窗上映出书架和一个人安静读书的影子。"
+  },
+  {
+    "voice_id": "reg_m_middle_mo_zun_chi_xiao_051",
+    "name": "魔尊·赤霄",
+    "description": "中年男声，四十多岁，嗓音浑厚暴烈，重音砸得重，气势外放，音色浑厚、暴烈、沙哑，气质霸道、狂放、凶悍，适合玄幻、仙侠、战争题材的暴烈的魔道之主演播。",
+    "gender": "M",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "浑厚",
+      "暴烈",
+      "沙哑"
+    ],
+    "persona_tags": [
+      "霸道",
+      "狂放",
+      "凶悍"
+    ],
+    "genres": [
+      "玄幻",
+      "仙侠",
+      "战争"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "xianxia_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "清晨的阳光落在安静的街道上，行人沿着树荫慢慢走过路口，远处传来几声鸟鸣。"
+  },
+  {
+    "voice_id": "reg_m_middle_di_wang_jiu_chong_052",
+    "name": "帝王·九重",
+    "description": "中年男声，四十多岁，音色低沉有威仪，语速慢，句读不容置疑，音色低沉、浑厚、威仪，气质威严、城府、孤独，适合历史、权谋、朝堂题材的帝王演播。",
+    "gender": "M",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "低沉",
+      "浑厚",
+      "威仪"
+    ],
+    "persona_tags": [
+      "威严",
+      "城府",
+      "孤独"
+    ],
+    "genres": [
+      "历史",
+      "权谋",
+      "朝堂"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "列车缓缓驶入站台，广播里传来平稳的报站声，旅客们提着行李依次走出车厢。"
+  },
+  {
+    "voice_id": "reg_m_youth_di_wang_shao_nian_053",
+    "name": "帝王·少年天子",
+    "description": "青年男声，二十岁出头，声线清亮略带单薄，语气克制，偶有锋芒，音色清亮、单薄、贵气，气质隐忍、倔强、早熟，适合权谋、古言、成长题材的少年天子演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "单薄",
+      "贵气"
+    ],
+    "persona_tags": [
+      "隐忍",
+      "倔强",
+      "早熟"
+    ],
+    "genres": [
+      "权谋",
+      "古言",
+      "成长"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "风从山谷深处吹来，带着潮湿的草木气息，掠过古老的石阶与斑驳的院墙。"
+  },
+  {
+    "voice_id": "reg_m_adult_jiang_jun_tie_yi_054",
+    "name": "将军·铁衣",
+    "description": "成年男声，三十岁上下，音色铿锵粗粝，吐字有力，气息沉稳，音色铿锵、浑厚、粗粝，气质刚毅、果决、忠勇，适合历史、战争、军事题材的铁血将军演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "铿锵",
+      "浑厚",
+      "粗粝"
+    ],
+    "persona_tags": [
+      "刚毅",
+      "果决",
+      "忠勇"
+    ],
+    "genres": [
+      "历史",
+      "战争",
+      "军事"
+    ],
+    "pack_name": "historical_cast",
+    "pack_ids": [
+      "historical_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "夜色落在城市的楼宇之间，窗内的灯光一盏接着一盏亮起，街道渐渐安静下来。"
+  },
+  {
+    "voice_id": "reg_m_elder_jiang_jun_bai_fa_055",
+    "name": "将军·白发",
+    "description": "老年男声，六十岁开外，嗓音苍老洪亮，句尾微微发颤，仍有锋芒，音色苍老、洪亮、沙哑，气质悲壮、威严、坚韧，适合战争、历史、英雄题材的白发老将军演播。",
+    "gender": "M",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "苍老",
+      "洪亮",
+      "沙哑"
+    ],
+    "persona_tags": [
+      "悲壮",
+      "威严",
+      "坚韧"
+    ],
+    "genres": [
+      "战争",
+      "历史",
+      "英雄"
+    ],
+    "pack_name": "historical_cast",
+    "pack_ids": [
+      "historical_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "雨后的青石巷格外安静，檐角的水珠顺着瓦片缓缓滴落，敲出细碎的声响。"
+  },
+  {
+    "voice_id": "reg_m_youth_shu_sheng_qing_deng_056",
+    "name": "书生·青灯",
+    "description": "青年男声，二十岁出头，声线清润文雅，语速偏慢，气息轻，音色清润、文雅、干净，气质温和、怯意、执着，适合古风、言情、科举题材的寒门书生演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清润",
+      "文雅",
+      "干净"
+    ],
+    "persona_tags": [
+      "温和",
+      "怯意",
+      "执着"
+    ],
+    "genres": [
+      "古风",
+      "言情",
+      "科举"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "书房里只点着一盏灯，纸页翻动的声音在夜色中格外清晰，偶尔传来一声轻咳。"
+  },
+  {
+    "voice_id": "reg_m_adult_shu_sheng_luo_po_057",
+    "name": "书生·落魄",
+    "description": "成年男声，三十岁上下，音色温和微哑，笑意里带一点苦涩，音色温和、微哑、清苦，气质隐忍、自嘲、坚韧，适合古风、励志、情感题材的落魄书生演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "温和",
+      "微哑",
+      "清苦"
+    ],
+    "persona_tags": [
+      "隐忍",
+      "自嘲",
+      "坚韧"
+    ],
+    "genres": [
+      "古风",
+      "励志",
+      "情感"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "远处的钟声穿过薄雾，惊起林间的几只飞鸟，又慢慢归于平静的山谷深处。"
+  },
+  {
+    "voice_id": "reg_m_adult_jiang_hu_lang_zi_058",
+    "name": "江湖浪子·斜阳",
+    "description": "成年男声，三十岁上下，声线磁性慵懒，语速随意，尾音带笑，音色磁性、慵懒、沙哑，气质洒脱、风流、重情，适合武侠、江湖、情感题材的江湖浪子演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "磁性",
+      "慵懒",
+      "沙哑"
+    ],
+    "persona_tags": [
+      "洒脱",
+      "风流",
+      "重情"
+    ],
+    "genres": [
+      "武侠",
+      "江湖",
+      "情感"
+    ],
+    "pack_name": "folk_cast",
+    "pack_ids": [
+      "folk_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "茶馆里坐满了人，说书先生轻敲醒木，慢慢讲起一段发生在旧年的江湖往事。"
+  },
+  {
+    "voice_id": "reg_m_elder_yin_shi_gao_ren_059",
+    "name": "隐世高人·松间",
+    "description": "老年男声，六十岁开外，音色清瘦苍劲，气息绵长，语气平和，音色清瘦、苍劲、空灵，气质淡泊、睿智、疏离，适合仙侠、武侠、古风题材的隐世高人演播。",
+    "gender": "M",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清瘦",
+      "苍劲",
+      "空灵"
+    ],
+    "persona_tags": [
+      "淡泊",
+      "睿智",
+      "疏离"
+    ],
+    "genres": [
+      "仙侠",
+      "武侠",
+      "古风"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "xianxia_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "江面上浮着淡淡的雾气，渔船的灯火在远处忽明忽暗，水声轻轻拍着岸边。"
+  },
+  {
+    "voice_id": "reg_m_youth_leng_mian_sha_shou_060",
+    "name": "冷面杀手·无声",
+    "description": "青年男声，二十岁出头，音色冷硬偏低，气声收束，几乎没有起伏，音色低沉、冷硬、气声，气质冷酷、寡言、危险，适合悬疑、武侠、都市题材的冷面杀手演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "低沉",
+      "冷硬",
+      "气声"
+    ],
+    "persona_tags": [
+      "冷酷",
+      "寡言",
+      "危险"
+    ],
+    "genres": [
+      "悬疑",
+      "武侠",
+      "都市"
+    ],
+    "pack_name": "suspense_cast",
+    "pack_ids": [
+      "suspense_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "老屋的木门被轻轻推开，院子里的桂花落了一地，空气里都是淡淡的香气。"
+  },
+  {
+    "voice_id": "reg_m_adult_leng_mian_sha_shou_can_061",
+    "name": "冷面杀手·残月",
+    "description": "成年男声，三十岁上下，嗓音沙哑锋利，语速短促，停顿生硬，音色沙哑、低沉、锋利，气质阴郁、克制、疲惫，适合悬疑、黑帮、动作题材的疲惫的杀手演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "沙哑",
+      "低沉",
+      "锋利"
+    ],
+    "persona_tags": [
+      "阴郁",
+      "克制",
+      "疲惫"
+    ],
+    "genres": [
+      "悬疑",
+      "黑帮",
+      "动作"
+    ],
+    "pack_name": "suspense_cast",
+    "pack_ids": [
+      "suspense_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "午后的阳光穿过窗纱，落在桌面的茶盏上，泛起温润的光，屋里静得能听见风声。"
+  },
+  {
+    "voice_id": "reg_m_middle_zhong_hou_hu_wei_062",
+    "name": "忠厚护卫·石川",
+    "description": "中年男声，四十多岁，音色厚实憨直，语气诚恳，句尾收得稳，音色厚实、憨直、浑厚，气质忠诚、憨厚、可靠，适合古风、武侠、战争题材的忠厚护卫演播。",
+    "gender": "M",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "厚实",
+      "憨直",
+      "浑厚"
+    ],
+    "persona_tags": [
+      "忠诚",
+      "憨厚",
+      "可靠"
+    ],
+    "genres": [
+      "古风",
+      "武侠",
+      "战争"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "街道两旁的梧桐叶已经泛黄，风一吹便轻轻飘落下来，铺满了整条人行道。"
+  },
+  {
+    "voice_id": "reg_m_elder_zhong_hou_hu_wei_lao_063",
+    "name": "忠厚护卫·老周",
+    "description": "老年男声，六十岁开外，声线温厚朴实，语速缓慢，带生活气，音色温厚、沙哑、朴实，气质忠厚、谨慎、慈祥，适合都市、家庭、悬疑题材的老管家演播。",
+    "gender": "M",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "温厚",
+      "沙哑",
+      "朴实"
+    ],
+    "persona_tags": [
+      "忠厚",
+      "谨慎",
+      "慈祥"
+    ],
+    "genres": [
+      "都市",
+      "家庭",
+      "悬疑"
+    ],
+    "pack_name": "modern_cast",
+    "pack_ids": [
+      "modern_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "他沿着长廊慢慢向前走，脚步声在空旷的院落里回响，惊起了檐下的一只麻雀。"
+  },
+  {
+    "voice_id": "reg_m_adult_ru_ya_tai_yi_064",
+    "name": "儒雅太医·青囊",
+    "description": "成年男声，三十岁上下，音色温润清雅，语速平稳，尾音轻，音色温润、清雅、醇和，气质儒雅、谨慎、悲悯，适合古风、宫斗、医术题材的儒雅太医演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "温润",
+      "清雅",
+      "醇和"
+    ],
+    "persona_tags": [
+      "儒雅",
+      "谨慎",
+      "悲悯"
+    ],
+    "genres": [
+      "古风",
+      "宫斗",
+      "医术"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "山间的雾气渐渐散去，远处的轮廓在晨光中变得清晰起来，溪水从石缝间流过。"
+  },
+  {
+    "voice_id": "reg_m_middle_tie_xue_jiang_jun_065",
+    "name": "铁血将军·镇北",
+    "description": "中年男声，四十多岁，声线浑厚刚硬，重音沉稳，命令感强，音色浑厚、刚硬、沙哑，气质威严、冷厉、忠勇，适合历史、战争、权谋题材的镇北将军演播。",
+    "gender": "M",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "浑厚",
+      "刚硬",
+      "沙哑"
+    ],
+    "persona_tags": [
+      "威严",
+      "冷厉",
+      "忠勇"
+    ],
+    "genres": [
+      "历史",
+      "战争",
+      "权谋"
+    ],
+    "pack_name": "historical_cast",
+    "pack_ids": [
+      "historical_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "柜台后的老人抬起头，推了推鼻梁上的眼镜，继续低头整理那本翻旧的账册。"
+  },
+  {
+    "voice_id": "reg_m_middle_quan_chen_gu_he_066",
+    "name": "权臣·孤鹤",
+    "description": "中年男声，四十多岁，音色低沉阴柔，语速从容，笑意不达眼底，音色低沉、阴柔、醇厚，气质深沉、老辣、城府，适合权谋、朝堂、历史题材的权倾朝野的权臣演播。",
+    "gender": "M",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "低沉",
+      "阴柔",
+      "醇厚"
+    ],
+    "persona_tags": [
+      "深沉",
+      "老辣",
+      "城府"
+    ],
+    "genres": [
+      "权谋",
+      "朝堂",
+      "历史"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "湖面平静得像一面镜子，偶尔有鱼跃出水面，荡开细小的波纹，又很快消失不见。"
+  },
+  {
+    "voice_id": "reg_m_adult_tai_jian_zong_guan_067",
+    "name": "太监总管·福海",
+    "description": "成年男声，三十岁上下，声线尖细柔滑，语气恭顺却带寒意，音色尖细、柔滑、阴冷，气质圆滑、阴狠、谨慎，适合宫斗、权谋、古风题材的太监总管演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "尖细",
+      "柔滑",
+      "阴冷"
+    ],
+    "persona_tags": [
+      "圆滑",
+      "阴狠",
+      "谨慎"
+    ],
+    "genres": [
+      "宫斗",
+      "权谋",
+      "古风"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "旧唱片在留声机上缓缓转动，沙沙的声音填满了整间屋子，窗外的天色渐渐暗了。"
+  },
+  {
+    "voice_id": "reg_m_elder_lao_la_fan_pai_068",
+    "name": "老辣反派·灰枭",
+    "description": "老年男声，六十岁开外，嗓音沙哑阴沉，语速不快，压迫感藏在停顿里，音色沙哑、阴沉、低沉，气质老辣、阴狠、从容，适合悬疑、刑侦、反派题材的老辣反派演播。",
+    "gender": "M",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "沙哑",
+      "阴沉",
+      "低沉"
+    ],
+    "persona_tags": [
+      "老辣",
+      "阴狠",
+      "从容"
+    ],
+    "genres": [
+      "悬疑",
+      "刑侦",
+      "反派"
+    ],
+    "pack_name": "villain_cast",
+    "pack_ids": [
+      "villain_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "校门口的梧桐树下，几个学生背着书包，说笑着走向远处，影子被夕阳拉得很长。"
+  },
+  {
+    "voice_id": "reg_m_middle_yin_hen_xiao_xiong_069",
+    "name": "阴狠枭雄·黑鸦",
+    "description": "中年男声，四十多岁，音色冷硬带金属感，重音狠，句尾下沉，音色冷硬、低沉、金属，气质阴狠、狂傲、多疑，适合黑帮、都市、反派题材的阴狠枭雄演播。",
+    "gender": "M",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "冷硬",
+      "低沉",
+      "金属"
+    ],
+    "persona_tags": [
+      "阴狠",
+      "狂傲",
+      "多疑"
+    ],
+    "genres": [
+      "黑帮",
+      "都市",
+      "反派"
+    ],
+    "pack_name": "villain_cast",
+    "pack_ids": [
+      "villain_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "厨房里飘出饭菜的香气，锅盖被热气顶得轻轻作响，母亲在灶台前忙碌着。"
+  },
+  {
+    "voice_id": "reg_m_adult_han_hou_zhuang_han_070",
+    "name": "憨厚壮汉·大山",
+    "description": "成年男声，三十岁上下，声线厚实洪亮，语速直来直去，笑意爽朗，音色厚实、洪亮、质朴，气质憨厚、直爽、热心，适合民间、轻喜剧、家庭题材的憨厚壮汉演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "厚实",
+      "洪亮",
+      "质朴"
+    ],
+    "persona_tags": [
+      "憨厚",
+      "直爽",
+      "热心"
+    ],
+    "genres": [
+      "民间",
+      "轻喜剧",
+      "家庭"
+    ],
+    "pack_name": "folk_cast",
+    "pack_ids": [
+      "folk_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "车站的候车厅里人来人往，电子屏上的时间安静地跳动着，广播声一遍遍响起。"
+  },
+  {
+    "voice_id": "reg_m_youth_pi_shuai_hun_hun_071",
+    "name": "痞帅混混·阿飞",
+    "description": "青年男声，二十岁出头，音色清亮带痞气，语调随意，尾音上扬，音色清亮、痞气、磁性，气质痞气、义气、散漫，适合都市、青春、黑帮题材的痞帅混混演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "痞气",
+      "磁性"
+    ],
+    "persona_tags": [
+      "痞气",
+      "义气",
+      "散漫"
+    ],
+    "genres": [
+      "都市",
+      "青春",
+      "黑帮"
+    ],
+    "pack_name": "modern_cast",
+    "pack_ids": [
+      "modern_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "细雨落在青瓦上，发出细密的声响，院中的竹叶被洗得发亮，空气清新而湿润。"
+  },
+  {
+    "voice_id": "reg_m_adult_du_shi_jing_ying_nan_072",
+    "name": "都市精英·顾言",
+    "description": "成年男声，三十岁上下，声线干净低沉，语速利落，职业感强，音色干净、低沉、利落，气质干练、理性、克制，适合都市、职场、情感题材的都市精英演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "干净",
+      "低沉",
+      "利落"
+    ],
+    "persona_tags": [
+      "干练",
+      "理性",
+      "克制"
+    ],
+    "genres": [
+      "都市",
+      "职场",
+      "情感"
+    ],
+    "pack_name": "modern_cast",
+    "pack_ids": [
+      "modern_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "图书馆的走廊很长，两侧的书架一直延伸到看不见的尽头，只听见翻书的轻响。"
+  },
+  {
+    "voice_id": "reg_m_adult_ba_dao_zong_cai_073",
+    "name": "霸道总裁·寒川",
+    "description": "成年男声，三十岁上下，音色低沉磁性，语气冷硬，命令式断句，音色低沉、磁性、冷硬，气质强势、克制、占有，适合豪门、都市、言情题材的霸道总裁演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "低沉",
+      "磁性",
+      "冷硬"
+    ],
+    "persona_tags": [
+      "强势",
+      "克制",
+      "占有"
+    ],
+    "genres": [
+      "豪门",
+      "都市",
+      "言情"
+    ],
+    "pack_name": "modern_cast",
+    "pack_ids": [
+      "modern_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "黄昏时分，归巢的鸟群掠过屋顶，天边只剩下一线微光，炊烟从村落里升起。"
+  },
+  {
+    "voice_id": "reg_m_youth_wen_rou_yi_sheng_074",
+    "name": "温柔医生·林深",
+    "description": "青年男声，二十岁出头，声线温润干净，语速舒缓，尾音柔和，音色温润、清朗、干净，气质温柔、耐心、可靠，适合都市、治愈、情感题材的温柔医生演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "温润",
+      "清朗",
+      "干净"
+    ],
+    "persona_tags": [
+      "温柔",
+      "耐心",
+      "可靠"
+    ],
+    "genres": [
+      "都市",
+      "治愈",
+      "情感"
+    ],
+    "pack_name": "modern_cast",
+    "pack_ids": [
+      "modern_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "他把信纸折好放进抽屉，窗外的天色已经渐渐暗了下来，远处传来几声犬吠。"
+  },
+  {
+    "voice_id": "reg_m_adult_xing_zhen_dui_zhang_075",
+    "name": "刑侦队长·陆锋",
+    "description": "成年男声，三十岁上下，音色铿锵沙哑，语速偏快，重音干脆，音色铿锵、沙哑、厚实，气质果断、刚毅、敏锐，适合刑侦、悬疑、动作题材的刑侦队长演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "铿锵",
+      "沙哑",
+      "厚实"
+    ],
+    "persona_tags": [
+      "果断",
+      "刚毅",
+      "敏锐"
+    ],
+    "genres": [
+      "刑侦",
+      "悬疑",
+      "动作"
+    ],
+    "pack_name": "suspense_cast",
+    "pack_ids": [
+      "suspense_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "古镇的河水缓缓流过石桥，岸边的柳枝垂到水面上，随着晚风轻轻来回摆动。"
+  },
+  {
+    "voice_id": "reg_m_youth_fa_yi_leng_jing_076",
+    "name": "法医·冷静",
+    "description": "青年男声，二十岁出头，声线清冷干净，语调平稳，术语咬字清晰，音色清冷、干净、理性，气质冷静、敏锐、疏离，适合悬疑、刑侦、法医题材的青年法医演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清冷",
+      "干净",
+      "理性"
+    ],
+    "persona_tags": [
+      "冷静",
+      "敏锐",
+      "疏离"
+    ],
+    "genres": [
+      "悬疑",
+      "刑侦",
+      "法医"
+    ],
+    "pack_name": "suspense_cast",
+    "pack_ids": [
+      "suspense_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "演播室里很安静，只有麦克风前的呼吸声和翻页的轻响，灯光落在稿纸上。"
+  },
+  {
+    "voice_id": "reg_m_youth_hei_ke_ling_hao_077",
+    "name": "黑客·零号",
+    "description": "青年男声，二十岁出头，音色清亮带电子感，语速轻快，尾音慵懒，音色清亮、电子感、慵懒，气质散漫、聪明、疏离，适合都市、科技、悬疑题材的天才黑客演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "电子感",
+      "慵懒"
+    ],
+    "persona_tags": [
+      "散漫",
+      "聪明",
+      "疏离"
+    ],
+    "genres": [
+      "都市",
+      "科技",
+      "悬疑"
+    ],
+    "pack_name": "modern_cast",
+    "pack_ids": [
+      "modern_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "深夜的街道上行人稀少，路灯把影子拉得很长很长，偶尔有车从远处驶过。"
+  },
+  {
+    "voice_id": "reg_m_youth_dian_jing_shao_nian_078",
+    "name": "电竞少年·逐光",
+    "description": "青年男声，二十岁出头，声线明亮锐利，语速快，情绪外放，音色明亮、清亮、锐利，气质热血、自信、孩子气，适合电竞、青春、竞技题材的电竞少年演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "明亮",
+      "清亮",
+      "锐利"
+    ],
+    "persona_tags": [
+      "热血",
+      "自信",
+      "孩子气"
+    ],
+    "genres": [
+      "电竞",
+      "青春",
+      "竞技"
+    ],
+    "pack_name": "youth_cast",
+    "pack_ids": [
+      "youth_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "山林深处传来几声鸟鸣，阳光透过树叶落成斑驳的光点，脚下的落叶松软而厚实。"
+  },
+  {
+    "voice_id": "reg_m_youth_xiao_yuan_xue_ba_079",
+    "name": "校园学霸·沈舟",
+    "description": "青年男声，二十岁出头，音色清朗干净，语速均匀，语气寡淡，音色清朗、干净、平稳，气质冷静、自律、温和，适合校园、青春、成长题材的校园学霸演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清朗",
+      "干净",
+      "平稳"
+    ],
+    "persona_tags": [
+      "冷静",
+      "自律",
+      "温和"
+    ],
+    "genres": [
+      "校园",
+      "青春",
+      "成长"
+    ],
+    "pack_name": "youth_cast",
+    "pack_ids": [
+      "youth_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "她坐在窗前整理旧照片，指尖停留在一张泛黄的合影上，目光久久没有移开。"
+  },
+  {
+    "voice_id": "reg_m_youth_yang_guang_xiao_cao_080",
+    "name": "阳光校草·夏野",
+    "description": "青年男声，二十岁出头，声线明亮温润，笑意明显，语调轻快，音色明亮、温润、少年感，气质阳光、真诚、活泼，适合校园、青春、甜宠题材的阳光校草演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "明亮",
+      "温润",
+      "少年感"
+    ],
+    "persona_tags": [
+      "阳光",
+      "真诚",
+      "活泼"
+    ],
+    "genres": [
+      "校园",
+      "青春",
+      "甜宠"
+    ],
+    "pack_name": "youth_cast",
+    "pack_ids": [
+      "youth_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "集市上的吆喝声此起彼伏，热气从早点摊上缓缓升起，空气里混着油条的香味。"
+  },
+  {
+    "voice_id": "reg_m_youth_you_yu_yi_shu_081",
+    "name": "忧郁艺术家·墨白",
+    "description": "青年男声，二十岁出头，音色低哑空灵，语速慢，气声偏多，音色低哑、磁性、空灵，气质敏感、忧郁、疏离，适合都市、文艺、情感题材的忧郁艺术家演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "低哑",
+      "磁性",
+      "空灵"
+    ],
+    "persona_tags": [
+      "敏感",
+      "忧郁",
+      "疏离"
+    ],
+    "genres": [
+      "都市",
+      "文艺",
+      "情感"
+    ],
+    "pack_name": "modern_cast",
+    "pack_ids": [
+      "modern_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "雪后的清晨格外明亮，屋顶和树梢都覆着一层薄薄的白，脚印一直延伸到巷口。"
+  },
+  {
+    "voice_id": "reg_m_youth_min_guo_shao_ye_082",
+    "name": "民国少爷·锦堂",
+    "description": "青年男声，二十岁出头，声线清朗贵气，语速从容，尾音轻软，音色清朗、贵气、温润，气质矜贵、天真、温柔，适合民国、言情、家族题材的民国少爷演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清朗",
+      "贵气",
+      "温润"
+    ],
+    "persona_tags": [
+      "矜贵",
+      "天真",
+      "温柔"
+    ],
+    "genres": [
+      "民国",
+      "言情",
+      "家族"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "老式收音机里传来熟悉的旋律，让整间屋子都安静下来，只剩下钟摆的声响。"
+  },
+  {
+    "voice_id": "reg_m_adult_jun_fa_shao_shuai_083",
+    "name": "军阀·少帅",
+    "description": "成年男声，三十岁上下，音色低沉刚硬，命令感强，偶尔放缓，音色低沉、刚硬、磁性，气质霸道、冷厉、重情，适合民国、战争、言情题材的军阀少帅演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "低沉",
+      "刚硬",
+      "磁性"
+    ],
+    "persona_tags": [
+      "霸道",
+      "冷厉",
+      "重情"
+    ],
+    "genres": [
+      "民国",
+      "战争",
+      "言情"
+    ],
+    "pack_name": "historical_cast",
+    "pack_ids": [
+      "historical_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "石阶上落满了松针，踩上去发出细碎而柔软的声响，山风从耳边轻轻掠过。"
+  },
+  {
+    "voice_id": "reg_m_adult_die_zhan_te_gong_084",
+    "name": "谍战特工·夜鹰",
+    "description": "成年男声，三十岁上下，声线低沉冷静，语速克制，尾音收得干净，音色低沉、冷静、金属，气质机敏、隐忍、冷峻，适合谍战、悬疑、动作题材的谍战特工演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "低沉",
+      "冷静",
+      "金属"
+    ],
+    "persona_tags": [
+      "机敏",
+      "隐忍",
+      "冷峻"
+    ],
+    "genres": [
+      "谍战",
+      "悬疑",
+      "动作"
+    ],
+    "pack_name": "suspense_cast",
+    "pack_ids": [
+      "suspense_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "码头的雾气还没散尽，船只的轮廓在远处若隐若现，汽笛声低沉而悠长，久久回荡。"
+  },
+  {
+    "voice_id": "reg_m_middle_xing_jing_lao_chen_085",
+    "name": "刑警·老陈",
+    "description": "中年男声，四十多岁，嗓音沙哑厚实，语气疲惫却不失力度，音色沙哑、厚实、疲惫，气质老练、倔强、正义，适合刑侦、悬疑、现实题材的老刑警演播。",
+    "gender": "M",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "沙哑",
+      "厚实",
+      "疲惫"
+    ],
+    "persona_tags": [
+      "老练",
+      "倔强",
+      "正义"
+    ],
+    "genres": [
+      "刑侦",
+      "悬疑",
+      "现实"
+    ],
+    "pack_name": "suspense_cast",
+    "pack_ids": [
+      "suspense_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "夏夜的风穿过纱窗，带来院子里栀子花的淡淡香气，虫鸣在草丛里此起彼伏。"
+  },
+  {
+    "voice_id": "reg_m_middle_chu_shi_huo_hou_086",
+    "name": "厨师·火候",
+    "description": "中年男声，四十多岁，声线洪亮爽朗，语速快，尾音带笑，音色洪亮、爽朗、厚实，气质热情、直爽、讲究，适合美食、生活、轻喜剧题材的老厨师演播。",
+    "gender": "M",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "洪亮",
+      "爽朗",
+      "厚实"
+    ],
+    "persona_tags": [
+      "热情",
+      "直爽",
+      "讲究"
+    ],
+    "genres": [
+      "美食",
+      "生活",
+      "轻喜剧"
+    ],
+    "pack_name": "folk_cast",
+    "pack_ids": [
+      "folk_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "会议室的窗帘半掩着，桌上的文件被风翻动了几页，投影仪的光落在白墙上。"
+  },
+  {
+    "voice_id": "reg_m_elder_lao_zu_zhang_087",
+    "name": "老族长·守山",
+    "description": "老年男声，六十岁开外，嗓音苍老厚重，语速缓慢，句尾下沉，音色苍老、厚重、沙哑，气质威严、慈爱、固执，适合民间、家族、历史题材的老族长演播。",
+    "gender": "M",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "苍老",
+      "厚重",
+      "沙哑"
+    ],
+    "persona_tags": [
+      "威严",
+      "慈爱",
+      "固执"
+    ],
+    "genres": [
+      "民间",
+      "家族",
+      "历史"
+    ],
+    "pack_name": "folk_cast",
+    "pack_ids": [
+      "folk_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "他从书架上取下一本旧书，轻轻拂去封面上的薄尘，坐在窗边的椅子上翻开。"
+  },
+  {
+    "voice_id": "reg_m_elder_shi_fu_wen_dao_088",
+    "name": "师父·问道",
+    "description": "老年男声，六十岁开外，音色清癯温和，气息悠长，语气不急，音色清癯、温和、苍劲，气质淡泊、睿智、慈爱，适合仙侠、武侠、成长题材的授业师父演播。",
+    "gender": "M",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清癯",
+      "温和",
+      "苍劲"
+    ],
+    "persona_tags": [
+      "淡泊",
+      "睿智",
+      "慈爱"
+    ],
+    "genres": [
+      "仙侠",
+      "武侠",
+      "成长"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "xianxia_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "田野里的麦浪随风起伏，远处的村庄升起几缕炊烟，田埂上有人慢慢走过。"
+  },
+  {
+    "voice_id": "reg_m_adult_xian_zun_yun_gui_089",
+    "name": "仙尊·云归",
+    "description": "成年男声，三十岁上下，声线空灵清冷，语速慢，尾音缥缈，音色空灵、清冷、华丽，气质淡漠、威严、出尘，适合仙侠、玄幻、神话题材的清冷仙尊演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "空灵",
+      "清冷",
+      "华丽"
+    ],
+    "persona_tags": [
+      "淡漠",
+      "威严",
+      "出尘"
+    ],
+    "genres": [
+      "仙侠",
+      "玄幻",
+      "神话"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "xianxia_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "长街尽头传来马蹄声，由远及近，又渐渐消失在雨里，只留下空荡悠长的回响。"
+  },
+  {
+    "voice_id": "reg_m_middle_yao_zu_cang_wu_090",
+    "name": "妖族·苍梧",
+    "description": "中年男声，四十多岁，音色低沉野性，咬字带着原始的粗粝，音色低沉、野性、沙哑，气质狂放、危险、重情，适合玄幻、妖族、战争题材的妖族首领演播。",
+    "gender": "M",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "低沉",
+      "野性",
+      "沙哑"
+    ],
+    "persona_tags": [
+      "狂放",
+      "危险",
+      "重情"
+    ],
+    "genres": [
+      "玄幻",
+      "妖族",
+      "战争"
+    ],
+    "pack_name": "fantasy_cast",
+    "pack_ids": [
+      "fantasy_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "炉火映着墙上的影子，壶里的水发出细微的沸腾声，整间屋子里暖意融融。"
+  },
+  {
+    "voice_id": "reg_m_adult_gui_wang_you_ming_091",
+    "name": "鬼王·幽冥",
+    "description": "成年男声，三十岁上下，声线阴冷空洞，气声重，句尾拖得长，音色阴冷、空洞、低沉，气质阴郁、威严、孤寂，适合灵异、玄幻、反派题材的幽冥鬼王演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "阴冷",
+      "空洞",
+      "低沉"
+    ],
+    "persona_tags": [
+      "阴郁",
+      "威严",
+      "孤寂"
+    ],
+    "genres": [
+      "灵异",
+      "玄幻",
+      "反派"
+    ],
+    "pack_name": "fantasy_cast",
+    "pack_ids": [
+      "fantasy_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "清晨的码头已经开始忙碌，工人推着货车来回穿梭，海风里带着咸湿的气息。"
+  },
+  {
+    "voice_id": "reg_m_youth_shao_xia_ta_ge_092",
+    "name": "少侠·踏歌",
+    "description": "青年男声，二十岁出头，音色清亮洒脱，语速轻快，尾音带笑，音色清亮、洒脱、干净，气质洒脱、热血、风趣，适合武侠、江湖、轻喜剧题材的洒脱少侠演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "洒脱",
+      "干净"
+    ],
+    "persona_tags": [
+      "洒脱",
+      "热血",
+      "风趣"
+    ],
+    "genres": [
+      "武侠",
+      "江湖",
+      "轻喜剧"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "xianxia_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "古寺的钟声在山间回荡，香客沿着石阶缓缓向上走去，林间的雾气还未散尽。"
+  },
+  {
+    "voice_id": "reg_m_youth_shi_wei_qing_feng_093",
+    "name": "侍卫·青锋",
+    "description": "青年男声，二十岁出头，声线干净冷硬，语速短促，恭敬克制，音色干净、冷硬、低沉，气质忠诚、寡言、警觉，适合古风、宫斗、武侠题材的贴身侍卫演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "干净",
+      "冷硬",
+      "低沉"
+    ],
+    "persona_tags": [
+      "忠诚",
+      "寡言",
+      "警觉"
+    ],
+    "genres": [
+      "古风",
+      "宫斗",
+      "武侠"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "窗外的雨下了一整夜，天亮时只剩下屋檐滴水的声音，街道被洗得干干净净。"
+  },
+  {
+    "voice_id": "reg_m_youth_huang_zi_ming_zhao_094",
+    "name": "皇子·明昭",
+    "description": "青年男声，二十岁出头，音色清朗贵气，语气克制，偶有少年气，音色清朗、贵气、温润，气质骄矜、善良、隐忍，适合宫斗、权谋、古言题材的少年皇子演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清朗",
+      "贵气",
+      "温润"
+    ],
+    "persona_tags": [
+      "骄矜",
+      "善良",
+      "隐忍"
+    ],
+    "genres": [
+      "宫斗",
+      "权谋",
+      "古言"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "他站在城墙之上远眺，风卷起衣角，云层压得很低，远处的山影轮廓若隐若现。"
+  },
+  {
+    "voice_id": "reg_m_adult_she_zheng_wang_095",
+    "name": "摄政王·玄夜",
+    "description": "成年男声，三十岁上下，声线低沉醇厚，语速从容，压迫感强，音色低沉、醇厚、阴冷，气质强势、深沉、危险，适合权谋、宫斗、古言题材的摄政王演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "低沉",
+      "醇厚",
+      "阴冷"
+    ],
+    "persona_tags": [
+      "强势",
+      "深沉",
+      "危险"
+    ],
+    "genres": [
+      "权谋",
+      "宫斗",
+      "古言"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "书店的角落里坐着一个年轻人，正低头认真地读着书，偶尔在页边写下几行字。"
+  },
+  {
+    "voice_id": "reg_m_middle_shou_fu_qing_chen_096",
+    "name": "首辅·清臣",
+    "description": "中年男声，四十多岁，音色清冷醇和，吐字清晰，语气不怒自威，音色清冷、醇和、沉稳，气质冷静、老练、正直，适合朝堂、权谋、历史题材的当朝首辅演播。",
+    "gender": "M",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清冷",
+      "醇和",
+      "沉稳"
+    ],
+    "persona_tags": [
+      "冷静",
+      "老练",
+      "正直"
+    ],
+    "genres": [
+      "朝堂",
+      "权谋",
+      "历史"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "老街的铺子陆续开了门，木门轴发出吱呀的声响，早点摊前升起白色的热气。"
+  },
+  {
+    "voice_id": "reg_m_middle_shang_jie_da_lao_097",
+    "name": "商界大佬·沈万",
+    "description": "中年男声，四十多岁，声线低沉醇厚，语速不快，笑意含而不露，音色低沉、醇厚、磁性，气质老练、圆滑、强势，适合都市、商战、豪门题材的商界大佬演播。",
+    "gender": "M",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "低沉",
+      "醇厚",
+      "磁性"
+    ],
+    "persona_tags": [
+      "老练",
+      "圆滑",
+      "强势"
+    ],
+    "genres": [
+      "都市",
+      "商战",
+      "豪门"
+    ],
+    "pack_name": "modern_cast",
+    "pack_ids": [
+      "modern_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "月光落在庭院的石桌上，茶壶里的水早已凉透，墙角的虫鸣一声接着一声。"
+  },
+  {
+    "voice_id": "reg_m_youth_fan_pai_shao_ye_098",
+    "name": "反派少爷·陆昭",
+    "description": "青年男声，二十岁出头，音色清亮浮华，语调轻慢，尾音带刺，音色清亮、浮华、阴冷，气质傲慢、偏执、危险，适合豪门、都市、反派题材的反派少爷演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "浮华",
+      "阴冷"
+    ],
+    "persona_tags": [
+      "傲慢",
+      "偏执",
+      "危险"
+    ],
+    "genres": [
+      "豪门",
+      "都市",
+      "反派"
+    ],
+    "pack_name": "villain_cast",
+    "pack_ids": [
+      "villain_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "他推开窗，清晨的风带着露水的气息涌进来，桌上的稿纸被吹得轻轻翻动。"
+  },
+  {
+    "voice_id": "reg_m_youth_feng_pi_mei_ren_099",
+    "name": "疯批美人·无咎",
+    "description": "青年男声，二十岁出头，声线阴柔华丽，气声缠绕，笑意发冷，音色阴柔、华丽、气声，气质疯批、偏执、妩媚，适合古风、权谋、反派题材的疯批美人演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "阴柔",
+      "华丽",
+      "气声"
+    ],
+    "persona_tags": [
+      "疯批",
+      "偏执",
+      "妩媚"
+    ],
+    "genres": [
+      "古风",
+      "权谋",
+      "反派"
+    ],
+    "pack_name": "villain_cast",
+    "pack_ids": [
+      "villain_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "河岸边的芦苇随风摇摆，几只白鹭从水面掠过，远处的桥上行人不紧不慢。"
+  },
+  {
+    "voice_id": "reg_m_elder_lao_mou_shi_100",
+    "name": "老谋士·棋子",
+    "description": "老年男声，六十岁开外，嗓音苍老沙哑，语速缓慢，句句留白，音色苍老、沙哑、阴柔，气质老辣、深沉、悲凉，适合权谋、历史、战争题材的老谋士演播。",
+    "gender": "M",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "苍老",
+      "沙哑",
+      "阴柔"
+    ],
+    "persona_tags": [
+      "老辣",
+      "深沉",
+      "悲凉"
+    ],
+    "genres": [
+      "权谋",
+      "历史",
+      "战争"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "夜深了，街角的书店还亮着灯，玻璃窗上映出书架和一个人安静读书的影子。"
+  },
+  {
+    "voice_id": "reg_m_adult_jun_shi_bai_yu_101",
+    "name": "军师·白羽",
+    "description": "成年男声，三十岁上下，音色清冷温润，语速平稳，重音精准，音色清冷、温润、从容，气质睿智、冷静、疏离，适合权谋、战争、古风题材的白羽军师演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清冷",
+      "温润",
+      "从容"
+    ],
+    "persona_tags": [
+      "睿智",
+      "冷静",
+      "疏离"
+    ],
+    "genres": [
+      "权谋",
+      "战争",
+      "古风"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "清晨的阳光落在安静的街道上，行人沿着树荫慢慢走过路口，远处传来几声鸟鸣。"
+  },
+  {
+    "voice_id": "reg_m_middle_xia_ke_gu_zhou_102",
+    "name": "侠客·孤舟",
+    "description": "中年男声，四十多岁，声线沙哑磁性，语速慢，尾音苍凉，音色沙哑、磁性、苍凉，气质孤傲、重情、疲惫，适合武侠、江湖、情感题材的独行侠客演播。",
+    "gender": "M",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "沙哑",
+      "磁性",
+      "苍凉"
+    ],
+    "persona_tags": [
+      "孤傲",
+      "重情",
+      "疲惫"
+    ],
+    "genres": [
+      "武侠",
+      "江湖",
+      "情感"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "xianxia_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "列车缓缓驶入站台，广播里传来平稳的报站声，旅客们提着行李依次走出车厢。"
+  },
+  {
+    "voice_id": "reg_m_adult_bu_kuai_tie_mian_103",
+    "name": "捕快·铁面",
+    "description": "成年男声，三十岁上下，音色洪亮刚硬，语速快，语气直率，音色洪亮、刚硬、厚实，气质刚正、急躁、仗义，适合古风、悬疑、江湖题材的铁面捕快演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "洪亮",
+      "刚硬",
+      "厚实"
+    ],
+    "persona_tags": [
+      "刚正",
+      "急躁",
+      "仗义"
+    ],
+    "genres": [
+      "古风",
+      "悬疑",
+      "江湖"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "风从山谷深处吹来，带着潮湿的草木气息，掠过古老的石阶与斑驳的院墙。"
+  },
+  {
+    "voice_id": "reg_m_elder_shuo_shu_ren_104",
+    "name": "说书人·半仙",
+    "description": "老年男声，六十岁开外，嗓音苍老诙谐，抑扬顿挫，留扣子熟练，音色苍老、诙谐、洪亮，气质幽默、老练、江湖，适合民间、评书、传奇题材的市井说书人演播。",
+    "gender": "M",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "苍老",
+      "诙谐",
+      "洪亮"
+    ],
+    "persona_tags": [
+      "幽默",
+      "老练",
+      "江湖"
+    ],
+    "genres": [
+      "民间",
+      "评书",
+      "传奇"
+    ],
+    "pack_name": "folk_cast",
+    "pack_ids": [
+      "folk_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "夜色落在城市的楼宇之间，窗内的灯光一盏接着一盏亮起，街道渐渐安静下来。"
+  },
+  {
+    "voice_id": "reg_m_middle_suan_ming_xian_sheng_105",
+    "name": "算命先生·玄机",
+    "description": "中年男声，四十多岁，音色清瘦沙哑，语气故弄玄虚，尾音拖长，音色清瘦、沙哑、神秘，气质神秘、圆滑、通透，适合民间、灵异、悬疑题材的算命先生演播。",
+    "gender": "M",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清瘦",
+      "沙哑",
+      "神秘"
+    ],
+    "persona_tags": [
+      "神秘",
+      "圆滑",
+      "通透"
+    ],
+    "genres": [
+      "民间",
+      "灵异",
+      "悬疑"
+    ],
+    "pack_name": "folk_cast",
+    "pack_ids": [
+      "folk_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "雨后的青石巷格外安静，檐角的水珠顺着瓦片缓缓滴落，敲出细碎的声响。"
+  },
+  {
+    "voice_id": "reg_m_adult_dao_mu_tu_fu_106",
+    "name": "盗墓者·土夫",
+    "description": "成年男声，三十岁上下，声线粗粝沙哑，语速忽快忽慢，讲述感强，音色粗粝、沙哑、低沉，气质谨慎、贪财、义气，适合盗墓、冒险、悬疑题材的土夫子演播。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "粗粝",
+      "沙哑",
+      "低沉"
+    ],
+    "persona_tags": [
+      "谨慎",
+      "贪财",
+      "义气"
+    ],
+    "genres": [
+      "盗墓",
+      "冒险",
+      "悬疑"
+    ],
+    "pack_name": "suspense_cast",
+    "pack_ids": [
+      "suspense_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "书房里只点着一盏灯，纸页翻动的声音在夜色中格外清晰，偶尔传来一声轻咳。"
+  },
+  {
+    "voice_id": "reg_f_youth_qing_leng_shi_jie_107",
+    "name": "清冷师姐·雪衣",
+    "description": "年轻女声，二十岁出头，声线清冷空灵，语速平稳，尾音轻收，音色清冷、空灵、干净，气质清冷、克制、护短，适合仙侠、古风、成长题材的清冷师姐演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清冷",
+      "空灵",
+      "干净"
+    ],
+    "persona_tags": [
+      "清冷",
+      "克制",
+      "护短"
+    ],
+    "genres": [
+      "仙侠",
+      "古风",
+      "成长"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "xianxia_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "远处的钟声穿过薄雾，惊起林间的几只飞鸟，又慢慢归于平静的山谷深处。"
+  },
+  {
+    "voice_id": "reg_f_adult_qing_leng_shi_jie_shuang_108",
+    "name": "清冷师姐·霜华",
+    "description": "成年女声，三十岁上下，音色清冽柔韧，气息稳，重音克制，音色清冽、柔韧、磁性，气质冷静、疏离、坚定，适合仙侠、武侠、情感题材的冷面女修演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清冽",
+      "柔韧",
+      "磁性"
+    ],
+    "persona_tags": [
+      "冷静",
+      "疏离",
+      "坚定"
+    ],
+    "genres": [
+      "仙侠",
+      "武侠",
+      "情感"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "xianxia_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "茶馆里坐满了人，说书先生轻敲醒木，慢慢讲起一段发生在旧年的江湖往事。"
+  },
+  {
+    "voice_id": "reg_f_youth_yuan_qi_shao_nv_109",
+    "name": "元气少女·小满",
+    "description": "年轻女声，二十岁出头，声线明亮清甜，语速快，尾音上扬，音色明亮、清甜、轻盈，气质元气、活泼、直率，适合校园、青春、甜宠题材的元气少女演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "明亮",
+      "清甜",
+      "轻盈"
+    ],
+    "persona_tags": [
+      "元气",
+      "活泼",
+      "直率"
+    ],
+    "genres": [
+      "校园",
+      "青春",
+      "甜宠"
+    ],
+    "pack_name": "youth_cast",
+    "pack_ids": [
+      "youth_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "江面上浮着淡淡的雾气，渔船的灯火在远处忽明忽暗，水声轻轻拍着岸边。"
+  },
+  {
+    "voice_id": "reg_f_youth_yuan_qi_shao_nv_xia_110",
+    "name": "元气少女·夏知",
+    "description": "年轻女声，二十岁出头，音色清亮软糯，语调跳跃，笑意明显，音色清亮、软糯、跳跃，气质开朗、热心、俏皮，适合都市、青春、轻喜剧题材的开朗少女演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "软糯",
+      "跳跃"
+    ],
+    "persona_tags": [
+      "开朗",
+      "热心",
+      "俏皮"
+    ],
+    "genres": [
+      "都市",
+      "青春",
+      "轻喜剧"
+    ],
+    "pack_name": "youth_cast",
+    "pack_ids": [
+      "youth_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "老屋的木门被轻轻推开，院子里的桂花落了一地，空气里都是淡淡的香气。"
+  },
+  {
+    "voice_id": "reg_f_adult_wu_mei_yao_nv_111",
+    "name": "妩媚妖女·红绡",
+    "description": "成年女声，三十岁上下，声线妩媚沙哑，气声缠绕，尾音勾人，音色妩媚、沙哑、磁性，气质妖娆、危险、狡黠，适合古风、仙侠、反派题材的妩媚妖女演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "妩媚",
+      "沙哑",
+      "磁性"
+    ],
+    "persona_tags": [
+      "妖娆",
+      "危险",
+      "狡黠"
+    ],
+    "genres": [
+      "古风",
+      "仙侠",
+      "反派"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "xianxia_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "午后的阳光穿过窗纱，落在桌面的茶盏上，泛起温润的光，屋里静得能听见风声。"
+  },
+  {
+    "voice_id": "reg_f_youth_wu_mei_yao_nv_qing_112",
+    "name": "妩媚妖女·青萝",
+    "description": "年轻女声，二十岁出头，音色甜腻柔滑，语速慢，气声多，音色甜腻、柔滑、气声，气质娇媚、天真、危险，适合玄幻、妖族、言情题材的妖族少女演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "甜腻",
+      "柔滑",
+      "气声"
+    ],
+    "persona_tags": [
+      "娇媚",
+      "天真",
+      "危险"
+    ],
+    "genres": [
+      "玄幻",
+      "妖族",
+      "言情"
+    ],
+    "pack_name": "fantasy_cast",
+    "pack_ids": [
+      "fantasy_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "街道两旁的梧桐叶已经泛黄，风一吹便轻轻飘落下来，铺满了整条人行道。"
+  },
+  {
+    "voice_id": "reg_f_youth_wen_rou_bai_yue_113",
+    "name": "温柔白月光·初晴",
+    "description": "年轻女声，二十岁出头，声线温柔清润，语速轻缓，尾音柔和，音色温柔、清润、干净，气质温柔、善良、隐忍，适合言情、古言、治愈题材的白月光演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "温柔",
+      "清润",
+      "干净"
+    ],
+    "persona_tags": [
+      "温柔",
+      "善良",
+      "隐忍"
+    ],
+    "genres": [
+      "言情",
+      "古言",
+      "治愈"
+    ],
+    "pack_name": "romance_cast",
+    "pack_ids": [
+      "romance_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "他沿着长廊慢慢向前走，脚步声在空旷的院落里回响，惊起了檐下的一只麻雀。"
+  },
+  {
+    "voice_id": "reg_f_adult_wen_rou_bai_yue_wan_114",
+    "name": "温柔白月光·晚星",
+    "description": "成年女声，三十岁上下，音色温润清澈，气息轻，情绪含蓄，音色温润、清澈、细腻，气质温柔、坚定、悲悯，适合言情、都市、治愈题材的温柔白月光演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "温润",
+      "清澈",
+      "细腻"
+    ],
+    "persona_tags": [
+      "温柔",
+      "坚定",
+      "悲悯"
+    ],
+    "genres": [
+      "言情",
+      "都市",
+      "治愈"
+    ],
+    "pack_name": "romance_cast",
+    "pack_ids": [
+      "romance_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "山间的雾气渐渐散去，远处的轮廓在晨光中变得清晰起来，溪水从石缝间流过。"
+  },
+  {
+    "voice_id": "reg_f_youth_ao_jiao_da_xiao_jie_115",
+    "name": "傲娇大小姐·明珠",
+    "description": "年轻女声，二十岁出头，声线清亮娇俏，语调上扬，尾音带嗔，音色清亮、娇俏、贵气，气质傲娇、任性、善良，适合豪门、言情、轻喜剧题材的傲娇大小姐演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "娇俏",
+      "贵气"
+    ],
+    "persona_tags": [
+      "傲娇",
+      "任性",
+      "善良"
+    ],
+    "genres": [
+      "豪门",
+      "言情",
+      "轻喜剧"
+    ],
+    "pack_name": "romance_cast",
+    "pack_ids": [
+      "romance_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "柜台后的老人抬起头，推了推鼻梁上的眼镜，继续低头整理那本翻旧的账册。"
+  },
+  {
+    "voice_id": "reg_f_adult_ao_jiao_da_xiao_jie_jin_116",
+    "name": "傲娇大小姐·锦瑟",
+    "description": "成年女声，三十岁上下，音色清脆华丽，语速偏快，语气娇纵，音色清脆、华丽、娇柔，气质骄矜、机敏、口是心非，适合古言、宫斗、甜宠题材的侯门嫡女演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清脆",
+      "华丽",
+      "娇柔"
+    ],
+    "persona_tags": [
+      "骄矜",
+      "机敏",
+      "口是心非"
+    ],
+    "genres": [
+      "古言",
+      "宫斗",
+      "甜宠"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "湖面平静得像一面镜子，偶尔有鱼跃出水面，荡开细小的波纹，又很快消失不见。"
+  },
+  {
+    "voice_id": "reg_f_adult_fu_hei_nv_pei_117",
+    "name": "腹黑女配·素锦",
+    "description": "成年女声，三十岁上下，声线温柔清冷，语气无害，尾音藏锋，音色温柔、清冷、柔滑，气质腹黑、伪善、算计，适合宫斗、权谋、反派题材的腹黑女配演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "温柔",
+      "清冷",
+      "柔滑"
+    ],
+    "persona_tags": [
+      "腹黑",
+      "伪善",
+      "算计"
+    ],
+    "genres": [
+      "宫斗",
+      "权谋",
+      "反派"
+    ],
+    "pack_name": "villain_cast",
+    "pack_ids": [
+      "villain_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "旧唱片在留声机上缓缓转动，沙沙的声音填满了整间屋子，窗外的天色渐渐暗了。"
+  },
+  {
+    "voice_id": "reg_f_youth_fu_hei_nv_pei_wan_118",
+    "name": "腹黑女配·晚棠",
+    "description": "年轻女声，二十岁出头，音色甜润阴柔，语速舒缓，笑意不达眼底，音色甜润、阴柔、轻软，气质心机、隐忍、偏执，适合都市、言情、反派题材的心机女配演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "甜润",
+      "阴柔",
+      "轻软"
+    ],
+    "persona_tags": [
+      "心机",
+      "隐忍",
+      "偏执"
+    ],
+    "genres": [
+      "都市",
+      "言情",
+      "反派"
+    ],
+    "pack_name": "villain_cast",
+    "pack_ids": [
+      "villain_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "校门口的梧桐树下，几个学生背着书包，说笑着走向远处，影子被夕阳拉得很长。"
+  },
+  {
+    "voice_id": "reg_f_adult_leng_yan_nv_zong_cai_119",
+    "name": "冷艳女总裁·沈黎",
+    "description": "成年女声，三十岁上下，声线冷艳低沉，语速利落，命令感强，音色冷艳、低沉、磁性，气质强势、理性、克制，适合都市、职场、豪门题材的冷艳女总裁演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "冷艳",
+      "低沉",
+      "磁性"
+    ],
+    "persona_tags": [
+      "强势",
+      "理性",
+      "克制"
+    ],
+    "genres": [
+      "都市",
+      "职场",
+      "豪门"
+    ],
+    "pack_name": "modern_cast",
+    "pack_ids": [
+      "modern_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "厨房里飘出饭菜的香气，锅盖被热气顶得轻轻作响，母亲在灶台前忙碌着。"
+  },
+  {
+    "voice_id": "reg_f_adult_zhi_xing_nv_lv_shi_120",
+    "name": "知性女律师·顾清",
+    "description": "成年女声，三十岁上下，音色知性清亮，吐字清晰，逻辑重音准，音色知性、清亮、沉稳，气质理性、敏锐、克制，适合都市、职场、悬疑题材的知性女律师演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "知性",
+      "清亮",
+      "沉稳"
+    ],
+    "persona_tags": [
+      "理性",
+      "敏锐",
+      "克制"
+    ],
+    "genres": [
+      "都市",
+      "职场",
+      "悬疑"
+    ],
+    "pack_name": "modern_cast",
+    "pack_ids": [
+      "modern_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "车站的候车厅里人来人往，电子屏上的时间安静地跳动着，广播声一遍遍响起。"
+  },
+  {
+    "voice_id": "reg_f_adult_nv_jiang_jun_121",
+    "name": "女将军·红缨",
+    "description": "成年女声，三十岁上下，声线铿锵清亮，语速快，重音干脆，音色铿锵、清亮、有力，气质英气、果决、忠勇，适合历史、战争、女强题材的女将军演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "铿锵",
+      "清亮",
+      "有力"
+    ],
+    "persona_tags": [
+      "英气",
+      "果决",
+      "忠勇"
+    ],
+    "genres": [
+      "历史",
+      "战争",
+      "女强"
+    ],
+    "pack_name": "historical_cast",
+    "pack_ids": [
+      "historical_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "细雨落在青瓦上，发出细密的声响，院中的竹叶被洗得发亮，空气清新而湿润。"
+  },
+  {
+    "voice_id": "reg_f_middle_nv_jiang_jun_han_122",
+    "name": "女将军·寒甲",
+    "description": "中年女声，四十多岁，音色低沉沙哑，气息稳，句尾下沉，音色低沉、沙哑、厚实，气质威严、疲惫、坚韧，适合战争、历史、权谋题材的沙场女将演播。",
+    "gender": "F",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "低沉",
+      "沙哑",
+      "厚实"
+    ],
+    "persona_tags": [
+      "威严",
+      "疲惫",
+      "坚韧"
+    ],
+    "genres": [
+      "战争",
+      "历史",
+      "权谋"
+    ],
+    "pack_name": "historical_cast",
+    "pack_ids": [
+      "historical_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "图书馆的走廊很长，两侧的书架一直延伸到看不见的尽头，只听见翻书的轻响。"
+  },
+  {
+    "voice_id": "reg_f_adult_nv_di_zhao_hua_123",
+    "name": "女帝·昭华",
+    "description": "成年女声，三十岁上下，声线威仪醇厚，语速慢，句读不容置疑，音色威仪、醇厚、清冷，气质威严、城府、孤独，适合权谋、宫斗、历史题材的女帝演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "威仪",
+      "醇厚",
+      "清冷"
+    ],
+    "persona_tags": [
+      "威严",
+      "城府",
+      "孤独"
+    ],
+    "genres": [
+      "权谋",
+      "宫斗",
+      "历史"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "黄昏时分，归巢的鸟群掠过屋顶，天边只剩下一线微光，炊烟从村落里升起。"
+  },
+  {
+    "voice_id": "reg_f_middle_nv_di_feng_yi_124",
+    "name": "女帝·凤仪",
+    "description": "中年女声，四十多岁，音色华丽低沉，语气从容，暗藏锋芒，音色华丽、低沉、柔韧，气质强势、深沉、妩媚，适合宫斗、权谋、古言题材的垂帘女帝演播。",
+    "gender": "F",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "华丽",
+      "低沉",
+      "柔韧"
+    ],
+    "persona_tags": [
+      "强势",
+      "深沉",
+      "妩媚"
+    ],
+    "genres": [
+      "宫斗",
+      "权谋",
+      "古言"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "他把信纸折好放进抽屉，窗外的天色已经渐渐暗了下来，远处传来几声犬吠。"
+  },
+  {
+    "voice_id": "reg_f_youth_gong_fei_lian_yi_125",
+    "name": "宫妃·涟漪",
+    "description": "年轻女声，二十岁出头，声线柔美清甜，语速轻缓，尾音细细，音色柔美、清甜、气声，气质温婉、隐忍、机敏，适合宫斗、古言、情感题材的深宫妃子演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "柔美",
+      "清甜",
+      "气声"
+    ],
+    "persona_tags": [
+      "温婉",
+      "隐忍",
+      "机敏"
+    ],
+    "genres": [
+      "宫斗",
+      "古言",
+      "情感"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "古镇的河水缓缓流过石桥，岸边的柳枝垂到水面上，随着晚风轻轻来回摆动。"
+  },
+  {
+    "voice_id": "reg_f_adult_gong_fei_leng_yue_126",
+    "name": "宫妃·冷月",
+    "description": "成年女声，三十岁上下，音色清冷柔滑，语气淡，句尾轻散，音色清冷、柔滑、低沉，气质清高、疏离、悲凉，适合宫斗、权谋、悲剧题材的冷宫妃子演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清冷",
+      "柔滑",
+      "低沉"
+    ],
+    "persona_tags": [
+      "清高",
+      "疏离",
+      "悲凉"
+    ],
+    "genres": [
+      "宫斗",
+      "权谋",
+      "悲剧"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "演播室里很安静，只有麦克风前的呼吸声和翻页的轻响，灯光落在稿纸上。"
+  },
+  {
+    "voice_id": "reg_f_youth_shi_nv_xiao_lian_127",
+    "name": "侍女·小莲",
+    "description": "年轻女声，二十岁出头，声线清脆软糯，语速轻快，语气恭敬，音色清脆、软糯、干净，气质乖巧、机灵、忠心，适合古风、宫斗、日常题材的贴身侍女演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清脆",
+      "软糯",
+      "干净"
+    ],
+    "persona_tags": [
+      "乖巧",
+      "机灵",
+      "忠心"
+    ],
+    "genres": [
+      "古风",
+      "宫斗",
+      "日常"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "深夜的街道上行人稀少，路灯把影子拉得很长很长，偶尔有车从远处驶过。"
+  },
+  {
+    "voice_id": "reg_f_youth_xia_nv_qing_ping_128",
+    "name": "侠女·青萍",
+    "description": "年轻女声，二十岁出头，音色清亮利落，语速快，尾音干脆，音色清亮、利落、干净，气质爽朗、仗义、倔强，适合武侠、江湖、成长题材的侠女演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "利落",
+      "干净"
+    ],
+    "persona_tags": [
+      "爽朗",
+      "仗义",
+      "倔强"
+    ],
+    "genres": [
+      "武侠",
+      "江湖",
+      "成长"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "xianxia_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "山林深处传来几声鸟鸣，阳光透过树叶落成斑驳的光点，脚下的落叶松软而厚实。"
+  },
+  {
+    "voice_id": "reg_f_adult_xia_nv_hong_yi_129",
+    "name": "侠女·红衣",
+    "description": "成年女声，三十岁上下，声线明艳沙哑，语气爽利，笑意张扬，音色明艳、沙哑、磁性，气质热烈、果敢、重情，适合武侠、江湖、情感题材的红衣侠女演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "明艳",
+      "沙哑",
+      "磁性"
+    ],
+    "persona_tags": [
+      "热烈",
+      "果敢",
+      "重情"
+    ],
+    "genres": [
+      "武侠",
+      "江湖",
+      "情感"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "xianxia_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "她坐在窗前整理旧照片，指尖停留在一张泛黄的合影上，目光久久没有移开。"
+  },
+  {
+    "voice_id": "reg_f_adult_mo_nv_fei_ye_130",
+    "name": "魔女·绯夜",
+    "description": "成年女声，三十岁上下，音色妖冶低沉，气声冷，尾音上挑，音色妖冶、低沉、气声，气质危险、狂放、妩媚，适合玄幻、仙侠、反派题材的魔女演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "妖冶",
+      "低沉",
+      "气声"
+    ],
+    "persona_tags": [
+      "危险",
+      "狂放",
+      "妩媚"
+    ],
+    "genres": [
+      "玄幻",
+      "仙侠",
+      "反派"
+    ],
+    "pack_name": "fantasy_cast",
+    "pack_ids": [
+      "fantasy_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "集市上的吆喝声此起彼伏，热气从早点摊上缓缓升起，空气里混着油条的香味。"
+  },
+  {
+    "voice_id": "reg_f_youth_hu_yao_bai_li_131",
+    "name": "狐妖·白璃",
+    "description": "年轻女声，二十岁出头，声线软糯妩媚，语速慢，尾音带钩，音色软糯、妩媚、空灵，气质天真、狡黠、痴情，适合玄幻、妖族、言情题材的九尾狐妖演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "软糯",
+      "妩媚",
+      "空灵"
+    ],
+    "persona_tags": [
+      "天真",
+      "狡黠",
+      "痴情"
+    ],
+    "genres": [
+      "玄幻",
+      "妖族",
+      "言情"
+    ],
+    "pack_name": "fantasy_cast",
+    "pack_ids": [
+      "fantasy_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "雪后的清晨格外明亮，屋顶和树梢都覆着一层薄薄的白，脚印一直延伸到巷口。"
+  },
+  {
+    "voice_id": "reg_f_child_luo_li_xiao_tu_132",
+    "name": "萝莉·小兔",
+    "description": "女童声，七岁左右，声线奶气清脆，语速快，尾音上扬，音色奶气、清脆、软糯，气质天真、活泼、黏人，适合童话、校园、日常题材的奶音小萝莉演播。",
+    "gender": "F",
+    "age": "child",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "奶气",
+      "清脆",
+      "软糯"
+    ],
+    "persona_tags": [
+      "天真",
+      "活泼",
+      "黏人"
+    ],
+    "genres": [
+      "童话",
+      "校园",
+      "日常"
+    ],
+    "pack_name": "child_cast",
+    "pack_ids": [
+      "child_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "老式收音机里传来熟悉的旋律，让整间屋子都安静下来，只剩下钟摆的声响。"
+  },
+  {
+    "voice_id": "reg_f_adult_yu_jie_ye_tan_133",
+    "name": "御姐·夜昙",
+    "description": "成年女声，三十岁上下，音色低沉磁性，语速慢，气声慵懒，音色低沉、磁性、慵懒，气质成熟、从容、疏离，适合都市、情感、悬疑题材的成熟御姐演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "低沉",
+      "磁性",
+      "慵懒"
+    ],
+    "persona_tags": [
+      "成熟",
+      "从容",
+      "疏离"
+    ],
+    "genres": [
+      "都市",
+      "情感",
+      "悬疑"
+    ],
+    "pack_name": "modern_cast",
+    "pack_ids": [
+      "modern_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "石阶上落满了松针，踩上去发出细碎而柔软的声响，山风从耳边轻轻掠过。"
+  },
+  {
+    "voice_id": "reg_f_adult_min_guo_ming_yuan_134",
+    "name": "民国名媛·曼云",
+    "description": "成年女声，三十岁上下，声线柔美华丽，语速从容，尾音轻软，音色柔美、华丽、清甜，气质优雅、矜持、聪慧，适合民国、言情、家族题材的民国名媛演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "柔美",
+      "华丽",
+      "清甜"
+    ],
+    "persona_tags": [
+      "优雅",
+      "矜持",
+      "聪慧"
+    ],
+    "genres": [
+      "民国",
+      "言情",
+      "家族"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "码头的雾气还没散尽，船只的轮廓在远处若隐若现，汽笛声低沉而悠长，久久回荡。"
+  },
+  {
+    "voice_id": "reg_f_youth_nv_ji_zhe_su_he_135",
+    "name": "女记者·苏禾",
+    "description": "年轻女声，二十岁出头，音色清亮干净，语速偏快，提问感强，音色清亮、干净、利落，气质敏锐、正直、执着，适合都市、悬疑、职场题材的女记者演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "干净",
+      "利落"
+    ],
+    "persona_tags": [
+      "敏锐",
+      "正直",
+      "执着"
+    ],
+    "genres": [
+      "都市",
+      "悬疑",
+      "职场"
+    ],
+    "pack_name": "modern_cast",
+    "pack_ids": [
+      "modern_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "夏夜的风穿过纱窗，带来院子里栀子花的淡淡香气，虫鸣在草丛里此起彼伏。"
+  },
+  {
+    "voice_id": "reg_f_adult_nv_fa_yi_bai_lu_136",
+    "name": "女法医·白露",
+    "description": "成年女声，三十岁上下，声线清冷理性，语调平稳，术语清晰，音色清冷、理性、干净，气质冷静、专业、疏离，适合悬疑、刑侦、法医题材的女法医演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清冷",
+      "理性",
+      "干净"
+    ],
+    "persona_tags": [
+      "冷静",
+      "专业",
+      "疏离"
+    ],
+    "genres": [
+      "悬疑",
+      "刑侦",
+      "法医"
+    ],
+    "pack_name": "suspense_cast",
+    "pack_ids": [
+      "suspense_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "会议室的窗帘半掩着，桌上的文件被风翻动了几页，投影仪的光落在白墙上。"
+  },
+  {
+    "voice_id": "reg_f_youth_nv_jing_lu_yao_137",
+    "name": "女警·陆瑶",
+    "description": "年轻女声，二十岁出头，音色利落清亮，语速快，重音坚定，音色利落、清亮、有力，气质果敢、敏锐、正义，适合刑侦、悬疑、动作题材的女警演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "利落",
+      "清亮",
+      "有力"
+    ],
+    "persona_tags": [
+      "果敢",
+      "敏锐",
+      "正义"
+    ],
+    "genres": [
+      "刑侦",
+      "悬疑",
+      "动作"
+    ],
+    "pack_name": "suspense_cast",
+    "pack_ids": [
+      "suspense_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "他从书架上取下一本旧书，轻轻拂去封面上的薄尘，坐在窗边的椅子上翻开。"
+  },
+  {
+    "voice_id": "reg_f_adult_nv_jiao_shi_wen_yan_138",
+    "name": "女教师·温言",
+    "description": "成年女声，三十岁上下，声线温柔知性，语速舒缓，吐字清楚，音色温柔、知性、清润，气质耐心、温和、理性，适合校园、都市、治愈题材的女教师演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "温柔",
+      "知性",
+      "清润"
+    ],
+    "persona_tags": [
+      "耐心",
+      "温和",
+      "理性"
+    ],
+    "genres": [
+      "校园",
+      "都市",
+      "治愈"
+    ],
+    "pack_name": "modern_cast",
+    "pack_ids": [
+      "modern_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "田野里的麦浪随风起伏，远处的村庄升起几缕炊烟，田埂上有人慢慢走过。"
+  },
+  {
+    "voice_id": "reg_f_youth_lin_jia_nv_hai_139",
+    "name": "邻家女孩·小雨",
+    "description": "年轻女声，二十岁出头，音色清甜柔软，语速轻快，尾音软，音色清甜、柔软、干净，气质亲切、腼腆、善良，适合都市、青春、治愈题材的邻家女孩演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清甜",
+      "柔软",
+      "干净"
+    ],
+    "persona_tags": [
+      "亲切",
+      "腼腆",
+      "善良"
+    ],
+    "genres": [
+      "都市",
+      "青春",
+      "治愈"
+    ],
+    "pack_name": "modern_cast",
+    "pack_ids": [
+      "modern_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "长街尽头传来马蹄声，由远及近，又渐渐消失在雨里，只留下空荡悠长的回响。"
+  },
+  {
+    "voice_id": "reg_f_youth_bing_jiao_shao_nv_140",
+    "name": "病娇少女·铃兰",
+    "description": "年轻女声，二十岁出头，声线甜腻轻柔，语速慢，笑意发凉，音色甜腻、轻柔、气声，气质偏执、病娇、危险，适合都市、悬疑、反派题材的病娇少女演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "甜腻",
+      "轻柔",
+      "气声"
+    ],
+    "persona_tags": [
+      "偏执",
+      "病娇",
+      "危险"
+    ],
+    "genres": [
+      "都市",
+      "悬疑",
+      "反派"
+    ],
+    "pack_name": "villain_cast",
+    "pack_ids": [
+      "villain_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "炉火映着墙上的影子，壶里的水发出细微的沸腾声，整间屋子里暖意融融。"
+  },
+  {
+    "voice_id": "reg_f_youth_san_wu_shao_nv_141",
+    "name": "三无少女·零",
+    "description": "年轻女声，二十岁出头，音色平淡清冷，语调几乎没有起伏，音色平淡、清冷、干净，气质寡言、疏离、机械，适合科幻、悬疑、二次元题材的三无少女演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "平淡",
+      "清冷",
+      "干净"
+    ],
+    "persona_tags": [
+      "寡言",
+      "疏离",
+      "机械"
+    ],
+    "genres": [
+      "科幻",
+      "悬疑",
+      "二次元"
+    ],
+    "pack_name": "fantasy_cast",
+    "pack_ids": [
+      "fantasy_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "清晨的码头已经开始忙碌，工人推着货车来回穿梭，海风里带着咸湿的气息。"
+  },
+  {
+    "voice_id": "reg_f_adult_sheng_mu_ci_xin_142",
+    "name": "圣母·慈心",
+    "description": "成年女声，三十岁上下，声线柔和温润，语速慢，语气悲悯，音色柔和、清润、温厚，气质善良、悲悯、隐忍，适合古风、言情、治愈题材的慈悲女子演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "柔和",
+      "清润",
+      "温厚"
+    ],
+    "persona_tags": [
+      "善良",
+      "悲悯",
+      "隐忍"
+    ],
+    "genres": [
+      "古风",
+      "言情",
+      "治愈"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "古寺的钟声在山间回荡，香客沿着石阶缓缓向上走去，林间的雾气还未散尽。"
+  },
+  {
+    "voice_id": "reg_f_youth_du_she_gui_mi_143",
+    "name": "毒舌闺蜜·阿梨",
+    "description": "年轻女声，二十岁出头，音色清亮俏皮，语速快，尾音带笑，音色清亮、俏皮、利落，气质毒舌、热心、讲义气，适合都市、青春、轻喜剧题材的毒舌闺蜜演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "俏皮",
+      "利落"
+    ],
+    "persona_tags": [
+      "毒舌",
+      "热心",
+      "讲义气"
+    ],
+    "genres": [
+      "都市",
+      "青春",
+      "轻喜剧"
+    ],
+    "pack_name": "modern_cast",
+    "pack_ids": [
+      "modern_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "窗外的雨下了一整夜，天亮时只剩下屋檐滴水的声音，街道被洗得干干净净。"
+  },
+  {
+    "voice_id": "reg_f_elder_lao_fu_ren_huai_144",
+    "name": "老妇人·槐娘",
+    "description": "老年女声，六十岁开外，嗓音苍老沙哑，语速慢，气息温厚，音色苍老、沙哑、温厚，气质慈祥、沧桑、坚韧，适合民间、家庭、历史题材的沧桑老妇人演播。",
+    "gender": "F",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "苍老",
+      "沙哑",
+      "温厚"
+    ],
+    "persona_tags": [
+      "慈祥",
+      "沧桑",
+      "坚韧"
+    ],
+    "genres": [
+      "民间",
+      "家庭",
+      "历史"
+    ],
+    "pack_name": "folk_cast",
+    "pack_ids": [
+      "folk_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "他站在城墙之上远眺，风卷起衣角，云层压得很低，远处的山影轮廓若隐若现。"
+  },
+  {
+    "voice_id": "reg_f_middle_ci_mu_chun_hui_145",
+    "name": "慈母·春晖",
+    "description": "中年女声，四十多岁，声线温厚柔和，语速舒缓，尾音轻，音色温厚、柔和、微哑，气质慈爱、耐心、坚韧，适合家庭、都市、治愈题材的慈母演播。",
+    "gender": "F",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "温厚",
+      "柔和",
+      "微哑"
+    ],
+    "persona_tags": [
+      "慈爱",
+      "耐心",
+      "坚韧"
+    ],
+    "genres": [
+      "家庭",
+      "都市",
+      "治愈"
+    ],
+    "pack_name": "modern_cast",
+    "pack_ids": [
+      "modern_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "书店的角落里坐着一个年轻人，正低头认真地读着书，偶尔在页边写下几行字。"
+  },
+  {
+    "voice_id": "reg_f_middle_nv_shi_fu_su_xin_146",
+    "name": "女师父·素心",
+    "description": "中年女声，四十多岁，音色清冷慈和，语速平稳，语气有分寸，音色清冷、慈和、苍劲，气质严厉、慈爱、通透，适合仙侠、武侠、成长题材的女师父演播。",
+    "gender": "F",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清冷",
+      "慈和",
+      "苍劲"
+    ],
+    "persona_tags": [
+      "严厉",
+      "慈爱",
+      "通透"
+    ],
+    "genres": [
+      "仙侠",
+      "武侠",
+      "成长"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "xianxia_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "老街的铺子陆续开了门，木门轴发出吱呀的声响，早点摊前升起白色的热气。"
+  },
+  {
+    "voice_id": "reg_f_youth_nv_ci_ke_wu_sheng_147",
+    "name": "女刺客·无声",
+    "description": "年轻女声，二十岁出头，声线低沉冷硬，气声收束，几乎没有温度，音色低沉、冷硬、气声，气质冷酷、隐忍、孤独，适合悬疑、武侠、动作题材的女刺客演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "低沉",
+      "冷硬",
+      "气声"
+    ],
+    "persona_tags": [
+      "冷酷",
+      "隐忍",
+      "孤独"
+    ],
+    "genres": [
+      "悬疑",
+      "武侠",
+      "动作"
+    ],
+    "pack_name": "suspense_cast",
+    "pack_ids": [
+      "suspense_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "月光落在庭院的石桌上，茶壶里的水早已凉透，墙角的虫鸣一声接着一声。"
+  },
+  {
+    "voice_id": "reg_f_middle_nv_wu_hui_jin_148",
+    "name": "女巫·灰烬",
+    "description": "中年女声，四十多岁，音色沙哑神秘，语速忽快忽慢，尾音下沉，音色沙哑、神秘、低沉，气质诡谲、冷静、沧桑，适合奇幻、灵异、冒险题材的女巫演播。",
+    "gender": "F",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "沙哑",
+      "神秘",
+      "低沉"
+    ],
+    "persona_tags": [
+      "诡谲",
+      "冷静",
+      "沧桑"
+    ],
+    "genres": [
+      "奇幻",
+      "灵异",
+      "冒险"
+    ],
+    "pack_name": "fantasy_cast",
+    "pack_ids": [
+      "fantasy_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "他推开窗，清晨的风带着露水的气息涌进来，桌上的稿纸被吹得轻轻翻动。"
+  },
+  {
+    "voice_id": "reg_f_adult_nv_ke_xue_jia_149",
+    "name": "女科学家·林澈",
+    "description": "成年女声，三十岁上下，声线清冷理性，语速均匀，重音精确，音色清冷、理性、干净，气质冷静、专注、执拗，适合科幻、未来、悬疑题材的女科学家演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清冷",
+      "理性",
+      "干净"
+    ],
+    "persona_tags": [
+      "冷静",
+      "专注",
+      "执拗"
+    ],
+    "genres": [
+      "科幻",
+      "未来",
+      "悬疑"
+    ],
+    "pack_name": "fantasy_cast",
+    "pack_ids": [
+      "fantasy_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "河岸边的芦苇随风摇摆，几只白鹭从水面掠过，远处的桥上行人不紧不慢。"
+  },
+  {
+    "voice_id": "reg_f_middle_nv_qiang_ren_gu_lan_150",
+    "name": "女强人·顾岚",
+    "description": "中年女声，四十多岁，音色低沉利落，语速快，句尾短促，音色低沉、利落、磁性，气质强势、干练、克制，适合都市、职场、商战题材的女强人演播。",
+    "gender": "F",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "低沉",
+      "利落",
+      "磁性"
+    ],
+    "persona_tags": [
+      "强势",
+      "干练",
+      "克制"
+    ],
+    "genres": [
+      "都市",
+      "职场",
+      "商战"
+    ],
+    "pack_name": "modern_cast",
+    "pack_ids": [
+      "modern_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "夜深了，街角的书店还亮着灯，玻璃窗上映出书架和一个人安静读书的影子。"
+  },
+  {
+    "voice_id": "reg_f_youth_nv_xue_sheng_qing_he_151",
+    "name": "女学生·青禾",
+    "description": "年轻女声，二十岁出头，声线清亮柔软，语速偏慢，尾音轻，音色清亮、柔软、干净，气质文静、认真、腼腆，适合校园、青春、成长题材的女学生演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "柔软",
+      "干净"
+    ],
+    "persona_tags": [
+      "文静",
+      "认真",
+      "腼腆"
+    ],
+    "genres": [
+      "校园",
+      "青春",
+      "成长"
+    ],
+    "pack_name": "youth_cast",
+    "pack_ids": [
+      "youth_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "清晨的阳光落在安静的街道上，行人沿着树荫慢慢走过路口，远处传来几声鸟鸣。"
+  },
+  {
+    "voice_id": "reg_f_youth_nv_ge_shou_ni_shang_152",
+    "name": "女歌手·霓裳",
+    "description": "年轻女声，二十岁出头，音色清甜空灵，气声多，尾音轻颤，音色清甜、空灵、华丽，气质感性、自由、敏感，适合都市、文艺、情感题材的女歌手演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清甜",
+      "空灵",
+      "华丽"
+    ],
+    "persona_tags": [
+      "感性",
+      "自由",
+      "敏感"
+    ],
+    "genres": [
+      "都市",
+      "文艺",
+      "情感"
+    ],
+    "pack_name": "modern_cast",
+    "pack_ids": [
+      "modern_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "列车缓缓驶入站台，广播里传来平稳的报站声，旅客们提着行李依次走出车厢。"
+  },
+  {
+    "voice_id": "reg_f_youth_nv_ban_nan_zhuang_153",
+    "name": "女扮男装·阿昭",
+    "description": "年轻女声，二十岁出头，声线清亮压低，语速利落，尾音收平，音色清亮、低沉、干净，气质洒脱、机敏、倔强，适合古风、武侠、权谋题材的女扮男装演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "低沉",
+      "干净"
+    ],
+    "persona_tags": [
+      "洒脱",
+      "机敏",
+      "倔强"
+    ],
+    "genres": [
+      "古风",
+      "武侠",
+      "权谋"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "风从山谷深处吹来，带着潮湿的草木气息，掠过古老的石阶与斑驳的院墙。"
+  },
+  {
+    "voice_id": "reg_f_middle_zhang_men_fu_ren_154",
+    "name": "掌门夫人·静姝",
+    "description": "中年女声，四十多岁，音色温婉清冷，语速从容，气场内敛，音色温婉、清冷、醇和，气质端庄、隐忍、威严，适合仙侠、权谋、情感题材的掌门夫人演播。",
+    "gender": "F",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "温婉",
+      "清冷",
+      "醇和"
+    ],
+    "persona_tags": [
+      "端庄",
+      "隐忍",
+      "威严"
+    ],
+    "genres": [
+      "仙侠",
+      "权谋",
+      "情感"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "xianxia_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "夜色落在城市的楼宇之间，窗内的灯光一盏接着一盏亮起，街道渐渐安静下来。"
+  },
+  {
+    "voice_id": "reg_f_adult_yao_hou_liu_li_155",
+    "name": "妖后·琉璃",
+    "description": "成年女声，三十岁上下，声线华丽妩媚，语速慢，压迫感强，音色华丽、妩媚、低沉，气质妖冶、危险、威严，适合玄幻、宫斗、反派题材的妖后演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "华丽",
+      "妩媚",
+      "低沉"
+    ],
+    "persona_tags": [
+      "妖冶",
+      "危险",
+      "威严"
+    ],
+    "genres": [
+      "玄幻",
+      "宫斗",
+      "反派"
+    ],
+    "pack_name": "fantasy_cast",
+    "pack_ids": [
+      "fantasy_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "雨后的青石巷格外安静，檐角的水珠顺着瓦片缓缓滴落，敲出细碎的声响。"
+  },
+  {
+    "voice_id": "reg_f_youth_shao_nv_jiang_jun_156",
+    "name": "少女将军·红药",
+    "description": "年轻女声，二十岁出头，音色清亮铿锵，语速快，重音果决，音色清亮、铿锵、利落，气质英气、倔强、热血，适合历史、战争、成长题材的少女将军演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "铿锵",
+      "利落"
+    ],
+    "persona_tags": [
+      "英气",
+      "倔强",
+      "热血"
+    ],
+    "genres": [
+      "历史",
+      "战争",
+      "成长"
+    ],
+    "pack_name": "historical_cast",
+    "pack_ids": [
+      "historical_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "书房里只点着一盏灯，纸页翻动的声音在夜色中格外清晰，偶尔传来一声轻咳。"
+  },
+  {
+    "voice_id": "reg_f_adult_gua_fu_qiu_shui_157",
+    "name": "寡妇·秋水",
+    "description": "成年女声，三十岁上下，声线柔韧微哑，语速慢，情绪压得深，音色柔韧、微哑、清冷，气质隐忍、坚韧、悲凉，适合民间、情感、悲剧题材的苦情寡妇演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "柔韧",
+      "微哑",
+      "清冷"
+    ],
+    "persona_tags": [
+      "隐忍",
+      "坚韧",
+      "悲凉"
+    ],
+    "genres": [
+      "民间",
+      "情感",
+      "悲剧"
+    ],
+    "pack_name": "folk_cast",
+    "pack_ids": [
+      "folk_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "远处的钟声穿过薄雾，惊起林间的几只飞鸟，又慢慢归于平静的山谷深处。"
+  },
+  {
+    "voice_id": "reg_f_middle_lao_ban_niang_158",
+    "name": "老板娘·金枝",
+    "description": "中年女声，四十多岁，音色爽利洪亮，语速快，笑意爽朗，音色爽利、洪亮、磁性，气质泼辣、热心、精明，适合民间、美食、轻喜剧题材的客栈老板娘演播。",
+    "gender": "F",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "爽利",
+      "洪亮",
+      "磁性"
+    ],
+    "persona_tags": [
+      "泼辣",
+      "热心",
+      "精明"
+    ],
+    "genres": [
+      "民间",
+      "美食",
+      "轻喜剧"
+    ],
+    "pack_name": "folk_cast",
+    "pack_ids": [
+      "folk_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "茶馆里坐满了人，说书先生轻敲醒木，慢慢讲起一段发生在旧年的江湖往事。"
+  },
+  {
+    "voice_id": "reg_f_youth_xiao_hu_li_159",
+    "name": "小狐狸·阿九",
+    "description": "年轻女声，二十岁出头，声线软糯清脆，语速快，尾音上翘，音色软糯、清脆、妩媚，气质机灵、贪玩、黏人，适合玄幻、妖族、轻喜剧题材的小狐狸演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "软糯",
+      "清脆",
+      "妩媚"
+    ],
+    "persona_tags": [
+      "机灵",
+      "贪玩",
+      "黏人"
+    ],
+    "genres": [
+      "玄幻",
+      "妖族",
+      "轻喜剧"
+    ],
+    "pack_name": "fantasy_cast",
+    "pack_ids": [
+      "fantasy_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "江面上浮着淡淡的雾气，渔船的灯火在远处忽明忽暗，水声轻轻拍着岸边。"
+  },
+  {
+    "voice_id": "reg_f_adult_nv_di_shi_160",
+    "name": "女帝师·清和",
+    "description": "成年女声，三十岁上下，音色清冷醇和，吐字清晰，语气不疾不徐，音色清冷、醇和、沉稳，气质睿智、冷静、威严，适合朝堂、权谋、历史题材的女帝师演播。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清冷",
+      "醇和",
+      "沉稳"
+    ],
+    "persona_tags": [
+      "睿智",
+      "冷静",
+      "威严"
+    ],
+    "genres": [
+      "朝堂",
+      "权谋",
+      "历史"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "老屋的木门被轻轻推开，院子里的桂花落了一地，空气里都是淡淡的香气。"
+  },
+  {
+    "voice_id": "reg_f_youth_hua_kui_jin_shu_161",
+    "name": "花魁·锦书",
+    "description": "年轻女声，二十岁出头，声线柔媚清甜，语速轻缓，尾音细细，音色柔媚、清甜、气声，气质温婉、聪慧、隐忍，适合古风、言情、权谋题材的花魁演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "柔媚",
+      "清甜",
+      "气声"
+    ],
+    "persona_tags": [
+      "温婉",
+      "聪慧",
+      "隐忍"
+    ],
+    "genres": [
+      "古风",
+      "言情",
+      "权谋"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "午后的阳光穿过窗纱，落在桌面的茶盏上，泛起温润的光，屋里静得能听见风声。"
+  },
+  {
+    "voice_id": "reg_f_youth_gui_nv_you_lan_162",
+    "name": "鬼女·幽兰",
+    "description": "年轻女声，二十岁出头，声线空灵阴冷，气声飘，句尾散开，音色空灵、阴冷、气声，气质幽怨、疏离、危险，适合灵异、玄幻、悲剧题材的鬼女演播。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "空灵",
+      "阴冷",
+      "气声"
+    ],
+    "persona_tags": [
+      "幽怨",
+      "疏离",
+      "危险"
+    ],
+    "genres": [
+      "灵异",
+      "玄幻",
+      "悲剧"
+    ],
+    "pack_name": "fantasy_cast",
+    "pack_ids": [
+      "fantasy_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "街道两旁的梧桐叶已经泛黄，风一吹便轻轻飘落下来，铺满了整条人行道。"
+  },
+  {
+    "voice_id": "reg_m_child_nai_yin_tong_sheng_nan_163",
+    "name": "奶音童声·团团",
+    "description": "男童声，八岁左右，声线奶气软糯，语速慢，尾音上扬，音色奶气、软糯、明亮，气质天真、黏人、活泼，适合儿童、童话、日常题材的奶音男童演播。",
+    "gender": "M",
+    "age": "child",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "奶气",
+      "软糯",
+      "明亮"
+    ],
+    "persona_tags": [
+      "天真",
+      "黏人",
+      "活泼"
+    ],
+    "genres": [
+      "儿童",
+      "童话",
+      "日常"
+    ],
+    "pack_name": "child_cast",
+    "pack_ids": [
+      "child_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "他沿着长廊慢慢向前走，脚步声在空旷的院落里回响，惊起了檐下的一只麻雀。"
+  },
+  {
+    "voice_id": "reg_f_child_nai_yin_tong_sheng_nv_164",
+    "name": "奶音童声·芽芽",
+    "description": "女童声，七岁左右，声线奶气清甜，语速轻快，咬字软，音色奶气、清甜、软软，气质天真、乖巧、害羞，适合儿童、童话、校园题材的奶音女童演播。",
+    "gender": "F",
+    "age": "child",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "奶气",
+      "清甜",
+      "软软"
+    ],
+    "persona_tags": [
+      "天真",
+      "乖巧",
+      "害羞"
+    ],
+    "genres": [
+      "儿童",
+      "童话",
+      "校园"
+    ],
+    "pack_name": "child_cast",
+    "pack_ids": [
+      "child_cast",
+      "core_starter"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "山间的雾气渐渐散去，远处的轮廓在晨光中变得清晰起来，溪水从石缝间流过。"
+  },
+  {
+    "voice_id": "reg_m_child_zheng_tai_xiao_shi_tou_165",
+    "name": "正太音·小石头",
+    "description": "男童声，八岁左右，声线清脆干净，语速快，尾音干脆，音色清脆、干净、活泼，气质机灵、倔强、热心，适合校园、青春、冒险题材的机灵男童演播。",
+    "gender": "M",
+    "age": "child",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清脆",
+      "干净",
+      "活泼"
+    ],
+    "persona_tags": [
+      "机灵",
+      "倔强",
+      "热心"
+    ],
+    "genres": [
+      "校园",
+      "青春",
+      "冒险"
+    ],
+    "pack_name": "youth_cast",
+    "pack_ids": [
+      "youth_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "柜台后的老人抬起头，推了推鼻梁上的眼镜，继续低头整理那本翻旧的账册。"
+  },
+  {
+    "voice_id": "reg_f_child_shao_nv_yin_mian_hua_166",
+    "name": "少女音·棉花糖",
+    "description": "女童声，七岁左右，声线清甜轻盈，语速跳跃，笑意明显，音色清甜、轻盈、软糯，气质活泼、天真、黏人，适合儿童、甜宠、日常题材的甜美小姑娘演播。",
+    "gender": "F",
+    "age": "child",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清甜",
+      "轻盈",
+      "软糯"
+    ],
+    "persona_tags": [
+      "活泼",
+      "天真",
+      "黏人"
+    ],
+    "genres": [
+      "儿童",
+      "甜宠",
+      "日常"
+    ],
+    "pack_name": "child_cast",
+    "pack_ids": [
+      "child_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "湖面平静得像一面镜子，偶尔有鱼跃出水面，荡开细小的波纹，又很快消失不见。"
+  },
+  {
+    "voice_id": "reg_u_youth_shao_nian_yin_a_lan_167",
+    "name": "少年音·阿岚",
+    "description": "中性少年声，十八岁左右，声线清亮中性，语速轻快，气息干净，音色清亮、中性、干净，气质明朗、真诚、倔强，适合校园、青春、成长题材的中性少年演播。",
+    "gender": "U",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "中性",
+      "干净"
+    ],
+    "persona_tags": [
+      "明朗",
+      "真诚",
+      "倔强"
+    ],
+    "genres": [
+      "校园",
+      "青春",
+      "成长"
+    ],
+    "pack_name": "youth_cast",
+    "pack_ids": [
+      "youth_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "旧唱片在留声机上缓缓转动，沙沙的声音填满了整间屋子，窗外的天色渐渐暗了。"
+  },
+  {
+    "voice_id": "reg_u_adult_zhong_xing_pang_bai_168",
+    "name": "中性旁白·镜",
+    "description": "中性声线，年龄模糊，声线中性清冷，语速平稳，没有明显性别倾向，音色中性、清冷、干净，气质理性、疏离、克制，适合悬疑、科幻、人文题材的中性旁白演播。",
+    "gender": "U",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "中性",
+      "清冷",
+      "干净"
+    ],
+    "persona_tags": [
+      "理性",
+      "疏离",
+      "克制"
+    ],
+    "genres": [
+      "悬疑",
+      "科幻",
+      "人文"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "narrator_core"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "校门口的梧桐树下，几个学生背着书包，说笑着走向远处，影子被夕阳拉得很长。"
+  },
+  {
+    "voice_id": "reg_m_elder_lao_seng_wu_chen_169",
+    "name": "老僧·无尘",
+    "description": "老年男声，六十岁开外，嗓音苍老空灵，语速慢，气息绵长，音色苍老、空灵、温厚，气质慈悲、淡泊、通透，适合古风、禅意、历史题材的得道老僧演播。",
+    "gender": "M",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "苍老",
+      "空灵",
+      "温厚"
+    ],
+    "persona_tags": [
+      "慈悲",
+      "淡泊",
+      "通透"
+    ],
+    "genres": [
+      "古风",
+      "禅意",
+      "历史"
+    ],
+    "pack_name": "ancient_cast",
+    "pack_ids": [
+      "ancient_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "厨房里飘出饭菜的香气，锅盖被热气顶得轻轻作响，母亲在灶台前忙碌着。"
+  },
+  {
+    "voice_id": "reg_m_elder_lao_dao_qing_chen_170",
+    "name": "老道·青尘",
+    "description": "老年男声，六十岁开外，音色清瘦沙哑，语气悠缓，尾音缥缈，音色清瘦、沙哑、缥缈，气质超然、诙谐、神秘，适合仙侠、民间、灵异题材的云游老道演播。",
+    "gender": "M",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清瘦",
+      "沙哑",
+      "缥缈"
+    ],
+    "persona_tags": [
+      "超然",
+      "诙谐",
+      "神秘"
+    ],
+    "genres": [
+      "仙侠",
+      "民间",
+      "灵异"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "xianxia_cast"
+    ],
+    "origin_type": "design_curated",
+    "sample_text": "车站的候车厅里人来人往，电子屏上的时间安静地跳动着，广播声一遍遍响起。"
+  }
+]

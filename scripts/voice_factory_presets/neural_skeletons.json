@@ -1,0 +1,1209 @@
+[
+  {
+    "voice_id": "reg_m_yunxi_narrator_01",
+    "name": "云希·清朗青年",
+    "description": "青年男声，二十五岁左右，音色清朗温和，咬字自然流畅，适合现代都市与悬疑题材的平稳演播。",
+    "gender": "M",
+    "age": "youth",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "清朗",
+      "磁性",
+      "温和"
+    ],
+    "persona_tags": [
+      "沉稳",
+      "自然",
+      "亲和"
+    ],
+    "genres": [
+      "都市",
+      "悬疑",
+      "现代"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "core_starter",
+      "narrator_core"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-YunxiNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "清晨的阳光落在安静的街道上，行人沿着树荫慢慢走过路口，远处传来几声鸟鸣。"
+  },
+  {
+    "voice_id": "reg_m_yunyang_news_02",
+    "name": "云扬·新闻播讲",
+    "description": "中年男声，四十岁左右，音色醇厚清晰，气息稳定，适合新闻纪实与人文纪录片的平稳播讲。",
+    "gender": "M",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "醇厚",
+      "清晰",
+      "稳重"
+    ],
+    "persona_tags": [
+      "专业",
+      "可靠",
+      "克制"
+    ],
+    "genres": [
+      "纪实",
+      "新闻",
+      "人文"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "core_starter",
+      "narrator_core"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-YunyangNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "列车缓缓驶入站台，广播里传来平稳的报站声，旅客们提着行李依次走出车厢。"
+  },
+  {
+    "voice_id": "reg_m_yunjian_epic_03",
+    "name": "云健·浑厚旁白",
+    "description": "中年男声，四十五岁左右，声线浑厚大气，中气充足，适合历史与古风题材的庄重旁白。",
+    "gender": "M",
+    "age": "middle",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "浑厚",
+      "大气",
+      "低沉"
+    ],
+    "persona_tags": [
+      "庄重",
+      "沉稳",
+      "有力"
+    ],
+    "genres": [
+      "历史",
+      "古风",
+      "纪实"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "core_starter",
+      "narrator_core",
+      "xianxia_cast"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-YunjianNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "山谷里的风穿过树林，带着草木的气息，远处的河水沿着石滩缓缓流向远方。"
+  },
+  {
+    "voice_id": "reg_m_yunfeng_urban_04",
+    "name": "云枫·都市男声",
+    "description": "成年男声，三十岁左右，音色温润中低，语气自然克制，适合都市与情感题材的男性角色。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "温润",
+      "自然",
+      "中低音"
+    ],
+    "persona_tags": [
+      "沉稳",
+      "体贴",
+      "理性"
+    ],
+    "genres": [
+      "都市",
+      "现代",
+      "情感"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-YunfengNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "夜色慢慢降临，窗外的风轻轻吹过树梢，院子里的灯光一盏接一盏亮了起来。"
+  },
+  {
+    "voice_id": "reg_m_yunhao_youth_05",
+    "name": "云皓·少年清亮",
+    "description": "青年男声，二十岁左右，声音清亮干净，带自然少年感，适合校园与青春题材的年轻角色。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "干净",
+      "少年感"
+    ],
+    "persona_tags": [
+      "阳光",
+      "直率",
+      "朝气"
+    ],
+    "genres": [
+      "校园",
+      "青春",
+      "都市"
+    ],
+    "pack_name": "youth_cast",
+    "pack_ids": [
+      "core_starter",
+      "youth_cast"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-YunhaoNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "老街两旁的店铺陆续开门，店主把新到的货物摆上柜台，街上渐渐有了人声。"
+  },
+  {
+    "voice_id": "reg_m_yunxia_child_06",
+    "name": "云夏·稚气男童",
+    "description": "男童声线，八岁左右，音色稚嫩清脆，语气天真自然，适合童话与家庭题材的儿童角色。",
+    "gender": "M",
+    "age": "child",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "稚嫩",
+      "清脆",
+      "奶音"
+    ],
+    "persona_tags": [
+      "天真",
+      "好奇",
+      "乖巧"
+    ],
+    "genres": [
+      "童话",
+      "校园",
+      "家庭"
+    ],
+    "pack_name": "family_life",
+    "pack_ids": [
+      "core_starter",
+      "youth_cast",
+      "family_life"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-YunxiaNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "小镇的车站每天只有两班车，候车室里坐着几位乘客，安静地等待广播通知。"
+  },
+  {
+    "voice_id": "reg_m_yunze_steady_07",
+    "name": "云泽·沉稳中年",
+    "description": "中年男声，三十八岁左右，音色厚实平稳，语速从容，适合都市职场与悬疑题材的成熟角色。",
+    "gender": "M",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "厚实",
+      "平稳",
+      "磁性"
+    ],
+    "persona_tags": [
+      "沉稳",
+      "可靠",
+      "内敛"
+    ],
+    "genres": [
+      "都市",
+      "职场",
+      "悬疑"
+    ],
+    "pack_name": "suspense_mystery",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban",
+      "suspense_mystery"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-YunzeNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "湖面上浮着薄薄的雾气，岸边的柳枝垂入水中，偶尔有鱼儿跃出水面又落下。"
+  },
+  {
+    "voice_id": "reg_m_yunye_elder_08",
+    "name": "云野·沧桑长者",
+    "description": "老年男声，六十岁以上，音色苍老厚重，语速缓慢平稳，适合历史与乡土题材的长者旁白。",
+    "gender": "M",
+    "age": "elder",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "苍老",
+      "沙哑",
+      "厚重"
+    ],
+    "persona_tags": [
+      "沧桑",
+      "睿智",
+      "平和"
+    ],
+    "genres": [
+      "历史",
+      "乡土",
+      "纪实"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "core_starter",
+      "narrator_core",
+      "xianxia_cast"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-YunyeNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "图书馆的走廊很长，两侧的书架整齐排列，脚步声在安静的空间里显得格外清晰。"
+  },
+  {
+    "voice_id": "reg_f_xiaoxiao_narrator_09",
+    "name": "晓晓·温润女声",
+    "description": "成年女声，三十岁左右，音色温润清澈，语调柔和自然，适合都市与家庭题材的知性旁白。",
+    "gender": "F",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "温润",
+      "清澈",
+      "柔和"
+    ],
+    "persona_tags": [
+      "知性",
+      "亲切",
+      "自然"
+    ],
+    "genres": [
+      "都市",
+      "家庭",
+      "情感"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "core_starter",
+      "narrator_core"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-XiaoxiaoNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "傍晚的厨房里飘出饭菜的香气，家人在桌边坐好，聊起今天各自遇到的小事。"
+  },
+  {
+    "voice_id": "reg_f_xiaoyi_gentle_10",
+    "name": "晓伊·温柔少女",
+    "description": "青年女声，二十二岁左右，声音轻柔甜美，语气内敛温和，适合言情与校园题材的少女角色。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "甜美",
+      "轻柔",
+      "清亮"
+    ],
+    "persona_tags": [
+      "温柔",
+      "内敛",
+      "善解人意"
+    ],
+    "genres": [
+      "言情",
+      "校园",
+      "青春"
+    ],
+    "pack_name": "youth_cast",
+    "pack_ids": [
+      "core_starter",
+      "youth_cast"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-XiaoyiNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "午后的书房很安静，桌面上摊开的书页被风轻轻翻动，纸页间留着淡淡的墨香。"
+  },
+  {
+    "voice_id": "reg_f_xiaochen_lively_11",
+    "name": "晓辰·活泼少女",
+    "description": "青年女声，二十岁左右，音色清脆灵动，语感活泼自然，适合青春校园与轻喜剧角色。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清脆",
+      "甜美",
+      "灵动"
+    ],
+    "persona_tags": [
+      "活泼",
+      "机灵",
+      "俏皮"
+    ],
+    "genres": [
+      "校园",
+      "青春",
+      "轻喜剧"
+    ],
+    "pack_name": "youth_cast",
+    "pack_ids": [
+      "core_starter",
+      "youth_cast"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-XiaochenNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "雨后的空气带着湿润的凉意，屋檐下的水珠落在石阶上，发出细碎而清晰的声响。"
+  },
+  {
+    "voice_id": "reg_f_xiaohan_intellectual_12",
+    "name": "晓涵·知性旁白",
+    "description": "成年女声，二十八岁左右，音色清雅知性，吐字平稳清晰，适合人文纪实与都市题材旁白。",
+    "gender": "F",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "知性",
+      "清雅",
+      "平稳"
+    ],
+    "persona_tags": [
+      "从容",
+      "理性",
+      "温和"
+    ],
+    "genres": [
+      "纪实",
+      "人文",
+      "都市"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "core_starter",
+      "narrator_core"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-XiaohanNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "清晨的阳光落在安静的街道上，行人沿着树荫慢慢走过路口，远处传来几声鸟鸣。"
+  },
+  {
+    "voice_id": "reg_f_xiaomeng_sweet_13",
+    "name": "晓梦·软糯少女",
+    "description": "青年女声，二十三岁左右，音色软糯甜润，语气细腻自然，适合言情与家庭题材的少女角色。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "软糯",
+      "甜润",
+      "细腻"
+    ],
+    "persona_tags": [
+      "乖巧",
+      "温柔",
+      "天真"
+    ],
+    "genres": [
+      "言情",
+      "校园",
+      "家庭"
+    ],
+    "pack_name": "youth_cast",
+    "pack_ids": [
+      "core_starter",
+      "youth_cast",
+      "family_life"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-XiaomengNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "夜色慢慢降临，窗外的风轻轻吹过树梢，院子里的灯光一盏接一盏亮了起来。"
+  },
+  {
+    "voice_id": "reg_f_xiaomo_calm_14",
+    "name": "晓墨·冷静御姐",
+    "description": "成年女声，三十岁左右，音色清冷低柔，语气冷静克制，适合都市与悬疑题材的成熟女性角色。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清冷",
+      "低柔",
+      "质感"
+    ],
+    "persona_tags": [
+      "冷静",
+      "独立",
+      "克制"
+    ],
+    "genres": [
+      "都市",
+      "悬疑",
+      "职场"
+    ],
+    "pack_name": "suspense_mystery",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban",
+      "suspense_mystery"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-XiaomoNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "列车缓缓驶入站台，广播里传来平稳的报站声，旅客们提着行李依次走出车厢。"
+  },
+  {
+    "voice_id": "reg_f_xiaoqiu_mature_15",
+    "name": "晓秋·成熟女声",
+    "description": "中年女声，四十岁左右，音色温厚沉稳，语速平缓，适合家庭情感与都市题材的旁白。",
+    "gender": "F",
+    "age": "middle",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "温厚",
+      "沉稳",
+      "柔和"
+    ],
+    "persona_tags": [
+      "成熟",
+      "包容",
+      "耐心"
+    ],
+    "genres": [
+      "家庭",
+      "都市",
+      "情感"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "core_starter",
+      "narrator_core",
+      "family_life"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-XiaoqiuNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "湖面上浮着薄薄的雾气，岸边的柳枝垂入水中，偶尔有鱼儿跃出水面又落下。"
+  },
+  {
+    "voice_id": "reg_f_xiaorui_elder_16",
+    "name": "晓睿·慈祥长者",
+    "description": "老年女声，六十五岁左右，音色慈祥温和，语速偏慢，适合家庭与乡土题材的长辈角色。",
+    "gender": "F",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "慈祥",
+      "温和",
+      "苍老"
+    ],
+    "persona_tags": [
+      "和蔼",
+      "耐心",
+      "朴实"
+    ],
+    "genres": [
+      "家庭",
+      "乡土",
+      "情感"
+    ],
+    "pack_name": "family_life",
+    "pack_ids": [
+      "core_starter",
+      "family_life"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-XiaoruiNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "秋天的院子落满黄叶，老人坐在屋檐下翻看旧书，偶尔抬头看看远处的天色。"
+  },
+  {
+    "voice_id": "reg_f_xiaoshuang_child_17",
+    "name": "晓双·清脆女童",
+    "description": "女童声线，七岁左右，音色清脆稚嫩，语气天真自然，适合童话与校园题材的儿童角色。",
+    "gender": "F",
+    "age": "child",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清脆",
+      "稚嫩",
+      "可爱"
+    ],
+    "persona_tags": [
+      "天真",
+      "活泼",
+      "乖巧"
+    ],
+    "genres": [
+      "童话",
+      "校园",
+      "家庭"
+    ],
+    "pack_name": "youth_cast",
+    "pack_ids": [
+      "core_starter",
+      "youth_cast"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-XiaoshuangNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "小镇的车站每天只有两班车，候车室里坐着几位乘客，安静地等待广播通知。"
+  },
+  {
+    "voice_id": "reg_f_xiaoxuan_elegant_18",
+    "name": "晓萱·优雅女主",
+    "description": "成年女声，三十岁左右，音色优雅从容，吐字清晰，适合都市与情感题材的女主角色。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "优雅",
+      "清亮",
+      "柔和"
+    ],
+    "persona_tags": [
+      "从容",
+      "独立",
+      "自信"
+    ],
+    "genres": [
+      "都市",
+      "情感",
+      "职场"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-XiaoxuanNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "山谷里的风穿过树林，带着草木的气息，远处的河水沿着石滩缓缓流向远方。"
+  },
+  {
+    "voice_id": "reg_f_xiaoyan_bright_19",
+    "name": "晓颜·明亮少女",
+    "description": "青年女声，二十四岁左右，音色明亮自然，语感亲切，适合现代都市与青春题材角色。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "明亮",
+      "自然",
+      "亲切"
+    ],
+    "persona_tags": [
+      "开朗",
+      "真诚",
+      "大方"
+    ],
+    "genres": [
+      "都市",
+      "青春",
+      "现代"
+    ],
+    "pack_name": "youth_cast",
+    "pack_ids": [
+      "core_starter",
+      "youth_cast"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-XiaoyanNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "老街两旁的店铺陆续开门，店主把新到的货物摆上柜台，街上渐渐有了人声。"
+  },
+  {
+    "voice_id": "reg_f_xiaoyou_cute_20",
+    "name": "晓悠·稚气女童",
+    "description": "女童声线，六岁左右，音色稚气软糯，语气乖巧自然，适合童话与家庭题材的幼童角色。",
+    "gender": "F",
+    "age": "child",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "稚气",
+      "软糯",
+      "甜美"
+    ],
+    "persona_tags": [
+      "乖巧",
+      "天真",
+      "依恋"
+    ],
+    "genres": [
+      "童话",
+      "家庭",
+      "校园"
+    ],
+    "pack_name": "family_life",
+    "pack_ids": [
+      "core_starter",
+      "youth_cast",
+      "family_life"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-XiaoyouNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "秋天的院子落满黄叶，老人坐在屋檐下翻看旧书，偶尔抬头看看远处的天色。"
+  },
+  {
+    "voice_id": "reg_f_xiaozhen_broadcast_21",
+    "name": "晓甄·清晰播报",
+    "description": "成年女声，三十岁左右，音色清晰平稳，播报感自然，适合新闻纪实与人文题材旁白。",
+    "gender": "F",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "清晰",
+      "平稳",
+      "明亮"
+    ],
+    "persona_tags": [
+      "专业",
+      "理性",
+      "从容"
+    ],
+    "genres": [
+      "新闻",
+      "纪实",
+      "人文"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "core_starter",
+      "narrator_core"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-XiaozhenNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "图书馆的走廊很长，两侧的书架整齐排列，脚步声在安静的空间里显得格外清晰。"
+  },
+  {
+    "voice_id": "reg_f_liaoning_xiaobei_22",
+    "name": "小北·辽北方言",
+    "description": "成年女声，三十岁左右，辽北方言底模，语调自然亲切，适合乡土与家庭题材的地方角色。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh-CN-liaoning",
+    "is_narrator": false,
+    "timbre_tags": [
+      "方言",
+      "亲切",
+      "自然"
+    ],
+    "persona_tags": [
+      "爽快",
+      "朴实",
+      "热情"
+    ],
+    "genres": [
+      "乡土",
+      "家庭",
+      "生活"
+    ],
+    "pack_name": "dialect_voice",
+    "pack_ids": [
+      "core_starter",
+      "dialect_voice",
+      "family_life"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-liaoning-XiaobeiNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "雨后的空气带着湿润的凉意，屋檐下的水珠落在石阶上，发出细碎而清晰的声响。"
+  },
+  {
+    "voice_id": "reg_f_shaanxi_xiaoni_23",
+    "name": "小妮·陕西乡音",
+    "description": "成年女声，三十五岁左右，陕西乡音底模，语调朴实自然，适合乡土与生活题材的地方角色。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh-CN-shaanxi",
+    "is_narrator": false,
+    "timbre_tags": [
+      "方言",
+      "朴实",
+      "厚实"
+    ],
+    "persona_tags": [
+      "爽朗",
+      "真诚",
+      "耐劳"
+    ],
+    "genres": [
+      "乡土",
+      "生活",
+      "家庭"
+    ],
+    "pack_name": "dialect_voice",
+    "pack_ids": [
+      "core_starter",
+      "dialect_voice"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-shaanxi-XiaoniNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "傍晚的厨房里飘出饭菜的香气，家人在桌边坐好，聊起今天各自遇到的小事。"
+  },
+  {
+    "voice_id": "reg_f_hk_hiugaai_24",
+    "name": "晓佳·粤语旁白",
+    "description": "成年女声，三十岁左右，粤语底模，音色温润清晰，适合粤语旁白与现代生活题材。",
+    "gender": "F",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh-HK",
+    "is_narrator": true,
+    "timbre_tags": [
+      "粤语",
+      "温润",
+      "清晰"
+    ],
+    "persona_tags": [
+      "知性",
+      "亲切",
+      "自然"
+    ],
+    "genres": [
+      "都市",
+      "生活",
+      "情感"
+    ],
+    "pack_name": "dialect_voice",
+    "pack_ids": [
+      "core_starter",
+      "dialect_voice",
+      "narrator_core"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-HK-HiuGaaiNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "午后的书房很安静，桌面上摊开的书页被风轻轻翻动，纸页间留着淡淡的墨香。"
+  },
+  {
+    "voice_id": "reg_m_hk_wanlung_25",
+    "name": "云龙·粤语男声",
+    "description": "成年男声，三十五岁左右，粤语底模，声线沉稳厚实，适合粤语旁白与纪实题材。",
+    "gender": "M",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh-HK",
+    "is_narrator": true,
+    "timbre_tags": [
+      "粤语",
+      "沉稳",
+      "厚实"
+    ],
+    "persona_tags": [
+      "可靠",
+      "克制",
+      "平和"
+    ],
+    "genres": [
+      "纪实",
+      "都市",
+      "生活"
+    ],
+    "pack_name": "dialect_voice",
+    "pack_ids": [
+      "core_starter",
+      "dialect_voice",
+      "narrator_core"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-HK-WanLungNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "图书馆的走廊很长，两侧的书架整齐排列，脚步声在安静的空间里显得格外清晰。"
+  },
+  {
+    "voice_id": "reg_f_hk_hiumaan_26",
+    "name": "晓曼·粤语少女",
+    "description": "青年女声，二十岁左右，粤语底模，音色清亮柔和，适合粤语青春与生活题材角色。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh-HK",
+    "is_narrator": false,
+    "timbre_tags": [
+      "粤语",
+      "清亮",
+      "柔和"
+    ],
+    "persona_tags": [
+      "温柔",
+      "自然",
+      "内敛"
+    ],
+    "genres": [
+      "青春",
+      "生活",
+      "情感"
+    ],
+    "pack_name": "dialect_voice",
+    "pack_ids": [
+      "core_starter",
+      "dialect_voice",
+      "youth_cast"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-HK-HiuMaanNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "老街两旁的店铺陆续开门，店主把新到的货物摆上柜台，街上渐渐有了人声。"
+  },
+  {
+    "voice_id": "reg_f_tw_hsiaochen_27",
+    "name": "晓臻·台湾旁白",
+    "description": "成年女声，三十岁左右，台湾国语底模，音色温润清晰，适合台湾腔旁白与人文题材。",
+    "gender": "F",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh-TW",
+    "is_narrator": true,
+    "timbre_tags": [
+      "台湾腔",
+      "温润",
+      "清晰"
+    ],
+    "persona_tags": [
+      "知性",
+      "亲切",
+      "从容"
+    ],
+    "genres": [
+      "人文",
+      "都市",
+      "生活"
+    ],
+    "pack_name": "dialect_voice",
+    "pack_ids": [
+      "core_starter",
+      "dialect_voice",
+      "narrator_core"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-TW-HsiaoChenNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "清晨的阳光落在安静的街道上，行人沿着树荫慢慢走过路口，远处传来几声鸟鸣。"
+  },
+  {
+    "voice_id": "reg_f_tw_hsiaoyu_28",
+    "name": "晓雨·台湾少女",
+    "description": "青年女声，二十二岁左右，台湾国语底模，音色清甜自然，适合青春与情感题材角色。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh-TW",
+    "is_narrator": false,
+    "timbre_tags": [
+      "台湾腔",
+      "清甜",
+      "自然"
+    ],
+    "persona_tags": [
+      "温柔",
+      "活泼",
+      "真诚"
+    ],
+    "genres": [
+      "青春",
+      "情感",
+      "校园"
+    ],
+    "pack_name": "dialect_voice",
+    "pack_ids": [
+      "core_starter",
+      "dialect_voice",
+      "youth_cast"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-TW-HsiaoYuNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "夜色慢慢降临，窗外的风轻轻吹过树梢，院子里的灯光一盏接一盏亮了起来。"
+  },
+  {
+    "voice_id": "reg_m_tw_yunjhe_29",
+    "name": "云哲·台湾男声",
+    "description": "成年男声，三十岁左右，台湾国语底模，声线清朗平稳，适合台湾腔旁白与都市题材。",
+    "gender": "M",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh-TW",
+    "is_narrator": true,
+    "timbre_tags": [
+      "台湾腔",
+      "清朗",
+      "平稳"
+    ],
+    "persona_tags": [
+      "沉稳",
+      "自然",
+      "理性"
+    ],
+    "genres": [
+      "都市",
+      "生活",
+      "纪实"
+    ],
+    "pack_name": "dialect_voice",
+    "pack_ids": [
+      "core_starter",
+      "dialect_voice",
+      "narrator_core"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-TW-YunJheNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "列车缓缓驶入站台，广播里传来平稳的报站声，旅客们提着行李依次走出车厢。"
+  },
+  {
+    "voice_id": "reg_f_xiaoxiao_multi_30",
+    "name": "晓晓·双语演播",
+    "description": "成年女声，三十岁左右，多语种底模，中英文发音自然清晰，适合双语文教与都市题材旁白。",
+    "gender": "F",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh-en",
+    "is_narrator": true,
+    "timbre_tags": [
+      "多语种",
+      "温润",
+      "清晰"
+    ],
+    "persona_tags": [
+      "知性",
+      "从容",
+      "专业"
+    ],
+    "genres": [
+      "双语",
+      "人文",
+      "都市"
+    ],
+    "pack_name": "bilingual_doc",
+    "pack_ids": [
+      "core_starter",
+      "bilingual_doc"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-XiaoxiaoMultilingualNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "山谷里的风穿过树林，带着草木的气息，远处的河水沿着石滩缓缓流向远方。"
+  },
+  {
+    "voice_id": "reg_f_xiaoxiao_dialects_31",
+    "name": "晓晓·方言演播",
+    "description": "成年女声，三十岁左右，方言演播底模，普通话自然平稳，适合方言与生活题材旁白。",
+    "gender": "F",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "方言",
+      "温润",
+      "自然"
+    ],
+    "persona_tags": [
+      "亲切",
+      "朴实",
+      "从容"
+    ],
+    "genres": [
+      "乡土",
+      "生活",
+      "人文"
+    ],
+    "pack_name": "dialect_voice",
+    "pack_ids": [
+      "core_starter",
+      "dialect_voice",
+      "narrator_core"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-XiaoxiaoDialectsNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "湖面上浮着薄薄的雾气，岸边的柳枝垂入水中，偶尔有鱼儿跃出水面又落下。"
+  },
+  {
+    "voice_id": "reg_f_ava_multi_32",
+    "name": "Ava·多语种旁白",
+    "description": "成年女声，多语种底模，中英文衔接自然，音色温暖清晰，适合双语文教与纪实旁白。",
+    "gender": "F",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh-en",
+    "is_narrator": true,
+    "timbre_tags": [
+      "多语种",
+      "温暖",
+      "清晰"
+    ],
+    "persona_tags": [
+      "专业",
+      "亲切",
+      "从容"
+    ],
+    "genres": [
+      "双语",
+      "纪实",
+      "人文"
+    ],
+    "pack_name": "bilingual_doc",
+    "pack_ids": [
+      "core_starter",
+      "bilingual_doc"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "en-US-AvaMultilingualNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "傍晚的厨房里飘出饭菜的香气，家人在桌边坐好，聊起今天各自遇到的小事。"
+  },
+  {
+    "voice_id": "reg_m_andrew_multi_33",
+    "name": "Andrew·多语种男声",
+    "description": "成年男声，多语种底模，中英文发音清晰，声线沉稳自然，适合双语纪实与人文旁白。",
+    "gender": "M",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh-en",
+    "is_narrator": true,
+    "timbre_tags": [
+      "多语种",
+      "沉稳",
+      "清晰"
+    ],
+    "persona_tags": [
+      "专业",
+      "理性",
+      "可靠"
+    ],
+    "genres": [
+      "双语",
+      "纪实",
+      "人文"
+    ],
+    "pack_name": "bilingual_doc",
+    "pack_ids": [
+      "core_starter",
+      "bilingual_doc"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "en-US-AndrewMultilingualNeural",
+    "pitch": "+0Hz",
+    "rate": "+0%",
+    "sample_text": "雨后的空气带着湿润的凉意，屋檐下的水珠落在石阶上，发出细碎而清晰的声响。"
+  },
+  {
+    "voice_id": "reg_m_yunxi_suspense_34",
+    "name": "云希·悬疑低语",
+    "description": "青年男声，二十五岁左右，云希底模轻微降调，语速稍缓，适合悬疑推理题材的低沉旁白。",
+    "gender": "M",
+    "age": "youth",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "低沉",
+      "磁性",
+      "克制"
+    ],
+    "persona_tags": [
+      "冷静",
+      "内敛",
+      "神秘"
+    ],
+    "genres": [
+      "悬疑",
+      "推理",
+      "现代"
+    ],
+    "pack_name": "suspense_mystery",
+    "pack_ids": [
+      "core_starter",
+      "suspense_mystery",
+      "narrator_core"
+    ],
+    "origin_type": "neural_seed",
+    "edge_voice": "zh-CN-YunxiNeural",
+    "pitch": "-4Hz",
+    "rate": "-4%",
+    "sample_text": "小镇的车站每天只有两班车，候车室里坐着几位乘客，安静地等待广播通知。"
+  }
+]

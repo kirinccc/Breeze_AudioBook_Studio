@@ -1,0 +1,3227 @@
+[
+  {
+    "voice_id": "reg_bc_narr_m_adult_7rt4p3juqf",
+    "cloud_voice_id": "voc_7rt4p3juqfh8",
+    "name": "博学守望者",
+    "description": "语速适中，音色温暖且充满诚挚感，能将严谨的知识转化为亲切的故事。适用于少儿科普读物、睡前故事旁白以及人文类纪录片解说。",
+    "gender": "M",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "温厚",
+      "饱满"
+    ],
+    "persona_tags": [
+      "温柔",
+      "稳重"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "core_starter",
+      "narrator_core"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "warm",
+      "sincere"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/a4/e6/a4e6ed19-2632-536c-a517-2b92ec257e98.mp3",
+    "sample_text": "清晨的阳光落在安静的街道上，行人沿着树荫慢慢走过路口，远处传来几声鸟鸣。"
+  },
+  {
+    "voice_id": "reg_bc_narr_m_adult_apskph6nyr",
+    "cloud_voice_id": "voc_apskph6nyrxs",
+    "name": "古物守望者",
+    "description": "声音低沉沙哑，节奏沉稳，透露出一种对手工艺极度专注的宁静感。适合用于工艺美术纪录片、博物馆导览以及沉浸式叙事作品。",
+    "gender": "M",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "细腻",
+      "圆润",
+      "低沉"
+    ],
+    "persona_tags": [
+      "温润",
+      "沉稳"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "core_starter",
+      "narrator_core"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "gentle",
+      "calm"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/c4/f1/c4f13d4e-908d-58bf-8a71-d941b39c867d.mp3",
+    "sample_text": "列车缓缓驶入站台，广播里传来平稳的报站声，旅客们提着行李依次走出车厢。"
+  },
+  {
+    "voice_id": "reg_bc_narr_m_adult_e8mm4wcstb",
+    "cloud_voice_id": "voc_e8mm4wcstb7t",
+    "name": "提灯译者",
+    "description": "语速慢条斯理，带有经典译制片的韵味，咬字讲究且富有节奏感。适用于外国文学朗读、学术纪录片解说及艺术类播客。",
+    "gender": "M",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "清冽",
+      "播音腔"
+    ],
+    "persona_tags": [
+      "儒雅",
+      "克制"
+    ],
+    "genres": [
+      "历史",
+      "都市"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "core_starter",
+      "narrator_core"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "refined",
+      "measured"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/c4/bd/c4bda687-e468-50f5-b9af-a20a681bba88.mp3",
+    "sample_text": "山谷里的风穿过树林，带着草木的气息，远处的河水沿着石滩缓缓流向远方。"
+  },
+  {
+    "voice_id": "reg_bc_narr_m_adult_ex57jykx5h",
+    "cloud_voice_id": "voc_ex57jykx5hhv",
+    "name": "长跑修行者",
+    "description": "中低音域平稳有力，呼吸匀称，展现出长跑者特有的坚韧与淡定。适合用于励志传记朗读、冥想引导或具有哲思深度的有声书旁白。",
+    "gender": "M",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "醇厚"
+    ],
+    "persona_tags": [
+      "稳重"
+    ],
+    "genres": [
+      "通用"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "core_starter",
+      "narrator_core"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "steady"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/ea/b4/eab45e92-85a2-5c15-99d2-5e7694a78990.mp3",
+    "sample_text": "傍晚的微风吹过庭院，桌上的茶水还带着一点余温，院墙外的灯光一盏盏亮了起来。"
+  },
+  {
+    "voice_id": "reg_bc_narr_m_youth_gc4nc5up6w",
+    "cloud_voice_id": "voc_gc4nc5up6w95",
+    "name": "青衿书生",
+    "description": "声线清脆舒朗，带有浓郁的书卷气与细腻的停顿感。适合文学作品朗读、深夜电台感悟以及青春题材的有声书旁白。",
+    "gender": "M",
+    "age": "youth",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "干脆",
+      "清冽",
+      "清脆"
+    ],
+    "persona_tags": [
+      "儒雅"
+    ],
+    "genres": [
+      "古风",
+      "轻小说"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "core_starter",
+      "narrator_core"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "articulate",
+      "refined"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/83/f1/83f14e05-d791-528e-b588-6ab396463e90.mp3",
+    "sample_text": "雨后的石板路映着天边的微光，街角的小店刚刚拉开门帘，空气里飘着淡淡的面香。"
+  },
+  {
+    "voice_id": "reg_bc_narr_m_youth_jx52yugbfs",
+    "cloud_voice_id": "voc_jx52yugbfsf3",
+    "name": "月下吟诵者",
+    "description": "声音饱满且富有节奏感，句间留白恰到好处，尾音带有悠长的余韵。适用于诗歌朗诵、情感类有声书旁白以及需要艺术感染力的纪录片叙事。",
+    "gender": "M",
+    "age": "youth",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "播音腔",
+      "饱满"
+    ],
+    "persona_tags": [
+      "克制"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "core_starter",
+      "narrator_core"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "rhythmic",
+      "measured"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/69/71/69714d90-8090-5e42-9f6a-b25b6c76aedc.mp3",
+    "sample_text": "秋日的午后格外安静，书架上的旧书整齐排列着，窗外的银杏叶正一片片落向地面。"
+  },
+  {
+    "voice_id": "reg_bc_narr_m_elder_k4nugra4uw",
+    "cloud_voice_id": "voc_k4nugra4uwte",
+    "name": "荒原守望者",
+    "description": "这位年迈男性的声音带有沙哑且饱经风霜的质感，其沉稳且略显疲惫的语调非常适合严肃文学旁白或游戏角色配音。",
+    "gender": "M",
+    "age": "elder",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "沙哑",
+      "醇厚"
+    ],
+    "persona_tags": [
+      "沧桑",
+      "稳重",
+      "沉稳"
+    ],
+    "genres": [
+      "通用"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "core_starter",
+      "narrator_core"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "weary",
+      "steady",
+      "reflective"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/ab/bc/abbc4850-1eaa-5b09-8bd1-c525a40f8b1b.mp3",
+    "sample_text": "夜晚的江面平静如镜，对岸的高楼倒映在水波之中，几艘货船沿着航道缓缓向前行进。"
+  },
+  {
+    "voice_id": "reg_bc_narr_m_adult_k7tz43q2yx",
+    "cloud_voice_id": "voc_k7tz43q2yxc2",
+    "name": "幕后独白者",
+    "description": "嗓音磁性且富有共鸣，语速沉稳，带有深厚的话剧舞台功底与戏剧张力。适用于文学名著朗读、电影旁白以及情感浓郁的叙事短片。",
+    "gender": "M",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "低沉",
+      "播音腔",
+      "磁性"
+    ],
+    "persona_tags": [
+      "威严",
+      "克制",
+      "沉稳"
+    ],
+    "genres": [
+      "通用"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "core_starter",
+      "narrator_core"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "authoritative",
+      "measured",
+      "reflective"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/f6/4e/f64e76fd-a62f-588e-91c0-c57b3634090a.mp3",
+    "sample_text": "图书馆的长桌边坐着几位读者，翻动纸页的声音轻轻响起，阳光从高窗斜斜洒在地面。"
+  },
+  {
+    "voice_id": "reg_bc_narr_f_elder_26baw8pafp",
+    "cloud_voice_id": "voc_26baw8pafpfq",
+    "name": "吴韵雅集",
+    "description": "这是一款带有深厚苏州评弹韵味的成熟女声，语速从容，吐字软糯。其独特的吴语调式让普通话朗读如同丝竹乐器般婉转，适合文学作品的叙事与艺术解说。",
+    "gender": "F",
+    "age": "elder",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "细腻",
+      "软糯"
+    ],
+    "persona_tags": [
+      "温润"
+    ],
+    "genres": [
+      "通用"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "core_starter",
+      "narrator_core"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "gentle",
+      "rhythmic"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/ce/f0/cef09315-4184-5cde-b9db-beff11978188.mp3",
+    "sample_text": "清晨的阳光落在安静的街道上，行人沿着树荫慢慢走过路口，远处传来几声鸟鸣。"
+  },
+  {
+    "voice_id": "reg_bc_narr_f_adult_3n4rhszjst",
+    "cloud_voice_id": "voc_3n4rhszjst3f",
+    "name": "青衿师语",
+    "description": "咬字讲究且慢条斯理，尾音收束柔和，在关键处带有自然的停顿，能瞬间平复听者情绪。适用于有声书朗读、教育类纪录片旁白以及儿童文学讲述。",
+    "gender": "F",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "细腻",
+      "干脆",
+      "播音腔"
+    ],
+    "persona_tags": [
+      "温润",
+      "冷峻",
+      "克制"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "core_starter",
+      "narrator_core"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "gentle",
+      "precise",
+      "measured"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/e6/d9/e6d927f5-bf87-5cd1-aa28-c0c14086d3be.mp3",
+    "sample_text": "列车缓缓驶入站台，广播里传来平稳的报站声，旅客们提着行李依次走出车厢。"
+  },
+  {
+    "voice_id": "reg_bc_narr_f_adult_4qg5a5sega",
+    "cloud_voice_id": "voc_4qg5a5segamf",
+    "name": "岁月回响",
+    "description": "嗓音沙哑沧桑，带有微妙的地域质感，叙述往事时语气平淡而真实。适用于纪录片旁白、怀旧题材故事或文学朗读。",
+    "gender": "F",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "沙哑",
+      "播音腔",
+      "干脆"
+    ],
+    "persona_tags": [
+      "沧桑",
+      "克制",
+      "冷峻"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "core_starter",
+      "narrator_core"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "weary",
+      "measured",
+      "precise"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/2d/c5/2dc500e5-12fb-59c9-a5db-c97381c35d5d.mp3",
+    "sample_text": "山谷里的风穿过树林，带着草木的气息，远处的河水沿着石滩缓缓流向远方。"
+  },
+  {
+    "voice_id": "reg_bc_narr_f_adult_5ut64y8vyh",
+    "cloud_voice_id": "voc_5ut64y8vyhzw",
+    "name": "素心雅韵",
+    "description": "音色清透如水，咬字极具韵致，能在耳边轻语与生动对白间自由切换。适用于高品质有声书、散文朗诵及情感类影视旁白。",
+    "gender": "F",
+    "age": "adult",
+    "category": "narrator",
+    "language": "zh",
+    "is_narrator": true,
+    "timbre_tags": [
+      "干脆",
+      "清冽",
+      "播音腔"
+    ],
+    "persona_tags": [
+      "儒雅",
+      "克制"
+    ],
+    "genres": [
+      "通用"
+    ],
+    "pack_name": "narrator_core",
+    "pack_ids": [
+      "core_starter",
+      "narrator_core"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "articulate",
+      "refined",
+      "measured"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/d3/56/d3569513-9ac5-57f7-8c3b-c2d8b0c1079a.mp3",
+    "sample_text": "傍晚的微风吹过庭院，桌上的茶水还带着一点余温，院墙外的灯光一盏盏亮了起来。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_youth_mmbkawdhpk",
+    "cloud_voice_id": "voc_mmbkawdhpk29",
+    "name": "晨光记录员",
+    "description": "音色清亮且富有活力，语速轻快，带有初入职场的兴奋感与真实感。适用于纪录片旁白、Vlog 叙事以及充满能量的视频配音场景。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮"
+    ],
+    "persona_tags": [
+      "开朗",
+      "元气"
+    ],
+    "genres": [
+      "历史",
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "bright",
+      "energetic"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/5f/a8/5fa85f20-f1d0-5605-998e-44c95e7292ef.mp3",
+    "sample_text": "雨后的石板路映着天边的微光，街角的小店刚刚拉开门帘，空气里飘着淡淡的面香。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_youth_s82r6hy73j",
+    "cloud_voice_id": "voc_s82r6hy73jkt",
+    "name": "守木匠心",
+    "description": "音色低沉温和，咬字圆润且节奏舒缓，流露出一种对工艺的虔诚与敬畏。适合用于艺术纪录片、传统文化解说或治愈系有声书。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "圆润",
+      "细腻",
+      "低沉"
+    ],
+    "persona_tags": [
+      "沉稳",
+      "温润"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "calm",
+      "gentle"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/62/16/62163a1b-6212-5597-b2d5-00cfde688ffe.mp3",
+    "sample_text": "秋日的午后格外安静，书架上的旧书整齐排列着，窗外的银杏叶正一片片落向地面。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_youth_534z3zu7d5",
+    "cloud_voice_id": "voc_534z3zu7d53k",
+    "name": "暖阳叙事者",
+    "description": "音质纯净且充满温度，语速平缓，介绍内容时娓娓道来，句尾轻落。适合公益活动主持、人文播客以及情感类故事旁白。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "温厚",
+      "饱满"
+    ],
+    "persona_tags": [
+      "温柔",
+      "稳重"
+    ],
+    "genres": [
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "podcast",
+    "cloud_tones": [
+      "warm",
+      "sincere"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/6e/47/6e47b784-5d4c-5907-a49e-6f45c3088d87.mp3",
+    "sample_text": "夜晚的江面平静如镜，对岸的高楼倒映在水波之中，几艘货船沿着航道缓缓向前行进。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_youth_esu8pgwqpj",
+    "cloud_voice_id": "voc_esu8pgwqpj9x",
+    "name": "实证记录者",
+    "description": "声音带有调查记者特有的疲惫感与严谨性，语速适中且吐字审慎。适合用于深度纪实播客、严肃新闻评论或具有写实感的影视旁白。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "播音腔"
+    ],
+    "persona_tags": [
+      "克制"
+    ],
+    "genres": [
+      "悬疑",
+      "历史",
+      "都市"
+    ],
+    "pack_name": "suspense_mystery",
+    "pack_ids": [
+      "core_starter",
+      "suspense_mystery"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "podcast",
+    "cloud_tones": [
+      "measured"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/a9/c8/a9c8fe89-a004-5ae1-90b3-7ec28510ef7d.mp3",
+    "sample_text": "图书馆的长桌边坐着几位读者，翻动纸页的声音轻轻响起，阳光从高窗斜斜洒在地面。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_youth_ff5cwuc33n",
+    "cloud_voice_id": "voc_ff5cwuc33n95",
+    "name": "山野领路人",
+    "description": "中音浑厚且发音清晰，具备极强的指令感与稳重感，在严谨的叙述中偶尔穿插轻松的幽默。适用于户外运动指南、专业技能教学或纪录片解说。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "醇厚"
+    ],
+    "persona_tags": [
+      "稳重"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "steady",
+      "compassionate"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/34/bd/34bdb0d5-3892-5686-a920-339238fd8081.mp3",
+    "sample_text": "清晨的阳光落在安静的街道上，行人沿着树荫慢慢走过路口，远处传来几声鸟鸣。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_youth_rgr8satyqp",
+    "cloud_voice_id": "voc_rgr8satyqpwh",
+    "name": "青葱电台",
+    "description": "音色清脆悦耳，带着少年特有的青涩与活力，语调自然且充满亲和力。适合校园题材广播、青春励志播客以及面向年轻群体的品牌解说。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "饱满",
+      "清脆"
+    ],
+    "persona_tags": [
+      "开朗",
+      "稳重"
+    ],
+    "genres": [
+      "轻小说",
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "podcast",
+    "cloud_tones": [
+      "bright",
+      "sincere"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/87/5e/875ea329-112c-59d9-9858-0d1f2bbef36d.mp3",
+    "sample_text": "列车缓缓驶入站台，广播里传来平稳的报站声，旅客们提着行李依次走出车厢。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_youth_su9dvcmknq",
+    "cloud_voice_id": "voc_su9dvcmknq8y",
+    "name": "破阵科普官",
+    "description": "声音清亮且富有节奏感，语速轻快，擅长以互动闯关的方式讲述科普知识。适用于少儿科普视频、互动教育课件以及充满趣味性的儿童故事。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮"
+    ],
+    "persona_tags": [
+      "开朗",
+      "元气"
+    ],
+    "genres": [
+      "通用"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "bright",
+      "energetic"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/e9/67/e967defe-d2c6-5740-a026-33af289d1d87.mp3",
+    "sample_text": "山谷里的风穿过树林，带着草木的气息，远处的河水沿着石滩缓缓流向远方。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_youth_vpvj6b47cv",
+    "cloud_voice_id": "voc_vpvj6b47cvys",
+    "name": "灵动行者",
+    "description": "声音清亮且语速轻快，带有强烈的好奇心与模仿韵味，能够自然融入地方方言的尾音。适用于旅游博主视频、文化科普解说以及生活方式类播客。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "清脆"
+    ],
+    "persona_tags": [
+      "开朗",
+      "俏皮"
+    ],
+    "genres": [
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "bright",
+      "playful"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/fc/cb/fccb921b-46f7-533f-9f70-a0b7f09a3056.mp3",
+    "sample_text": "傍晚的微风吹过庭院，桌上的茶水还带着一点余温，院墙外的灯光一盏盏亮了起来。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_youth_wk37myhn43",
+    "cloud_voice_id": "voc_wk37myhn43qy",
+    "name": "深夜读诗人",
+    "description": "这是一段极具书卷气的男声，语速平缓，带有温柔的气声，仿佛在灯下与老友交谈。它适合深夜电台、文学播客以及情感类节目的叙事配音。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "圆润",
+      "清冽",
+      "气声"
+    ],
+    "persona_tags": [
+      "沉稳",
+      "儒雅",
+      "温柔"
+    ],
+    "genres": [
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "podcast",
+    "cloud_tones": [
+      "calm",
+      "refined"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/8b/18/8b181286-9290-535d-9cd1-55b6c931a1d2.mp3",
+    "sample_text": "雨后的石板路映着天边的微光，街角的小店刚刚拉开门帘，空气里飘着淡淡的面香。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_youth_bxqk7g459n",
+    "cloud_voice_id": "voc_bxqk7g459nbz",
+    "name": "理科译者",
+    "description": "声音干净平稳，吐字如校对般精准，在严谨的叙述中带有微妙的冷幽默感。适合用于硬核科普视频、科技产品介绍以及需要逻辑感的旁白录制。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "醇厚"
+    ],
+    "persona_tags": [
+      "稳重"
+    ],
+    "genres": [
+      "通用"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "learning",
+    "cloud_tones": [
+      "steady"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/18/36/1836ce4a-5116-5bf7-9233-a3e4c9d7edac.mp3",
+    "sample_text": "秋日的午后格外安静，书架上的旧书整齐排列着，窗外的银杏叶正一片片落向地面。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_youth_mac5ybd5xp",
+    "cloud_voice_id": "voc_mac5ybd5xpn8",
+    "name": "星海引航者",
+    "description": "这是一款极具科幻感的中性声线，音色干净冷冽，带有独特的疏离感与隐约的善意。它精准捕捉了失忆导航员的逻辑感与情感迟疑，是科幻游戏和广播剧的可用于。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "干脆",
+      "醇厚"
+    ],
+    "persona_tags": [
+      "冷峻",
+      "稳重",
+      "疏离"
+    ],
+    "genres": [
+      "科幻"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "roleplay",
+    "cloud_tones": [
+      "precise",
+      "articulate",
+      "steady"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/0f/fd/0ffd55fb-9f10-5160-a2b5-11e28b4ee883.mp3",
+    "sample_text": "夜晚的江面平静如镜，对岸的高楼倒映在水波之中，几艘货船沿着航道缓缓向前行进。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_youth_rzuy48n64v",
+    "cloud_voice_id": "voc_rzuy48n64v8b",
+    "name": "落拓剑客",
+    "description": "低沉且带有磁性的男中音，胸腔共鸣丰富，语气中透着一种玩世不恭的慵懒与历经风霜的沉稳。适用于武侠游戏NPC、广播剧主角以及硬派叙事作品。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "细腻",
+      "干脆",
+      "播音腔"
+    ],
+    "persona_tags": [
+      "温润",
+      "克制",
+      "沉稳"
+    ],
+    "genres": [
+      "古风"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "core_starter",
+      "xianxia_cast"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "roleplay",
+    "cloud_tones": [
+      "gentle",
+      "articulate",
+      "measured"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/0f/46/0f46ff97-a4d3-502e-856d-170141e92277.mp3",
+    "sample_text": "图书馆的长桌边坐着几位读者，翻动纸页的声音轻轻响起，阳光从高窗斜斜洒在地面。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_youth_s5zwk2xqja",
+    "cloud_voice_id": "voc_s5zwk2xqja8j",
+    "name": "热血辩才",
+    "description": "声音清亮且语速较快，充满了理想主义的激情与力量。适合用于时事评论、青年文化播客或富有感染力的演讲对白。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "饱满"
+    ],
+    "persona_tags": [
+      "开朗",
+      "稳重"
+    ],
+    "genres": [
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "podcast",
+    "cloud_tones": [
+      "bright",
+      "sincere"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/ce/be/cebe8c8e-d609-5dc8-8021-1da01fc3a94f.mp3",
+    "sample_text": "清晨的阳光落在安静的街道上，行人沿着树荫慢慢走过路口，远处传来几声鸟鸣。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_youth_hnwm7q3fkt",
+    "cloud_voice_id": "voc_hnwm7q3fktna",
+    "name": "晨光讲解员",
+    "description": "这是一款充满活力与好奇心的年轻男声，音色清亮且语速较快，听起来非常真诚且富有感染力。它是科普短视频、博物馆导览或教育类内容的可用于。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "饱满"
+    ],
+    "persona_tags": [
+      "开朗",
+      "稳重"
+    ],
+    "genres": [
+      "通用"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "learning",
+    "cloud_tones": [
+      "bright",
+      "sincere"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/12/5d/125da0bf-fc77-5f3a-a021-1eace35d1269.mp3",
+    "sample_text": "列车缓缓驶入站台，广播里传来平稳的报站声，旅客们提着行李依次走出车厢。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_youth_tju85c6ur7",
+    "cloud_voice_id": "voc_tju85c6ur73e",
+    "name": "睿智观察者",
+    "description": "声音中音干净且充满效率感，语速较快，逻辑条理分明。适合科技产品分析、商业评论以及专业领域的知识解说。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "干脆"
+    ],
+    "persona_tags": [
+      "元气",
+      "冷峻"
+    ],
+    "genres": [
+      "通用"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "learning",
+    "cloud_tones": [
+      "energetic",
+      "precise"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/b8/75/b8758e9e-7d0a-5f5c-8674-7d79d483fb3f.mp3",
+    "sample_text": "山谷里的风穿过树林，带着草木的气息，远处的河水沿着石滩缓缓流向远方。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_youth_wuwu3ckdfe",
+    "cloud_voice_id": "voc_wuwu3ckdfe4q",
+    "name": "云端播报员",
+    "description": "字正腔圆，中音磁性且从容，自带一种权威感与安心感。适用于公共空间广播模拟、专业解说、企业宣传片以及高端服务类引导音。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "圆润",
+      "磁性"
+    ],
+    "persona_tags": [
+      "沉稳"
+    ],
+    "genres": [
+      "通用"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "support-agents",
+    "cloud_tones": [
+      "calm",
+      "compassionate"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/90/00/90002e8f-159b-5ab2-afd7-ee0b84308f4d.mp3",
+    "sample_text": "傍晚的微风吹过庭院，桌上的茶水还带着一点余温，院墙外的灯光一盏盏亮了起来。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_youth_2z7zu82z2e",
+    "cloud_voice_id": "voc_2z7zu82z2eu3",
+    "name": "林间漫语者",
+    "description": "这款音色呈现出一种在篝火旁闲聊的松弛感，语速缓慢且句尾悠长。它适合用于露营短视频、户外生活纪录片或治愈系电台的旁白录制。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "圆润"
+    ],
+    "persona_tags": [
+      "沉稳"
+    ],
+    "genres": [
+      "历史",
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "wellness",
+    "cloud_tones": [
+      "calm"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/32/c8/32c8e10a-a306-5386-9670-696a4d2c76a5.mp3",
+    "sample_text": "雨后的石板路映着天边的微光，街角的小店刚刚拉开门帘，空气里飘着淡淡的面香。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_youth_k68t5ru8td",
+    "cloud_voice_id": "voc_k68t5ru8tdv9",
+    "name": "元气小助手",
+    "description": "音色清亮，语速敏捷，擅长运用网络用语，自带亲和力与幽默感。适合游戏NPC对白、智能助理语音以及现代风格的商业短视频。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "清脆"
+    ],
+    "persona_tags": [
+      "开朗",
+      "俏皮",
+      "元气"
+    ],
+    "genres": [
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "support-agents",
+    "cloud_tones": [
+      "bright",
+      "playful"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/f6/32/f6329ccc-5bb0-5032-811b-19f8294dd3dc.mp3",
+    "sample_text": "秋日的午后格外安静，书架上的旧书整齐排列着，窗外的银杏叶正一片片落向地面。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_adult_rn32xwye9b",
+    "cloud_voice_id": "voc_rn32xwye9bsm",
+    "name": "闽南儒雅书生",
+    "description": "嗓音沉稳且富有书卷气，在标准普通话中自然流露出一抹闽南韵味。这种从容不迫的语速适合人文纪录片、方言文化讲解以及深度文学作品的录制。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "播音腔",
+      "圆润"
+    ],
+    "persona_tags": [
+      "克制",
+      "沉稳",
+      "儒雅"
+    ],
+    "genres": [
+      "古风",
+      "历史"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "core_starter",
+      "xianxia_cast"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "measured",
+      "calm"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/1d/49/1d497b82-71a2-5f00-abbe-60cd637d691e.mp3",
+    "sample_text": "夜晚的江面平静如镜，对岸的高楼倒映在水波之中，几艘货船沿着航道缓缓向前行进。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_adult_vt8smccjku",
+    "cloud_voice_id": "voc_vt8smccjkuuq",
+    "name": "旷野牧歌",
+    "description": "嗓音宽厚并带有独特的风沙质感，语速平淡而从容，仿佛在广袤草原上低声诉说往事。适用于人文纪录片旁白、文学作品朗读及自然纪实类短片。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "沙哑",
+      "清冽"
+    ],
+    "persona_tags": [
+      "沧桑",
+      "儒雅"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "weary",
+      "refined"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/de/c4/dec40bf2-9035-5bed-8b04-4433748450d2.mp3",
+    "sample_text": "图书馆的长桌边坐着几位读者，翻动纸页的声音轻轻响起，阳光从高窗斜斜洒在地面。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_middle_xhfrasjwjg",
+    "cloud_voice_id": "voc_xhfrasjwjgad",
+    "name": "麦田",
+    "description": "温柔而深沉的中年男声，语速舒缓且富有节奏感，非常适合文学朗诵与抒情散文旁白。",
+    "gender": "M",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "温厚",
+      "饱满"
+    ],
+    "persona_tags": [
+      "温柔",
+      "稳重",
+      "沉稳"
+    ],
+    "genres": [
+      "通用"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "warm",
+      "sincere",
+      "reflective"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/45/5b/455bc364-214a-540c-b1cd-2b8563905ddc.mp3",
+    "sample_text": "清晨的阳光落在安静的街道上，行人沿着树荫慢慢走过路口，远处传来几声鸟鸣。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_adult_y74wqren57",
+    "cloud_voice_id": "voc_y74wqren57gx",
+    "name": "儒雅老夫子",
+    "description": "声音温厚且吐字清晰，带有退休教师特有的耐心与慈爱感，读句节奏分明且富有韵味。适用于儿童文学朗读、国学经典诵读及各类具有教育意义的故事旁白。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "温厚"
+    ],
+    "persona_tags": [
+      "温柔",
+      "儒雅"
+    ],
+    "genres": [
+      "通用"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "warm"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/8a/37/8a37da2d-8a19-5b03-9e20-da2edd83f8e2.mp3",
+    "sample_text": "列车缓缓驶入站台，广播里传来平稳的报站声，旅客们提着行李依次走出车厢。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_adult_zbggdxky3y",
+    "cloud_voice_id": "voc_zbggdxky3yu3",
+    "name": "深夜观察者",
+    "description": "中低音色中带着一丝疲惫的气声，吐字清晰且信息密度高，呈现出一种冷静观察的职业感。适用于深度报道解说、纪实文学旁白或都市题材的内心独白。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "沙哑",
+      "醇厚",
+      "气声"
+    ],
+    "persona_tags": [
+      "沧桑",
+      "稳重"
+    ],
+    "genres": [
+      "历史",
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "weary",
+      "steady"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/e3/41/e341a74f-ca38-5066-a077-4702ba355d2d.mp3",
+    "sample_text": "山谷里的风穿过树林，带着草木的气息，远处的河水沿着石滩缓缓流向远方。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_adult_zhsqg74m59",
+    "cloud_voice_id": "voc_zhsqg74m596e",
+    "name": "暗夜低语者",
+    "description": "嗓音低沉且带有微弱的气声，节奏压得很慢，句尾下沉，营造出极强的悬疑与压抑感。专为推理小说、惊悚广播剧和悬疑类视频解说而设计。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "圆润",
+      "低沉",
+      "气声"
+    ],
+    "persona_tags": [
+      "沉稳"
+    ],
+    "genres": [
+      "悬疑"
+    ],
+    "pack_name": "suspense_mystery",
+    "pack_ids": [
+      "core_starter",
+      "suspense_mystery"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "calm",
+      "urgent"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/c4/db/c4dbd1a9-c840-5cbd-839e-80b59343ed1e.mp3",
+    "sample_text": "傍晚的微风吹过庭院，桌上的茶水还带着一点余温，院墙外的灯光一盏盏亮了起来。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_adult_mtb2gb2f56",
+    "cloud_voice_id": "voc_mtb2gb2f565z",
+    "name": "深海低语者",
+    "description": "气息深沉且质地柔韧，语速缓慢，句间留白充满悬疑感。适用于惊悚片预告、悬疑剧集对白及具有压迫感的叙事声音创作。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "圆润",
+      "低沉",
+      "醇厚"
+    ],
+    "persona_tags": [
+      "沉稳",
+      "威严",
+      "稳重"
+    ],
+    "genres": [
+      "悬疑"
+    ],
+    "pack_name": "suspense_mystery",
+    "pack_ids": [
+      "core_starter",
+      "suspense_mystery"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "cinematic",
+    "cloud_tones": [
+      "calm",
+      "authoritative",
+      "steady"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/61/5f/615fa79f-cc14-5279-a4bb-ac9da953167f.mp3",
+    "sample_text": "雨后的石板路映着天边的微光，街角的小店刚刚拉开门帘，空气里飘着淡淡的面香。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_middle_q8d8a99gxa",
+    "cloud_voice_id": "voc_q8d8a99gxa7f",
+    "name": "星舰指挥官",
+    "description": "沉稳有力的中年男性音色，吐字清晰且富有威严感。适用于科幻电影预告片、军事题材游戏对白以及高压环境下的叙事旁白。",
+    "gender": "M",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "低沉",
+      "圆润",
+      "干脆"
+    ],
+    "persona_tags": [
+      "威严",
+      "沉稳"
+    ],
+    "genres": [
+      "科幻"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "cinematic",
+    "cloud_tones": [
+      "authoritative",
+      "calm",
+      "articulate"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/9f/a8/9fa8218f-2b3b-555d-ae89-1f323f19c0fd.mp3",
+    "sample_text": "秋日的午后格外安静，书架上的旧书整齐排列着，窗外的银杏叶正一片片落向地面。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_adult_uy3szb25fr",
+    "cloud_voice_id": "voc_uy3szb25frwy",
+    "name": "深渊观察者",
+    "description": "共鸣深沉且语速平稳，声音中蕴含着不容置疑的权威感与隐约的危机信号。适用于犯罪悬疑剧预告片、硬核纪录片解说以及沉浸式剧本杀的旁白引导。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "低沉",
+      "醇厚"
+    ],
+    "persona_tags": [
+      "威严",
+      "稳重"
+    ],
+    "genres": [
+      "悬疑",
+      "历史"
+    ],
+    "pack_name": "suspense_mystery",
+    "pack_ids": [
+      "core_starter",
+      "suspense_mystery"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "cinematic",
+    "cloud_tones": [
+      "authoritative",
+      "urgent",
+      "steady"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/94/07/94079081-b959-5f85-ad4c-6ba37d8f7abd.mp3",
+    "sample_text": "夜晚的江面平静如镜，对岸的高楼倒映在水波之中，几艘货船沿着航道缓缓向前行进。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_adult_em9myuauhc",
+    "cloud_voice_id": "voc_em9myuauhc6m",
+    "name": "暖心讲书人",
+    "description": "中音温和且常带笑意，语气中透着对听众的关爱，擅长通过生动的互动感吸引注意力。适合用于儿童绘本、睡前故事以及家庭教育类音频内容。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "细腻",
+      "清亮"
+    ],
+    "persona_tags": [
+      "温润",
+      "开朗"
+    ],
+    "genres": [
+      "通用"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "gentle",
+      "bright",
+      "compassionate"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/9a/42/9a424f34-1655-552b-8f19-2cd0dc08c371.mp3",
+    "sample_text": "图书馆的长桌边坐着几位读者，翻动纸页的声音轻轻响起，阳光从高窗斜斜洒在地面。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_adult_jyaht7vcv5",
+    "cloud_voice_id": "voc_jyaht7vcv5z3",
+    "name": "京城百事通",
+    "description": "嗓音浑厚且充满活力，语速轻快，自带相声般的节奏感与幽默感。适用于旅游导览、民俗文化视频以及富有趣味性的历史科普解说。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清脆",
+      "清亮"
+    ],
+    "persona_tags": [
+      "俏皮",
+      "元气"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "playful",
+      "energetic"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/18/dc/18dc07e6-9f38-5ac9-a641-667383d51fc7.mp3",
+    "sample_text": "清晨的阳光落在安静的街道上，行人沿着树荫慢慢走过路口，远处传来几声鸟鸣。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_adult_q3ujeuupz8",
+    "cloud_voice_id": "voc_q3ujeuupz8eg",
+    "name": "晨间活力主播",
+    "description": "音量洪亮、节奏紧凑，充满了清晨的活力与幽默感。是早间新闻播报、交通广播以及脱口秀播客主持的自然选择。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮"
+    ],
+    "persona_tags": [
+      "元气"
+    ],
+    "genres": [
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "podcast",
+    "cloud_tones": [
+      "energetic"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/fc/c9/fcc93922-af20-53dd-aa76-5a65bd60a990.mp3",
+    "sample_text": "列车缓缓驶入站台，广播里传来平稳的报站声，旅客们提着行李依次走出车厢。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_adult_tyg794yfwv",
+    "cloud_voice_id": "voc_tyg794yfwv4r",
+    "name": "岁月教头",
+    "description": "声音沙哑且富有磁性，语速缓慢，每一个停顿都充满了情感的重量。适合用于纪录片、回忆录以及充满人文关怀的故事叙述。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "播音腔",
+      "低沉",
+      "沙哑"
+    ],
+    "persona_tags": [
+      "克制",
+      "威严"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "measured",
+      "authoritative"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/be/17/be176759-a39c-59c0-abf2-392adfedc750.mp3",
+    "sample_text": "山谷里的风穿过树林，带着草木的气息，远处的河水沿着石滩缓缓流向远方。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_adult_u8xu2qqqts",
+    "cloud_voice_id": "voc_u8xu2qqqts8f",
+    "name": "砚边沉思者",
+    "description": "声音低沉缓慢且富有分量，咬字如落纸般有力，展现出一种深思熟虑的权威感。适用于深度时事评论、人文纪录片旁白以及高端商业播客的主持与解说。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "圆润",
+      "播音腔",
+      "低沉"
+    ],
+    "persona_tags": [
+      "沉稳",
+      "克制",
+      "威严"
+    ],
+    "genres": [
+      "历史",
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "podcast",
+    "cloud_tones": [
+      "calm",
+      "measured",
+      "authoritative"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/17/f9/17f9910a-50a9-5d84-baff-c88293188cc0.mp3",
+    "sample_text": "傍晚的微风吹过庭院，桌上的茶水还带着一点余温，院墙外的灯光一盏盏亮了起来。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_adult_2gz8zfn5tf",
+    "cloud_voice_id": "voc_2gz8zfn5tft8",
+    "name": "睿智职场先锋",
+    "description": "声音沉稳且极具逻辑感，吐字清晰有力，展现出资深顾问般的专业气场。适用于商业报告解说、知识付费课程以及企业宣传片的旁白录制。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "干脆"
+    ],
+    "persona_tags": [
+      "冷峻",
+      "沉稳"
+    ],
+    "genres": [
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "learning",
+    "cloud_tones": [
+      "precise"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/dd/a9/dda9f365-c7c4-513a-a787-77f933becdc1.mp3",
+    "sample_text": "雨后的石板路映着天边的微光，街角的小店刚刚拉开门帘，空气里飘着淡淡的面香。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_adult_jme6p63e3c",
+    "cloud_voice_id": "voc_jme6p63e3c4a",
+    "name": "丹田古韵",
+    "description": "声音低缓且富有底气，字里行间透着一种由内而外的定力与智慧。适合传统文化教学、冥想引导或历史题材的故事旁白。",
+    "gender": "M",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "圆润",
+      "播音腔"
+    ],
+    "persona_tags": [
+      "沉稳",
+      "克制"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "learning",
+    "cloud_tones": [
+      "calm",
+      "measured"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/97/b7/97b73b90-b24c-5e14-9d5f-4faa69e1519d.mp3",
+    "sample_text": "秋日的午后格外安静，书架上的旧书整齐排列着，窗外的银杏叶正一片片落向地面。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_youth_a9qfvny3tu",
+    "cloud_voice_id": "voc_a9qfvny3tuky",
+    "name": "韧性逐风者",
+    "description": "音色清爽利落，呼吸平稳有力，在平静的叙述中蕴含着坚韧的意志感。适合运动品牌宣传、个人成长纪录片旁白以及励志类故事叙述。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "圆润"
+    ],
+    "persona_tags": [
+      "元气",
+      "沉稳"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "energetic",
+      "calm"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/f3/d9/f3d96e73-1e15-52d8-a093-7610e048f9a5.mp3",
+    "sample_text": "夜晚的江面平静如镜，对岸的高楼倒映在水波之中，几艘货船沿着航道缓缓向前行进。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_youth_dzumjsqzf9",
+    "cloud_voice_id": "voc_dzumjsqzf948",
+    "name": "素言叙事",
+    "description": "去除了传统播音腔的矫饰，声音干净利落且情绪内敛，在平实的叙述中蕴含着动人的力量。适用于现代文学有声书、纪实文学旁白及情感类播客。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "干脆",
+      "播音腔"
+    ],
+    "persona_tags": [
+      "冷峻",
+      "克制"
+    ],
+    "genres": [
+      "历史",
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "precise",
+      "measured"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/3f/25/3f2582f0-b003-5575-96b6-60a7515a1919.mp3",
+    "sample_text": "图书馆的长桌边坐着几位读者，翻动纸页的声音轻轻响起，阳光从高窗斜斜洒在地面。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_youth_ej2duvwkwd",
+    "cloud_voice_id": "voc_ej2duvwkwdj7",
+    "name": "锐意播报员",
+    "description": "声音明亮且充满活力，语速快而节奏分明，展现出职场女性的干练与自信。适合用于体育赛事解说、现场新闻报道以及节奏感强的视频旁白。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "干脆"
+    ],
+    "persona_tags": [
+      "开朗",
+      "元气",
+      "冷峻"
+    ],
+    "genres": [
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "bright",
+      "energetic",
+      "precise"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/98/4b/984ba151-7000-52e7-b49c-779476ddc886.mp3",
+    "sample_text": "清晨的阳光落在安静的街道上，行人沿着树荫慢慢走过路口，远处传来几声鸟鸣。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_youth_hk85vz6x4j",
+    "cloud_voice_id": "voc_hk85vz6x4j73",
+    "name": "砺行者旁白",
+    "description": "声音稳健且富有推进感，节奏如同鼓点般有力，句尾带有轻微的上扬，充满对生命的敬意。适合用于体育纪录片解说、励志人物传记或品牌宣传片的叙事。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "醇厚"
+    ],
+    "persona_tags": [
+      "稳重"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "steady"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/15/4a/154aad02-6013-5ead-b44b-09288a9e87fa.mp3",
+    "sample_text": "列车缓缓驶入站台，广播里传来平稳的报站声，旅客们提着行李依次走出车厢。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_youth_nzxhjaxm6h",
+    "cloud_voice_id": "voc_nzxhjaxm6h59",
+    "name": "街头追风少女",
+    "description": "声音清亮且语速明快，语气随意自然，充满街头时尚感。适用于极限运动视频、潮流生活Vlog以及针对年轻受众的叙事配音。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "圆润"
+    ],
+    "persona_tags": [
+      "开朗"
+    ],
+    "genres": [
+      "轻小说",
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "bright",
+      "friendly"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/de/c2/dec2f67b-5b8b-5c8c-9c4d-1fa9ac32d9dd.mp3",
+    "sample_text": "山谷里的风穿过树林，带着草木的气息，远处的河水沿着石滩缓缓流向远方。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_youth_pczdutjax3",
+    "cloud_voice_id": "voc_pczdutjax3bc",
+    "name": "实录观察者",
+    "description": "中低音色略带沙哑，语速平稳且不带主观煽情，展现出一种客观、真实的力量感。适用于纪录片旁白、深度新闻报道、纪实短视频以及人文类解说。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "醇厚",
+      "饱满",
+      "沙哑"
+    ],
+    "persona_tags": [
+      "稳重"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "steady",
+      "sincere"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/ec/87/ec87e69a-a535-5a3f-b939-87e0b2df05e2.mp3",
+    "sample_text": "傍晚的微风吹过庭院，桌上的茶水还带着一点余温，院墙外的灯光一盏盏亮了起来。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_youth_vgqhwwajjj",
+    "cloud_voice_id": "voc_vgqhwwajjjht",
+    "name": "月下织梦人",
+    "description": "音色圆润轻盈，语速缓慢且富有韵律感，仿佛在耳畔轻声细语。适合绘本朗读、冥想引导以及儿童睡前故事的叙述。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "温厚",
+      "细腻",
+      "圆润"
+    ],
+    "persona_tags": [
+      "温柔",
+      "温润"
+    ],
+    "genres": [
+      "通用"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "warm",
+      "gentle"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/31/f7/31f730aa-974d-5ca7-a211-ab68be4f2e01.mp3",
+    "sample_text": "雨后的石板路映着天边的微光，街角的小店刚刚拉开门帘，空气里飘着淡淡的面香。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_youth_w2bhss9s5t",
+    "cloud_voice_id": "voc_w2bhss9s5tve",
+    "name": "稚心小老师",
+    "description": "语速轻快且尾音略微上扬，充满朝气与亲和力。适用于儿童绘本朗读、幼儿教育课件以及带有生活气息的故事旁白。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮"
+    ],
+    "persona_tags": [
+      "元气"
+    ],
+    "genres": [
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "energetic"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/56/5e/565e7088-cdc3-55cf-a0ef-513431c2e679.mp3",
+    "sample_text": "秋日的午后格外安静，书架上的旧书整齐排列着，窗外的银杏叶正一片片落向地面。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_youth_6m5afwkrtt",
+    "cloud_voice_id": "voc_6m5afwkrttwr",
+    "name": "海边寄信人",
+    "description": "音色清亮偏薄，带有自然的语调起伏，能够精准捕捉青春回忆中的轻快与感伤。适合用于电影预告片独白、情感类短视频以及青春题材的叙事旁白。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "细腻"
+    ],
+    "persona_tags": [
+      "开朗",
+      "温润",
+      "沉稳"
+    ],
+    "genres": [
+      "历史",
+      "轻小说"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "cinematic",
+    "cloud_tones": [
+      "bright",
+      "gentle",
+      "reflective"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/fa/fb/fafb332f-4602-5841-a820-a79683c9686e.mp3",
+    "sample_text": "夜晚的江面平静如镜，对岸的高楼倒映在水波之中，几艘货船沿着航道缓缓向前行进。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_youth_e7c696x3zt",
+    "cloud_voice_id": "voc_e7c696x3ztvr",
+    "name": "迷雾恋人",
+    "description": "嗓音低柔细腻，带有独特的喉音共鸣，在温柔的呢喃中巧妙地隐藏着冷峻的警告感。适用于悬疑剧广播剧、情感类短视频及电影预告片。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "细腻",
+      "温厚"
+    ],
+    "persona_tags": [
+      "温润",
+      "温柔",
+      "冷峻"
+    ],
+    "genres": [
+      "悬疑"
+    ],
+    "pack_name": "suspense_mystery",
+    "pack_ids": [
+      "core_starter",
+      "suspense_mystery"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "cinematic",
+    "cloud_tones": [
+      "gentle",
+      "warm",
+      "urgent"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/f6/07/f607b8d0-9937-5845-83b0-07531f1f44ef.mp3",
+    "sample_text": "图书馆的长桌边坐着几位读者，翻动纸页的声音轻轻响起，阳光从高窗斜斜洒在地面。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_youth_q3z2pba44s",
+    "cloud_voice_id": "voc_q3z2pba44sf2",
+    "name": "幽微叙述者",
+    "description": "声音贴近且带有细腻的气声，平静中隐藏着敏锐的情绪波动，极具张力。适用于悬疑小说旁白、心理惊悚片预告或沉浸式广播剧。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "干脆",
+      "播音腔",
+      "温厚"
+    ],
+    "persona_tags": [
+      "克制",
+      "温柔"
+    ],
+    "genres": [
+      "悬疑"
+    ],
+    "pack_name": "suspense_mystery",
+    "pack_ids": [
+      "core_starter",
+      "suspense_mystery"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "cinematic",
+    "cloud_tones": [
+      "articulate",
+      "measured",
+      "warm"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/7f/52/7f52f17c-92e0-5f94-a39e-44b229cda45c.mp3",
+    "sample_text": "清晨的阳光落在安静的街道上，行人沿着树荫慢慢走过路口，远处传来几声鸟鸣。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_youth_aa7uskxy3q",
+    "cloud_voice_id": "voc_aa7uskxy3qjb",
+    "name": "清晨诵诗人",
+    "description": "音色纯净且充满朝气，语调中带着文学社成员特有的认真与细腻。适合用于青春题材的短片配音、抒情诗歌朗诵以及文学类音频节目的录制。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "干脆",
+      "饱满",
+      "细腻"
+    ],
+    "persona_tags": [
+      "稳重"
+    ],
+    "genres": [
+      "轻小说"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "articulate",
+      "sincere"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/72/0e/720eb92a-3c4e-58c5-9701-66b0f1117448.mp3",
+    "sample_text": "列车缓缓驶入站台，广播里传来平稳的报站声，旅客们提着行李依次走出车厢。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_youth_kgj4fsfnqm",
+    "cloud_voice_id": "voc_kgj4fsfnqmf4",
+    "name": "灵动旅人",
+    "description": "声音明亮且语速轻快，字里行间透着掩饰不住的兴奋感。适合旅游Vlog视频配音、生活方式分享以及充满好奇心的角色独白。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮"
+    ],
+    "persona_tags": [
+      "开朗",
+      "元气"
+    ],
+    "genres": [
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "bright",
+      "energetic"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/f8/1f/f81fa3be-b89c-5b35-ba72-fc0526e61f29.mp3",
+    "sample_text": "山谷里的风穿过树林，带着草木的气息，远处的河水沿着石滩缓缓流向远方。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_youth_xb3zjqcmwp",
+    "cloud_voice_id": "voc_xb3zjqcmwp44",
+    "name": "晨曦讲解员",
+    "description": "充满活力且语速明快的女性声音，带有真诚的亲和力与自然的语尾上扬。适用于博物馆导览、教育科普视频以及充满朝气的品牌介绍。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮"
+    ],
+    "persona_tags": [
+      "开朗",
+      "元气"
+    ],
+    "genres": [
+      "通用"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "bright",
+      "energetic"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/b4/a5/b4a5d60d-41bc-5b14-a8d5-06023a64361a.mp3",
+    "sample_text": "傍晚的微风吹过庭院，桌上的茶水还带着一点余温，院墙外的灯光一盏盏亮了起来。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_youth_4fcdc882gy",
+    "cloud_voice_id": "voc_4fcdc882gyps",
+    "name": "冷面铁捕",
+    "description": "中低音区扎实有力，语速利落且带有不容置疑的权威感，在严厉中偶尔流露出一丝隐秘的柔情。专为古风互动剧情、游戏对白及武侠广播剧设计。",
+    "gender": "F",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "低沉",
+      "干脆",
+      "圆润"
+    ],
+    "persona_tags": [
+      "威严",
+      "冷峻",
+      "开朗"
+    ],
+    "genres": [
+      "古风"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "core_starter",
+      "xianxia_cast"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "roleplay",
+    "cloud_tones": [
+      "authoritative",
+      "precise",
+      "friendly"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/23/c9/23c95c3a-b3a6-556f-8c54-4793c73bdfb5.mp3",
+    "sample_text": "雨后的石板路映着天边的微光，街角的小店刚刚拉开门帘，空气里飘着淡淡的面香。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_adult_hvywk9x6hg",
+    "cloud_voice_id": "voc_hvywk9x6hgd8",
+    "name": "墨香守卷人",
+    "description": "音色极轻且带有丰富的气声，如同在古籍库房中轻声细语，充满呵护感。适用于博物馆导览、历史纪录片或高品质有声书的静谧片段。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "细腻",
+      "温厚",
+      "气声"
+    ],
+    "persona_tags": [
+      "温润",
+      "温柔"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "gentle",
+      "warm"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/98/b6/98b6b4c6-5580-5d6f-9a3b-eb16743204d8.mp3",
+    "sample_text": "秋日的午后格外安静，书架上的旧书整齐排列着，窗外的银杏叶正一片片落向地面。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_middle_uau56gn9f8",
+    "cloud_voice_id": "voc_uau56gn9f894",
+    "name": "书香守望者",
+    "description": "温润如玉的中年女声，咬字清晰且语速适中，语气中透着耐心与高雅的品味。适合儿童文学朗读、绘本故事旁白以及温情类的纪录片解说。",
+    "gender": "F",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "温厚",
+      "干脆"
+    ],
+    "persona_tags": [
+      "温柔",
+      "温润"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "warm",
+      "articulate"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/e5/49/e549e01f-e7b9-55d4-81ad-18040d275845.mp3",
+    "sample_text": "夜晚的江面平静如镜，对岸的高楼倒映在水波之中，几艘货船沿着航道缓缓向前行进。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_adult_ynfyjw6yrv",
+    "cloud_voice_id": "voc_ynfyjw6yrv7p",
+    "name": "雅致述评人",
+    "description": "音色温润如玉，语速平缓且用词考究，在冷静的叙述中偶尔穿插灵动的俏皮感。是文化类节目、深度有声书旁白及艺术解说的可用于。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "温厚",
+      "清冽",
+      "圆润"
+    ],
+    "persona_tags": [
+      "温柔",
+      "儒雅",
+      "沉稳"
+    ],
+    "genres": [
+      "通用"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "warm",
+      "refined",
+      "calm"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/f2/a4/f2a4374e-52d5-5418-9697-441476f1562a.mp3",
+    "sample_text": "图书馆的长桌边坐着几位读者，翻动纸页的声音轻轻响起，阳光从高窗斜斜洒在地面。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_adult_3nw7zw44cx",
+    "cloud_voice_id": "voc_3nw7zw44cxek",
+    "name": "青史执笔人",
+    "description": "声音清冷且极具穿透力，咬字锋利利落，透出一种洞悉宫廷暗流的审视感。适合古装影视预告、历史纪录片旁白或悬疑剧情解说。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "圆润",
+      "干脆"
+    ],
+    "persona_tags": [
+      "沉稳",
+      "冷峻",
+      "清冷"
+    ],
+    "genres": [
+      "古风",
+      "悬疑",
+      "历史"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "core_starter",
+      "xianxia_cast"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "cinematic",
+    "cloud_tones": [
+      "calm",
+      "precise",
+      "articulate"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/b2/0b/b20b405e-eb5c-5f7d-9f0e-83b20fc3fc4c.mp3",
+    "sample_text": "清晨的阳光落在安静的街道上，行人沿着树荫慢慢走过路口，远处传来几声鸟鸣。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_adult_4sbruew3tg",
+    "cloud_voice_id": "voc_4sbruew3tg84",
+    "name": "律政辩护者",
+    "description": "这款音色展现了中高音域的清亮与坚韧，语速适中且吐字清晰，带有职业律师的理智感。适合用于影视剧法庭独白、职场剧对白以及需要传达复杂情感的叙事类作品。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "圆润",
+      "干脆",
+      "醇厚"
+    ],
+    "persona_tags": [
+      "沉稳",
+      "稳重"
+    ],
+    "genres": [
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "cinematic",
+    "cloud_tones": [
+      "calm",
+      "articulate",
+      "steady"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/56/9a/569a1257-6257-517e-93fa-092546a95700.mp3",
+    "sample_text": "列车缓缓驶入站台，广播里传来平稳的报站声，旅客们提着行李依次走出车厢。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_adult_bep9kqd3en",
+    "cloud_voice_id": "voc_bep9kqd3enwb",
+    "name": "旷野守望者",
+    "description": "声线厚实且富有磁性，具备极佳的气息控制力与开阔的共鸣感。适合用于自然纪录片、史诗感电影预告片以及具有宏大叙事背景的品牌宣传片。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "干脆",
+      "醇厚",
+      "低沉"
+    ],
+    "persona_tags": [
+      "稳重",
+      "威严"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "cinematic",
+    "cloud_tones": [
+      "articulate",
+      "steady",
+      "authoritative"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/f1/38/f1386eea-fe30-5735-95a5-36cc18846240.mp3",
+    "sample_text": "山谷里的风穿过树林，带着草木的气息，远处的河水沿着石滩缓缓流向远方。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_adult_fhmw5hyjme",
+    "cloud_voice_id": "voc_fhmw5hyjme3p",
+    "name": "寒蝉密语者",
+    "description": "清冷的中音质感，字头锋利且收尾干净，在平静的叙述中压抑着紧迫感与历史厚重感。适合用于谍战剧预告片、悬疑小说旁白或历史纪录片。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "圆润",
+      "干脆"
+    ],
+    "persona_tags": [
+      "沉稳",
+      "清冷"
+    ],
+    "genres": [
+      "悬疑",
+      "历史"
+    ],
+    "pack_name": "suspense_mystery",
+    "pack_ids": [
+      "core_starter",
+      "suspense_mystery"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "cinematic",
+    "cloud_tones": [
+      "calm",
+      "urgent",
+      "articulate"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/ef/f2/eff25190-6579-5be4-829d-bc07b9c21be8.mp3",
+    "sample_text": "傍晚的微风吹过庭院，桌上的茶水还带着一点余温，院墙外的灯光一盏盏亮了起来。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_adult_hgdphrtghc",
+    "cloud_voice_id": "voc_hgdphrtghcq2",
+    "name": "寒霜医者",
+    "description": "这款音色展现出极高的专业度与克制的情绪，语速利落且咬字极其精准。它适合用于医疗题材的影视预告、严谨的职场剧对白或具有压迫感的悬疑剧本叙事。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "干脆",
+      "圆润"
+    ],
+    "persona_tags": [
+      "冷峻",
+      "沉稳",
+      "克制"
+    ],
+    "genres": [
+      "悬疑",
+      "都市"
+    ],
+    "pack_name": "suspense_mystery",
+    "pack_ids": [
+      "core_starter",
+      "suspense_mystery"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "cinematic",
+    "cloud_tones": [
+      "precise",
+      "calm",
+      "articulate"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/32/f7/32f746f4-6dbd-55ed-8e70-2672a21c4a85.mp3",
+    "sample_text": "雨后的石板路映着天边的微光，街角的小店刚刚拉开门帘，空气里飘着淡淡的面香。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_middle_v3gem9vgcu",
+    "cloud_voice_id": "voc_v3gem9vgcu27",
+    "name": "岁月留声机",
+    "description": "声音细碎轻柔且略带颤音，充满了历经岁月的清醒与克制，每一个停顿都仿佛在诉说往事。适合年代剧旁白、怀旧主题纪录片以及情感类有声书的录制。",
+    "gender": "F",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "温厚",
+      "圆润",
+      "沙哑"
+    ],
+    "persona_tags": [
+      "温柔",
+      "沉稳",
+      "沧桑"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "cinematic",
+    "cloud_tones": [
+      "warm",
+      "calm",
+      "weary"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/08/ce/08ceb360-789c-51c1-870d-4419b052054c.mp3",
+    "sample_text": "秋日的午后格外安静，书架上的旧书整齐排列着，窗外的银杏叶正一片片落向地面。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_adult_xdvh2v9r26",
+    "cloud_voice_id": "voc_xdvh2v9r26t9",
+    "name": "星际指挥官",
+    "description": "清亮且坚韧的中高音女性声线，具备极佳的呼吸控制与专业指令感。适用于科幻游戏对白、灾难片预告以及高强度的剧情叙事。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "干脆",
+      "清亮"
+    ],
+    "persona_tags": [
+      "元气"
+    ],
+    "genres": [
+      "科幻"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "cinematic",
+    "cloud_tones": [
+      "passionate",
+      "articulate",
+      "energetic"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/4f/85/4f85d4c4-e445-515c-876c-21af8551e865.mp3",
+    "sample_text": "夜晚的江面平静如镜，对岸的高楼倒映在水波之中，几艘货船沿着航道缓缓向前行进。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_adult_4mzhb6xw8a",
+    "cloud_voice_id": "voc_4mzhb6xw8asd",
+    "name": "邻里和声",
+    "description": "音色温厚平实，语速缓慢且充满共情力，能将复杂的政策转化为亲切的家常话。适合民生类播客、社区广播或公益宣传。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "温厚",
+      "饱满"
+    ],
+    "persona_tags": [
+      "温柔",
+      "稳重"
+    ],
+    "genres": [
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "podcast",
+    "cloud_tones": [
+      "warm",
+      "sincere"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/1f/b5/1fb50917-4f16-56bd-9344-ee3597a922c0.mp3",
+    "sample_text": "图书馆的长桌边坐着几位读者，翻动纸页的声音轻轻响起，阳光从高窗斜斜洒在地面。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_middle_dd6kh5ey8f",
+    "cloud_voice_id": "voc_dd6kh5ey8f6n",
+    "name": "京城老友",
+    "description": "沙哑且富有磁性的成熟女性声线，带有浓郁的北京方言韵味，听起来亲切自然。适合播客主持、城市故事讲述以及充满生活气息的叙事配音。",
+    "gender": "F",
+    "age": "middle",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "温厚",
+      "沙哑",
+      "磁性"
+    ],
+    "persona_tags": [
+      "温柔"
+    ],
+    "genres": [
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "podcast",
+    "cloud_tones": [
+      "warm"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/68/62/6862879c-1c35-5d3f-bf4c-8ad6878b6309.mp3",
+    "sample_text": "清晨的阳光落在安静的街道上，行人沿着树荫慢慢走过路口，远处传来几声鸟鸣。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_adult_nkxrz3mj9h",
+    "cloud_voice_id": "voc_nkxrz3mj9hym",
+    "name": "悦食旅人",
+    "description": "悦食旅人拥有甜美且富有感染力的中青年女声，语速轻快，在描述美食时带有明显的食欲感和上扬的尾音。它是旅游Vlog、探店视频及生活方式类解说的可用于，能瞬间调动听众的感官。",
+    "gender": "F",
+    "age": "adult",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "细腻",
+      "甜美"
+    ],
+    "persona_tags": [
+      "温润"
+    ],
+    "genres": [
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "gentle"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/f4/8d/f48dc4c4-78fc-5c14-9b43-96298593b012.mp3",
+    "sample_text": "列车缓缓驶入站台，广播里传来平稳的报站声，旅客们提着行李依次走出车厢。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_elder_kqeh2fqp67",
+    "cloud_voice_id": "voc_kqeh2fqp67ch",
+    "name": "暖炉老爷爷",
+    "description": "这是一款充满岁月感的慈祥男声，语速缓慢且带有独特的胸腔共鸣笑声。适合用于儿童绘本朗读、怀旧题材的故事讲述以及具有亲和力的长辈角色配音。",
+    "gender": "M",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "圆润",
+      "播音腔"
+    ],
+    "persona_tags": [
+      "沉稳",
+      "克制"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "calm",
+      "measured"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/0f/44/0f449d0d-c3ab-5336-b9b9-82560f5debed.mp3",
+    "sample_text": "山谷里的风穿过树林，带着草木的气息，远处的河水沿着石滩缓缓流向远方。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_elder_m898ywpxde",
+    "cloud_voice_id": "voc_m898ywpxde6e",
+    "name": "老看台守望者",
+    "description": "这是一款充满岁月痕迹的男性嗓音，音质苍老且带有真实的情感起伏。它适合用于体育纪录片旁白、怀旧题材的影视剧对白或具有叙事深度的角色配音。",
+    "gender": "M",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "沙哑"
+    ],
+    "persona_tags": [
+      "沧桑"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "weary"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/45/3f/453f73b2-6dec-54fa-9e5e-6a7b7d137a20.mp3",
+    "sample_text": "傍晚的微风吹过庭院，桌上的茶水还带着一点余温，院墙外的灯光一盏盏亮了起来。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_elder_wbdfxu829k",
+    "cloud_voice_id": "voc_wbdfxu829ksv",
+    "name": "港口老船工",
+    "description": "声音低沉且带有粗粝的质感，语速缓慢，透着岁月积淀的沧桑。这种极具叙事感的音色是历史回顾、回忆录朗读或硬核纪实片旁白的可用于。",
+    "gender": "M",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "圆润",
+      "低沉"
+    ],
+    "persona_tags": [
+      "沉稳",
+      "威严",
+      "沧桑"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "calm",
+      "authoritative"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/43/56/4356456d-6758-5e0d-8065-bec24fa76d34.mp3",
+    "sample_text": "雨后的石板路映着天边的微光，街角的小店刚刚拉开门帘，空气里飘着淡淡的面香。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_elder_ytteeuvt48",
+    "cloud_voice_id": "voc_ytteeuvt48pm",
+    "name": "岁月回声",
+    "description": "嗓音低沉且带有独特的颗粒感，语速缓慢而克制，仿佛旧收音机中流淌出的时光记忆。适用于历史纪录片、怀旧题材叙事及深度的情感独白。",
+    "gender": "M",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "圆润",
+      "清冽",
+      "低沉"
+    ],
+    "persona_tags": [
+      "沉稳",
+      "儒雅",
+      "克制"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "calm",
+      "refined"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/30/b8/30b88ee8-e670-5f11-af8f-edd3a0f828d3.mp3",
+    "sample_text": "秋日的午后格外安静，书架上的旧书整齐排列着，窗外的银杏叶正一片片落向地面。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_elder_z6ync9etjm",
+    "cloud_voice_id": "voc_z6ync9etjma2",
+    "name": "莫高守望者",
+    "description": "声音低沉缓慢，带有大漠黄沙般的荒凉感与敬畏心，咬字沉稳且句尾轻落。它是文化纪录片、博物馆导览、历史题材有声书以及沉浸式叙事作品的自然选择。",
+    "gender": "M",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "圆润",
+      "播音腔",
+      "低沉"
+    ],
+    "persona_tags": [
+      "沉稳",
+      "克制"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "calm",
+      "measured",
+      "reflective"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/b9/54/b9547d33-85cb-51a5-a11f-323a71628d95.mp3",
+    "sample_text": "夜晚的江面平静如镜，对岸的高楼倒映在水波之中，几艘货船沿着航道缓缓向前行进。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_elder_79njubutcp",
+    "cloud_voice_id": "voc_79njubutcpcc",
+    "name": "烽火老将",
+    "description": "音色深沉且富有磁性，胸腔共鸣强烈，自带一种历经沧桑的笃定感与威严。适用于史诗级游戏预告、战争纪录片旁白以及宏大叙事背景下的长者角色。",
+    "gender": "M",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "低沉",
+      "播音腔",
+      "磁性"
+    ],
+    "persona_tags": [
+      "威严",
+      "沉稳",
+      "克制"
+    ],
+    "genres": [
+      "历史"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "cinematic",
+    "cloud_tones": [
+      "authoritative",
+      "reflective",
+      "measured"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/3a/ce/3acea93a-b1c5-507d-a71c-fb9e6e1e8d7d.mp3",
+    "sample_text": "图书馆的长桌边坐着几位读者，翻动纸页的声音轻轻响起，阳光从高窗斜斜洒在地面。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_elder_b4gj7camn6",
+    "cloud_voice_id": "voc_b4gj7camn6xd",
+    "name": "铁骨慈心教练",
+    "description": "声音洪亮有力，带有明显的口令感，在严厉与疼惜之间切换自如。适合体育题材叙事、励志故事旁白以及具有生活阅历的长辈角色。",
+    "gender": "F",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "干脆",
+      "低沉"
+    ],
+    "persona_tags": [
+      "元气",
+      "冷峻",
+      "威严"
+    ],
+    "genres": [
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "energetic",
+      "precise",
+      "authoritative"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/b2/17/b2170f2f-62c4-5add-a095-940bc8d3c0e8.mp3",
+    "sample_text": "清晨的阳光落在安静的街道上，行人沿着树荫慢慢走过路口，远处传来几声鸟鸣。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_elder_c46fx42zra",
+    "cloud_voice_id": "voc_c46fx42zra47",
+    "name": "摇椅上的外婆",
+    "description": "嗓音苍润而温柔，语速缓慢，尾音带着长辈特有的慈爱与悠长。适合童话故事、有声绘本以及怀旧风格的叙事作品。",
+    "gender": "F",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "沙哑",
+      "温厚"
+    ],
+    "persona_tags": [
+      "沧桑",
+      "温柔"
+    ],
+    "genres": [
+      "通用"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "weary",
+      "warm",
+      "compassionate"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/b1/09/b1090306-e562-5821-8e87-6ba202d0d182.mp3",
+    "sample_text": "列车缓缓驶入站台，广播里传来平稳的报站声，旅客们提着行李依次走出车厢。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_elder_hv6nf6g3hf",
+    "cloud_voice_id": "voc_hv6nf6g3hfaj",
+    "name": "古巷茶语",
+    "description": "声音温润如玉，带有柔和的闽南口音，语速舒缓且尾音含笑。适合用于民俗文化纪录片、传统工艺介绍或温馨的生活短片旁白。",
+    "gender": "F",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "温厚",
+      "清冽"
+    ],
+    "persona_tags": [
+      "温柔",
+      "儒雅",
+      "温润"
+    ],
+    "genres": [
+      "历史",
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "warm",
+      "refined"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/ef/ce/efce05cd-6509-5462-8070-7d104781f0c8.mp3",
+    "sample_text": "山谷里的风穿过树林，带着草木的气息，远处的河水沿着石滩缓缓流向远方。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_elder_z88ejzdmep",
+    "cloud_voice_id": "voc_z88ejzdmepus",
+    "name": "古巷说书人",
+    "description": "嗓音略带沙哑却极具韵律感，语速舒缓且带有独特的拖腔，透着一股江湖阅历感。适合用于传统文化纪录片、民间故事旁白或具有年代感的影视剧解说。",
+    "gender": "F",
+    "age": "elder",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "醇厚",
+      "细腻",
+      "沙哑"
+    ],
+    "persona_tags": [
+      "稳重",
+      "温润"
+    ],
+    "genres": [
+      "古风",
+      "历史"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "core_starter",
+      "xianxia_cast"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "narration",
+    "cloud_tones": [
+      "steady",
+      "gentle"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/73/88/7388f7c9-7e12-5015-b554-d4dee68cea7e.mp3",
+    "sample_text": "傍晚的微风吹过庭院，桌上的茶水还带着一点余温，院墙外的灯光一盏盏亮了起来。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_child_n2vtj4gd4z",
+    "cloud_voice_id": "voc_n2vtj4gd4zkm",
+    "name": "破晓少年",
+    "description": "嗓音清亮通透，充满孩子气的惊喜与硬撑出来的勇敢。适合用于史诗感动画预告、游戏主角童年对白以及富有感染力的叙事旁白。",
+    "gender": "M",
+    "age": "child",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "圆润",
+      "清亮",
+      "干脆"
+    ],
+    "persona_tags": [
+      "沉稳",
+      "开朗"
+    ],
+    "genres": [
+      "历史",
+      "轻小说"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "cinematic",
+    "cloud_tones": [
+      "calm",
+      "bright",
+      "articulate"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/f1/f3/f1f3cd39-da6c-599b-8d8a-a7247dfb040e.mp3",
+    "sample_text": "雨后的石板路映着天边的微光，街角的小店刚刚拉开门帘，空气里飘着淡淡的面香。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_child_nbvjkwrm63",
+    "cloud_voice_id": "voc_nbvjkwrm633w",
+    "name": "灵动小满",
+    "description": "声音清亮且带有明显的换气细节，语速灵动多变，透着天真与行动力。适合用于游戏向导、互动绘本以及充满活力的儿童角色配音。",
+    "gender": "M",
+    "age": "child",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "干脆"
+    ],
+    "persona_tags": [
+      "开朗",
+      "冷峻"
+    ],
+    "genres": [
+      "都市"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "gaming",
+    "cloud_tones": [
+      "bright",
+      "precise",
+      "articulate"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/d1/e7/d1e7ad2e-988d-5177-86ee-35d931e8ae80.mp3",
+    "sample_text": "秋日的午后格外安静，书架上的旧书整齐排列着，窗外的银杏叶正一片片落向地面。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_child_tgnhawaqww",
+    "cloud_voice_id": "voc_tgnhawaqww7x",
+    "name": "灵山小神君",
+    "description": "清亮通透的童声中透着克制的威严，自然平衡了神仙的矜持与孩童的纯真。适合动画角色配音、国风游戏NPC以及儿童文学的叙述。",
+    "gender": "M",
+    "age": "child",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "低沉",
+      "干脆"
+    ],
+    "persona_tags": [
+      "开朗",
+      "威严",
+      "克制"
+    ],
+    "genres": [
+      "古风"
+    ],
+    "pack_name": "xianxia_cast",
+    "pack_ids": [
+      "core_starter",
+      "xianxia_cast"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "animation",
+    "cloud_tones": [
+      "bright",
+      "authoritative",
+      "articulate"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/da/2b/da2be9a2-c3ca-55c8-988d-ac5b9323c1eb.mp3",
+    "sample_text": "夜晚的江面平静如镜，对岸的高楼倒映在水波之中，几艘货船沿着航道缓缓向前行进。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_child_uqwsjkjwyd",
+    "cloud_voice_id": "voc_uqwsjkjwydsr",
+    "name": "灵动小侦探",
+    "description": "声音质地清脆且富有跳跃感，语速极快却吐字分明，自然捕捉了少年侦探的聪慧与自信。适合用于动画剧集、儿童探险游戏以及充满活力的广播剧对白。",
+    "gender": "F",
+    "age": "child",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "细腻",
+      "清脆"
+    ],
+    "persona_tags": [
+      "开朗",
+      "温润"
+    ],
+    "genres": [
+      "悬疑",
+      "轻小说"
+    ],
+    "pack_name": "suspense_mystery",
+    "pack_ids": [
+      "core_starter",
+      "suspense_mystery"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "animation",
+    "cloud_tones": [
+      "bright",
+      "gentle",
+      "urgent"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/08/80/08809bec-5cb5-5a53-903c-81ae7f5226e0.mp3",
+    "sample_text": "图书馆的长桌边坐着几位读者，翻动纸页的声音轻轻响起，阳光从高窗斜斜洒在地面。"
+  },
+  {
+    "voice_id": "reg_bc_char_f_child_uejhdugavc",
+    "cloud_voice_id": "voc_uejhdugavcdu",
+    "name": "灵动雨珠",
+    "description": "声线如玻璃般清脆剔透，语速轻快且富有跳跃感，句尾自带好奇的升调。适用于动画短片、儿童绘本或奇幻题材的角色配音。",
+    "gender": "F",
+    "age": "child",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "干脆",
+      "清脆"
+    ],
+    "persona_tags": [
+      "开朗",
+      "冷峻"
+    ],
+    "genres": [
+      "通用"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "stylized",
+    "cloud_tones": [
+      "bright",
+      "precise",
+      "articulate"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/5e/87/5e8752a6-4075-5f1f-8dda-bb4f1d2bed35.mp3",
+    "sample_text": "清晨的阳光落在安静的街道上，行人沿着树荫慢慢走过路口，远处传来几声鸟鸣。"
+  },
+  {
+    "voice_id": "reg_bc_char_m_youth_w45se56jp6",
+    "cloud_voice_id": "voc_w45se56jp6xm",
+    "name": "虚空执事",
+    "description": "声音明亮且质地纯净，带有如数字助理般的规整感与精确停顿。适用于科幻题材、AI系统对白以及具有仪式感的未来主义角色音色。",
+    "gender": "M",
+    "age": "youth",
+    "category": "character",
+    "language": "zh",
+    "is_narrator": false,
+    "timbre_tags": [
+      "清亮",
+      "干脆",
+      "清冽"
+    ],
+    "persona_tags": [
+      "开朗",
+      "冷峻",
+      "儒雅"
+    ],
+    "genres": [
+      "科幻"
+    ],
+    "pack_name": "modern_urban",
+    "pack_ids": [
+      "core_starter",
+      "modern_urban"
+    ],
+    "origin_type": "cloud_breeze_seed",
+    "cloud_category": "stylized",
+    "cloud_tones": [
+      "bright",
+      "precise",
+      "refined"
+    ],
+    "cloud_preview_url": "https://r.breeze.blue/production/generated/audio/voice-preview/01/3f/013fd883-f9b5-55fe-92ae-b90fbd822eb4.mp3",
+    "sample_text": "列车缓缓驶入站台，广播里传来平稳的报站声，旅客们提着行李依次走出车厢。"
+  }
+]
