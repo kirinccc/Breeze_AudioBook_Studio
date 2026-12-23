@@ -1,7 +1,7 @@
 [
   {
     "voice_id": "reg_m_yunxi_narrator_01",
-    "name": "云希·清朗青年",
+    "name": "旁白·清朗男声",
     "description": "青年男声，二十五岁左右，音色清朗温和，咬字自然流畅，适合现代都市与悬疑题材的平稳演播。",
     "gender": "M",
     "age": "youth",
@@ -36,7 +36,7 @@
   },
   {
     "voice_id": "reg_m_yunyang_news_02",
-    "name": "云扬·新闻播讲",
+    "name": "旁白·新闻男声",
     "description": "中年男声，四十岁左右，音色醇厚清晰，气息稳定，适合新闻纪实与人文纪录片的平稳播讲。",
     "gender": "M",
     "age": "adult",
@@ -71,7 +71,7 @@
   },
   {
     "voice_id": "reg_m_yunjian_epic_03",
-    "name": "云健·浑厚旁白",
+    "name": "旁白·浑厚男声",
     "description": "中年男声，四十五岁左右，声线浑厚大气，中气充足，适合历史与古风题材的庄重旁白。",
     "gender": "M",
     "age": "middle",
@@ -107,7 +107,7 @@
   },
   {
     "voice_id": "reg_m_yunfeng_urban_04",
-    "name": "云枫·都市男声",
+    "name": "男声·温润都市",
     "description": "成年男声，三十岁左右，音色温润中低，语气自然克制，适合都市与情感题材的男性角色。",
     "gender": "M",
     "age": "adult",
@@ -142,7 +142,7 @@
   },
   {
     "voice_id": "reg_m_yunhao_youth_05",
-    "name": "云皓·少年清亮",
+    "name": "少年·清亮干净",
     "description": "青年男声，二十岁左右，声音清亮干净，带自然少年感，适合校园与青春题材的年轻角色。",
     "gender": "M",
     "age": "youth",
@@ -177,7 +177,7 @@
   },
   {
     "voice_id": "reg_m_yunxia_child_06",
-    "name": "云夏·稚气男童",
+    "name": "男童·稚嫩清脆",
     "description": "男童声线，八岁左右，音色稚嫩清脆，语气天真自然，适合童话与家庭题材的儿童角色。",
     "gender": "M",
     "age": "child",
@@ -213,7 +213,7 @@
   },
   {
     "voice_id": "reg_m_yunze_steady_07",
-    "name": "云泽·沉稳中年",
+    "name": "大叔·厚实平稳",
     "description": "中年男声，三十八岁左右，音色厚实平稳，语速从容，适合都市职场与悬疑题材的成熟角色。",
     "gender": "M",
     "age": "middle",
@@ -249,7 +249,7 @@
   },
   {
     "voice_id": "reg_m_yunye_elder_08",
-    "name": "云野·沧桑长者",
+    "name": "旁白·苍老男声",
     "description": "老年男声，六十岁以上，音色苍老厚重，语速缓慢平稳，适合历史与乡土题材的长者旁白。",
     "gender": "M",
     "age": "elder",
@@ -285,7 +285,7 @@
   },
   {
     "voice_id": "reg_f_xiaoxiao_narrator_09",
-    "name": "晓晓·温润女声",
+    "name": "旁白·清澈女声",
     "description": "成年女声，三十岁左右，音色温润清澈，语调柔和自然，适合都市与家庭题材的知性旁白。",
     "gender": "F",
     "age": "adult",
@@ -320,7 +320,7 @@
   },
   {
     "voice_id": "reg_f_xiaoyi_gentle_10",
-    "name": "晓伊·温柔少女",
+    "name": "少女·温柔甜美",
     "description": "青年女声，二十二岁左右，声音轻柔甜美，语气内敛温和，适合言情与校园题材的少女角色。",
     "gender": "F",
     "age": "youth",
@@ -355,7 +355,7 @@
   },
   {
     "voice_id": "reg_f_xiaochen_lively_11",
-    "name": "晓辰·活泼少女",
+    "name": "少女·清脆活泼",
     "description": "青年女声，二十岁左右，音色清脆灵动，语感活泼自然，适合青春校园与轻喜剧角色。",
     "gender": "F",
     "age": "youth",
@@ -390,7 +390,7 @@
   },
   {
     "voice_id": "reg_f_xiaohan_intellectual_12",
-    "name": "晓涵·知性旁白",
+    "name": "旁白·知性女声",
     "description": "成年女声，二十八岁左右，音色清雅知性，吐字平稳清晰，适合人文纪实与都市题材旁白。",
     "gender": "F",
     "age": "adult",
@@ -425,7 +425,7 @@
   },
   {
     "voice_id": "reg_f_xiaomeng_sweet_13",
-    "name": "晓梦·软糯少女",
+    "name": "少女·软糯乖巧",
     "description": "青年女声，二十三岁左右，音色软糯甜润，语气细腻自然，适合言情与家庭题材的少女角色。",
     "gender": "F",
     "age": "youth",
@@ -461,7 +461,7 @@
   },
   {
     "voice_id": "reg_f_xiaomo_calm_14",
-    "name": "晓墨·冷静御姐",
+    "name": "御姐·清冷低柔",
     "description": "成年女声，三十岁左右，音色清冷低柔，语气冷静克制，适合都市与悬疑题材的成熟女性角色。",
     "gender": "F",
     "age": "adult",
@@ -497,7 +497,7 @@
   },
   {
     "voice_id": "reg_f_xiaoqiu_mature_15",
-    "name": "晓秋·成熟女声",
+    "name": "旁白·温厚女声",
     "description": "中年女声，四十岁左右，音色温厚沉稳，语速平缓，适合家庭情感与都市题材的旁白。",
     "gender": "F",
     "age": "middle",
@@ -533,7 +533,7 @@
   },
   {
     "voice_id": "reg_f_xiaorui_elder_16",
-    "name": "晓睿·慈祥长者",
+    "name": "老奶奶·朴实和蔼",
     "description": "老年女声，六十五岁左右，音色慈祥温和，语速偏慢，适合家庭与乡土题材的长辈角色。",
     "gender": "F",
     "age": "elder",
@@ -568,7 +568,7 @@
   },
   {
     "voice_id": "reg_f_xiaoshuang_child_17",
-    "name": "晓双·清脆女童",
+    "name": "女童·清脆可爱",
     "description": "女童声线，七岁左右，音色清脆稚嫩，语气天真自然，适合童话与校园题材的儿童角色。",
     "gender": "F",
     "age": "child",
@@ -603,7 +603,7 @@
   },
   {
     "voice_id": "reg_f_xiaoxuan_elegant_18",
-    "name": "晓萱·优雅女主",
+    "name": "女声·优雅从容",
     "description": "成年女声，三十岁左右，音色优雅从容，吐字清晰，适合都市与情感题材的女主角色。",
     "gender": "F",
     "age": "adult",
@@ -638,7 +638,7 @@
   },
   {
     "voice_id": "reg_f_xiaoyan_bright_19",
-    "name": "晓颜·明亮少女",
+    "name": "少女·明亮开朗",
     "description": "青年女声，二十四岁左右，音色明亮自然，语感亲切，适合现代都市与青春题材角色。",
     "gender": "F",
     "age": "youth",
@@ -673,7 +673,7 @@
   },
   {
     "voice_id": "reg_f_xiaoyou_cute_20",
-    "name": "晓悠·稚气女童",
+    "name": "女童·稚气软糯",
     "description": "女童声线，六岁左右，音色稚气软糯，语气乖巧自然，适合童话与家庭题材的幼童角色。",
     "gender": "F",
     "age": "child",
@@ -709,7 +709,7 @@
   },
   {
     "voice_id": "reg_f_xiaozhen_broadcast_21",
-    "name": "晓甄·清晰播报",
+    "name": "旁白·播报女声",
     "description": "成年女声，三十岁左右，音色清晰平稳，播报感自然，适合新闻纪实与人文题材旁白。",
     "gender": "F",
     "age": "adult",
@@ -744,7 +744,7 @@
   },
   {
     "voice_id": "reg_f_liaoning_xiaobei_22",
-    "name": "小北·辽北方言",
+    "name": "方言·辽北女声",
     "description": "成年女声，三十岁左右，辽北方言底模，语调自然亲切，适合乡土与家庭题材的地方角色。",
     "gender": "F",
     "age": "adult",
@@ -780,7 +780,7 @@
   },
   {
     "voice_id": "reg_f_shaanxi_xiaoni_23",
-    "name": "小妮·陕西乡音",
+    "name": "方言·陕西女声",
     "description": "成年女声，三十五岁左右，陕西乡音底模，语调朴实自然，适合乡土与生活题材的地方角色。",
     "gender": "F",
     "age": "adult",
@@ -815,7 +815,7 @@
   },
   {
     "voice_id": "reg_f_hk_hiugaai_24",
-    "name": "晓佳·粤语旁白",
+    "name": "方言·粤语女旁白",
     "description": "成年女声，三十岁左右，粤语底模，音色温润清晰，适合粤语旁白与现代生活题材。",
     "gender": "F",
     "age": "adult",
@@ -851,7 +851,7 @@
   },
   {
     "voice_id": "reg_m_hk_wanlung_25",
-    "name": "云龙·粤语男声",
+    "name": "方言·粤语男旁白",
     "description": "成年男声，三十五岁左右，粤语底模，声线沉稳厚实，适合粤语旁白与纪实题材。",
     "gender": "M",
     "age": "adult",
@@ -887,7 +887,7 @@
   },
   {
     "voice_id": "reg_f_hk_hiumaan_26",
-    "name": "晓曼·粤语少女",
+    "name": "方言·粤语少女",
     "description": "青年女声，二十岁左右，粤语底模，音色清亮柔和，适合粤语青春与生活题材角色。",
     "gender": "F",
     "age": "youth",
@@ -923,7 +923,7 @@
   },
   {
     "voice_id": "reg_f_tw_hsiaochen_27",
-    "name": "晓臻·台湾旁白",
+    "name": "方言·台湾女旁白",
     "description": "成年女声，三十岁左右，台湾国语底模，音色温润清晰，适合台湾腔旁白与人文题材。",
     "gender": "F",
     "age": "adult",
@@ -959,7 +959,7 @@
   },
   {
     "voice_id": "reg_f_tw_hsiaoyu_28",
-    "name": "晓雨·台湾少女",
+    "name": "方言·台湾少女",
     "description": "青年女声，二十二岁左右，台湾国语底模，音色清甜自然，适合青春与情感题材角色。",
     "gender": "F",
     "age": "youth",
@@ -995,7 +995,7 @@
   },
   {
     "voice_id": "reg_m_tw_yunjhe_29",
-    "name": "云哲·台湾男声",
+    "name": "方言·台湾男旁白",
     "description": "成年男声，三十岁左右，台湾国语底模，声线清朗平稳，适合台湾腔旁白与都市题材。",
     "gender": "M",
     "age": "adult",
@@ -1031,7 +1031,7 @@
   },
   {
     "voice_id": "reg_f_xiaoxiao_multi_30",
-    "name": "晓晓·双语演播",
+    "name": "双语·清澈女旁白",
     "description": "成年女声，三十岁左右，多语种底模，中英文发音自然清晰，适合双语文教与都市题材旁白。",
     "gender": "F",
     "age": "adult",
@@ -1066,7 +1066,7 @@
   },
   {
     "voice_id": "reg_f_xiaoxiao_dialects_31",
-    "name": "晓晓·方言演播",
+    "name": "方言·演播女旁白",
     "description": "成年女声，三十岁左右，方言演播底模，普通话自然平稳，适合方言与生活题材旁白。",
     "gender": "F",
     "age": "adult",
@@ -1102,7 +1102,7 @@
   },
   {
     "voice_id": "reg_f_ava_multi_32",
-    "name": "Ava·多语种旁白",
+    "name": "双语·温暖女旁白",
     "description": "成年女声，多语种底模，中英文衔接自然，音色温暖清晰，适合双语文教与纪实旁白。",
     "gender": "F",
     "age": "adult",
@@ -1137,7 +1137,7 @@
   },
   {
     "voice_id": "reg_m_andrew_multi_33",
-    "name": "Andrew·多语种男声",
+    "name": "双语·沉稳男旁白",
     "description": "成年男声，多语种底模，中英文发音清晰，声线沉稳自然，适合双语纪实与人文旁白。",
     "gender": "M",
     "age": "adult",
@@ -1172,7 +1172,7 @@
   },
   {
     "voice_id": "reg_m_yunxi_suspense_34",
-    "name": "云希·悬疑低语",
+    "name": "旁白·悬疑男声",
     "description": "青年男声，二十五岁左右，云希底模轻微降调，语速稍缓，适合悬疑推理题材的低沉旁白。",
     "gender": "M",
     "age": "youth",

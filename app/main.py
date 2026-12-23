@@ -42,6 +42,7 @@ from .schemas import (
     CastAliasMergeRequest,
     ChapterStatusItem,
     JobSubmitResponse,
+    NarratorBinding,
     SegmentRegenRequest,
     SegmentRegenResponse,
     StudioJobSubmitRequest,
@@ -348,6 +349,85 @@ def create_app(
         ids.discard("")
         return ids or None
 
+    def _resolve_voice_display_name(
+        voice_id: str, fallback: str = ""
+    ) -> str:
+        target = str(voice_id or "").strip()
+        if not target:
+            return ""
+        try:
+            catalog_entry = voice_store.get_voice(target)
+        except Exception:  # pragma: no cover - catalog access is advisory
+            catalog_entry = None
+        if isinstance(catalog_entry, dict):
+            name = str(catalog_entry.get("name") or "").strip()
+            if name:
+                return name
+        clean_fallback = str(fallback or "").strip()
+        return clean_fallback or target
+
+    def _infer_narrator_binding(book_hash: str) -> NarratorBinding:
+        saved = cast_store.load_narrator(book_hash)
+        if saved is not None and saved.voice_id:
+            return NarratorBinding(
+                voice_id=saved.voice_id,
+                voiceName=_resolve_voice_display_name(
+                    saved.voice_id, saved.voiceName
+                ),
+                lockedByUser=bool(saved.lockedByUser),
+            )
+        try:
+            chapters = pack_store.get_book_chapters(book_hash)
+        except Exception:
+            chapters = []
+        ready_rows = [
+            row
+            for row in chapters
+            if str(row.get("status") or "") == "ready"
+        ]
+        # Prefer the most recently updated ready chapter, then others.
+        ready_rows.sort(
+            key=lambda row: float(row.get("updated_at") or 0.0), reverse=True
+        )
+        for row in ready_rows[:20]:
+            digest = str(row.get("content_digest") or "").strip().lower()
+            if not digest:
+                continue
+            try:
+                manifest = pack_store.load_manifest(book_hash, digest)
+            except ValueError:
+                manifest = None
+            if not isinstance(manifest, dict):
+                continue
+            for seg in manifest.get("segments") or []:
+                if not isinstance(seg, dict):
+                    continue
+                speaker = str(seg.get("speaker") or "").strip()
+                is_dialogue = seg.get("isDialogue")
+                if is_dialogue and speaker not in {"", "旁白"}:
+                    continue
+                if not is_dialogue or speaker in {"", "旁白"}:
+                    voice_id = str(
+                        seg.get("voiceId") or seg.get("voice_id") or ""
+                    ).strip()
+                    if not voice_id:
+                        continue
+                    seg_name = str(
+                        seg.get("voiceName") or seg.get("voice_name") or ""
+                    ).strip()
+                    return NarratorBinding(
+                        voice_id=voice_id,
+                        voiceName=_resolve_voice_display_name(
+                            voice_id, seg_name
+                        ),
+                        lockedByUser=False,
+                    )
+        return NarratorBinding(
+            voice_id="",
+            voiceName="",
+            lockedByUser=False,
+        )
+
     def _book_cast_payload(
         book_hash: str,
         cast: list[Any] | None = None,
@@ -361,6 +441,7 @@ def create_app(
             bookUrl=book_url,
             cast=cast if cast is not None else cast_store.load_cast(normalized),
             pronunciationMap=cast_store.load_pronunciation(normalized),
+            narrator=_infer_narrator_binding(normalized),
         )
 
     # ------------------------------------------------------------------
@@ -945,14 +1026,21 @@ def create_app(
         book_hash: str, payload: BookCastPayload
     ) -> BookCastPayload:
         try:
+            valid_ids = _valid_voice_ids()
             merged = cast_store.merge_cast(
                 book_hash,
                 payload.cast,
-                valid_voice_ids=_valid_voice_ids(),
+                valid_voice_ids=valid_ids,
             )
             if payload.pronunciationMap:
                 cast_store.save_pronunciation(
                     book_hash, payload.pronunciationMap
+                )
+            if payload.narrator is not None:
+                cast_store.save_narrator(
+                    book_hash,
+                    payload.narrator,
+                    valid_voice_ids=valid_ids,
                 )
             pack_store.invalidate_pending_plans(book_hash)
             return _book_cast_payload(
@@ -984,6 +1072,7 @@ def create_app(
     async def reset_unlocked_cast(book_hash: str) -> BookCastPayload:
         try:
             updated = cast_store.reset_unlocked_voices(book_hash)
+            cast_store.reset_unlocked_narrator(book_hash)
             pack_store.invalidate_pending_plans(book_hash)
             return _book_cast_payload(book_hash, updated)
         except ValueError as exc:

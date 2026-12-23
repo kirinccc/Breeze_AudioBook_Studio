@@ -14,7 +14,9 @@ import {
 import { api, type VoiceProfile } from "../../api/client";
 import { useFloatingPopover } from "../../composables/useFloatingPopover";
 import { useOverlayLayer } from "../../composables/useOverlayStack";
+import { resolveVoiceDisplayName } from "../../stores/appStore";
 import { pauseOwner, playExclusive } from "../../utils/audioHub";
+import { voiceCategoryLabel } from "../../utils/voiceLabels";
 
 type GenderFilter = "all" | "male" | "female";
 type AgeFilter = "all" | "child" | "teen" | "adult" | "middle" | "elder";
@@ -26,6 +28,7 @@ const props = withDefaults(
     allowEmpty?: boolean;
     emptyLabel?: string;
     placeholder?: string;
+    fallbackLabel?: string;
     compact?: boolean;
     disabled?: boolean;
   }>(),
@@ -33,6 +36,7 @@ const props = withDefaults(
     allowEmpty: false,
     emptyLabel: "不指定",
     placeholder: "选择音色",
+    fallbackLabel: "",
     compact: false,
     disabled: false,
   },
@@ -74,8 +78,10 @@ const { panelStyle, dropUp, updatePosition } = useFloatingPopover({
   panelRef,
   rootRef,
   open,
-  minWidth: 280,
+  minWidth: 320,
   maxHeight: 440,
+  preferredMinHeight: 360,
+  align: props.compact ? "end" : "start",
   onClose: closePanel,
 });
 
@@ -95,13 +101,20 @@ const selectedVoice = computed<VoiceProfile | null>(
 );
 
 const triggerLabel = computed(() => {
-  if (selectedVoice.value) {
+  if (selectedVoice.value?.name) {
     return selectedVoice.value.name;
+  }
+  if (props.modelValue) {
+    return (
+      props.fallbackLabel ||
+      resolveVoiceDisplayName(props.modelValue) ||
+      props.modelValue
+    );
   }
   if (props.allowEmpty && props.emptyLabel) {
     return props.emptyLabel;
   }
-  return props.modelValue || props.placeholder;
+  return props.placeholder;
 });
 
 const filteredVoices = computed<VoiceProfile[]>(() => {
@@ -228,7 +241,7 @@ function voiceAttrs(voice: VoiceProfile): string[] {
   pushAttr(genres[0]);
   pushAttr(timbres[0]);
 
-  pushAttr(voice.category);
+  pushAttr(voiceCategoryLabel(voice.category));
 
   for (const tag of [...genres.slice(1), ...timbres.slice(1), ...(voice.tags ?? [])]) {
     if (attrs.length >= 4) {
@@ -468,12 +481,12 @@ onBeforeUnmount(() => {
         <div
           v-if="open"
           ref="panelRef"
-          class="picker-panel"
+          class="picker-panel flex flex-col overflow-hidden"
           :class="{ 'is-drop-up': dropUp }"
           :style="panelStyle"
           role="listbox"
         >
-        <div class="picker-search">
+        <div class="picker-search shrink-0">
           <Search
             class="search-icon"
             :size="14"
@@ -492,7 +505,7 @@ onBeforeUnmount(() => {
           />
         </div>
 
-        <div class="picker-filters">
+        <div class="picker-filters shrink-0">
           <div class="filter-line">
             <span class="filter-caption">性别</span>
             <button
@@ -549,7 +562,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div class="picker-list">
+        <div class="picker-list min-h-0 flex-1 overflow-y-auto">
           <template v-if="allowEmpty && !query.trim()">
             <div
               class="voice-row empty-row"

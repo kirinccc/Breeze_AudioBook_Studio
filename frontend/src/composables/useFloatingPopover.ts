@@ -15,6 +15,12 @@ export interface FloatingPopoverOptions {
   open: Ref<boolean>;
   minWidth?: number;
   maxHeight?: number;
+  /** 期望至少能完整展示的弹窗高度，低于该值且上方空间更大时翻转向上 */
+  preferredMinHeight?: number;
+  /** 水平对齐方式：start 贴触发器左缘，end 优先贴触发器右缘 */
+  align?: "start" | "end";
+  /** 底部避让安全区（px），默认自动探测可见的 [data-studio-audiobar] 高度 */
+  bottomSafeArea?: number;
   offset?: number;
   viewportPadding?: number;
   onClose: () => void;
@@ -61,6 +67,31 @@ export function useFloatingPopover(
     });
   }
 
+  function resolveBottomReserve(vh: number): number {
+    const explicit = options.bottomSafeArea ?? 0;
+    if (explicit > 0) {
+      return explicit;
+    }
+    if (typeof document === "undefined") {
+      return 0;
+    }
+    let reserve = 0;
+    const bars = document.querySelectorAll<HTMLElement>("[data-studio-audiobar]");
+    bars.forEach((bar) => {
+      const barRect = bar.getBoundingClientRect();
+      if (
+        barRect.height > 0 &&
+        barRect.width > 0 &&
+        barRect.top < vh &&
+        barRect.bottom > 0 &&
+        barRect.top > vh * 0.5
+      ) {
+        reserve = Math.max(reserve, Math.max(0, vh - barRect.top));
+      }
+    });
+    return reserve;
+  }
+
   function updatePosition(): void {
     if (!options.open.value || typeof window === "undefined") {
       return;
@@ -84,16 +115,25 @@ export function useFloatingPopover(
     }
     const maxAllowedWidth = Math.max(160, vw - padding * 2);
     const width = Math.min(Math.max(rect.width, minWidth), maxAllowedWidth);
-    const left = Math.max(padding, Math.min(rect.left, vw - width - padding));
-    const spaceBelow = Math.max(0, vh - rect.bottom - offset - padding);
+    const rawLeft =
+      options.align === "end" ? rect.right - width : rect.left;
+    const left = Math.max(padding, Math.min(rawLeft, vw - width - padding));
+
+    const bottomReserve = resolveBottomReserve(vh);
+    const usableBottom = Math.max(padding, vh - bottomReserve - padding);
+    const spaceBelow = Math.max(0, usableBottom - rect.bottom - offset);
     const spaceAbove = Math.max(0, rect.top - offset - padding);
+
     const panel = options.panelRef.value;
-    const estimatedHeight = Math.min(
-      maxHeight,
-      panel?.scrollHeight || maxHeight,
+    const targetHeight = Math.min(maxHeight, panel?.scrollHeight || maxHeight);
+    const flipThreshold = Math.min(
+      targetHeight,
+      options.preferredMinHeight ?? Math.min(maxHeight, 320),
     );
     const shouldDropUp =
-      spaceBelow < Math.min(estimatedHeight, 220) && spaceAbove > spaceBelow;
+      spaceAbove > spaceBelow &&
+      (spaceBelow < flipThreshold ||
+        (spaceBelow < maxHeight * 0.72 && spaceAbove >= spaceBelow + 80));
     dropUp.value = shouldDropUp;
     panelStyle.value = shouldDropUp
       ? {
@@ -101,8 +141,8 @@ export function useFloatingPopover(
           left: `${Math.round(left)}px`,
           width: `${Math.round(width)}px`,
           top: "auto",
-          bottom: `${Math.round(vh - rect.top + offset)}px`,
-          maxHeight: `${Math.round(Math.max(120, Math.min(maxHeight, spaceAbove)))}px`,
+          bottom: `${Math.round(Math.max(padding, vh - rect.top + offset))}px`,
+          maxHeight: `${Math.round(Math.max(160, Math.min(maxHeight, spaceAbove)))}px`,
           zIndex: "var(--z-popover, 55)",
         }
       : {
@@ -111,7 +151,7 @@ export function useFloatingPopover(
           width: `${Math.round(width)}px`,
           top: `${Math.round(rect.bottom + offset)}px`,
           bottom: "auto",
-          maxHeight: `${Math.round(Math.max(120, Math.min(maxHeight, spaceBelow)))}px`,
+          maxHeight: `${Math.round(Math.max(160, Math.min(maxHeight, spaceBelow)))}px`,
           zIndex: "var(--z-popover, 55)",
         };
   }

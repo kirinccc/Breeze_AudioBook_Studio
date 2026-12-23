@@ -6,6 +6,8 @@ import {
   ChevronDown,
   ChevronUp,
   LoaderCircle,
+  Lock,
+  LockOpen,
   Mic,
   Pause,
   Play,
@@ -25,9 +27,21 @@ import {
   type VoiceProfile,
 } from "../../api/client";
 import { useOverlayLayer } from "../../composables/useOverlayStack";
-import { refreshVoices } from "../../stores/appStore";
+import { useResizablePane } from "../../composables/useResizablePane";
+import { refreshVoices, resolveVoiceDisplayName, pushToast } from "../../stores/appStore";
 import * as audioHub from "../../utils/audioHub";
+import { packLabel } from "../../utils/voiceLabels";
 import PersonaVoiceDesignPanel from "./PersonaVoiceDesignPanel.vue";
+import ResizeHandle from "./ResizeHandle.vue";
+
+const drawerPane = useResizablePane({
+  storageKey: "cast.voiceDrawer",
+  defaultSize: 600,
+  minSize: 440,
+  maxSize: () => Math.min(980, window.innerWidth - 32),
+  axis: "x",
+  edge: "left",
+});
 
 type CastCharacter = CastRecommendationsResponse["character"];
 type CastRecommendation = CastRecommendationsResponse["recommendations"][number];
@@ -66,6 +80,7 @@ const emit = defineEmits<{
       affectedDigests: string[];
     },
   ];
+  "cast-updated": [];
 }>();
 
 const POLL_INTERVAL_MS = 500;
@@ -129,6 +144,8 @@ const taskStatus = ref<TaskStatus>("");
 const taskMessage = ref("");
 const taskCurrent = ref(0);
 const taskTotal = ref(0);
+const lockOnApply = ref(true);
+const lockToggling = ref(false);
 
 const auditionUrls = new Set<string>();
 const batchUrls = new Map<string, string>();
@@ -150,13 +167,21 @@ const currentEmotion = computed(() => {
   return String(line?.emotion ?? "").trim();
 });
 
+const currentVoiceId = computed(() =>
+  String(character.value?.voice_id ?? "").trim(),
+);
+
 const currentVoiceName = computed(() => {
   const info = character.value;
   if (!info) {
     return loadingRecommendations.value ? "读取中…" : "未知";
   }
-  return info.voiceName || voiceFor(info.voice_id)?.name || info.voice_id || "未绑定";
+  return resolveVoiceDisplayName(info.voice_id, info.voiceName) || "未绑定";
 });
+
+const currentVoiceDisplayName = computed(() =>
+  currentVoiceId.value ? voiceName(currentVoiceId.value) : "未指定",
+);
 
 const targetVoiceName = computed(() => voiceName(targetVoiceId.value));
 
@@ -278,6 +303,7 @@ const filteredVoices = computed<CastVoiceOption[]>(() => {
       voice.description,
       voice.category,
       voice.pack_name,
+      packLabel(voice.pack_name),
       ...(voice.tags ?? []),
       ...(voice.timbre_tags ?? []),
       ...(voice.persona_tags ?? []),
@@ -323,11 +349,23 @@ const canSubmit = computed(
   () => Boolean(props.bookHash && props.characterName && targetVoiceId.value) && !applying.value,
 );
 
-const scopeHint = computed(() =>
-  props.contentDigest
-    ? "本章范围只重算当前章该角色；全书重算覆盖所有已生成章节。"
-    : "未指定章节：将对全书已生成章节重算。",
+const isSameAsCurrentVoice = computed(
+  () =>
+    Boolean(
+      currentVoiceId.value &&
+        targetVoiceId.value &&
+        currentVoiceId.value === targetVoiceId.value,
+    ),
 );
+
+const scopeHint = computed(() => {
+  if (isSameAsCurrentVoice.value) {
+    return "目标音色与当前音色相同：请先在上方点选目标新音色，或确认用原音色重新抽卡。";
+  }
+  return props.contentDigest
+    ? "本章范围只重算当前章该角色；全书重算覆盖所有已生成章节。"
+    : "未指定章节：将对全书已生成章节重算。";
+});
 
 function uniqueText(values: (string | undefined | null)[]): string[] {
   const result: string[] = [];
@@ -498,27 +536,25 @@ function voiceFor(voiceId: string): VoiceProfile | undefined {
   return props.voices.find((voice) => voice.voice_id === voiceId);
 }
 
-function voiceName(voiceId: string): string {
+function voiceName(voiceId: string, fallbackName?: string | null): string {
   if (!voiceId) {
     return "未选择";
   }
   const profile = voiceFor(voiceId);
-  if (profile) {
-    return profile.name || voiceId;
+  if (profile?.name) {
+    return resolveVoiceDisplayName(voiceId, profile.name);
   }
   const recommendation = recommendations.value.find((item) => item.voice_id === voiceId);
-  if (recommendation) {
-    return recommendation.name || voiceId;
+  if (recommendation?.name) {
+    return resolveVoiceDisplayName(voiceId, recommendation.name);
   }
   const registryVoice = registryVoices.value.find((item) => item.voice_id === voiceId);
-  if (registryVoice) {
-    return registryVoice.name || voiceId;
+  if (registryVoice?.name) {
+    return resolveVoiceDisplayName(voiceId, registryVoice.name);
   }
   const info = character.value;
-  if (info && info.voice_id === voiceId) {
-    return info.voiceName || voiceId;
-  }
-  return voiceId;
+  const boundName = info && info.voice_id === voiceId ? info.voiceName : "";
+  return resolveVoiceDisplayName(voiceId, fallbackName || boundName);
 }
 
 function voiceChips(voice: VoiceProfile): string[] {
@@ -937,11 +973,69 @@ async function waitForTask(
     task.error || (task.status === "cancelled" ? "重算任务已取消" : "重算任务失败");
 }
 
+async function toggleCastLock(): Promise<void> {
+  const info = character.value;
+  if (!info || lockToggling.value) {
+    return;
+  }
+  const nextLocked = !Boolean(info.lockedByUser);
+  const voiceId = nextLocked
+    ? targetVoiceId.value || currentVoiceId.value || ""
+    : currentVoiceId.value || targetVoiceId.value || "";
+  if (nextLocked && !voiceId) {
+    pushToast("请先选择一个音色后再锁定", "warn");
+    return;
+  }
+  lockToggling.value = true;
+  try {
+    const res = await api.desktop.setCastLock(
+      props.bookHash,
+      props.characterName,
+      {
+        locked: nextLocked,
+        voiceId: voiceId || undefined,
+        voiceName: voiceName(voiceId) || undefined,
+        contentDigest: props.contentDigest || undefined,
+      },
+    );
+    if (disposed) {
+      return;
+    }
+    info.lockedByUser = res.character.lockedByUser;
+    info.isEphemeral = res.character.isEphemeral;
+    info.voice_id = res.character.voice_id || info.voice_id;
+    info.voiceName = res.character.voiceName || info.voiceName;
+    const lockedLabel = info.voiceName || voiceName(voiceId);
+    pushToast(
+      nextLocked
+        ? `已锁定「${props.characterName}」音色：${lockedLabel}`
+        : `已解锁「${props.characterName}」的音色绑定`,
+      "ok",
+    );
+    emit("cast-updated");
+  } catch (error) {
+    if (!disposed) {
+      pushToast(`切换音色锁定失败：${failureText(error)}`, "err");
+    }
+  } finally {
+    lockToggling.value = false;
+  }
+}
+
 async function applyCast(scope: "chapter" | "book"): Promise<void> {
   if (!canSubmit.value) {
     return;
   }
   if (scope === "chapter" && !props.contentDigest) {
+    return;
+  }
+  if (
+    scope === "book" &&
+    isSameAsCurrentVoice.value &&
+    !window.confirm(
+      `目标音色「${targetVoiceName.value}」与当前音色相同，确定要用原音色重算全书所有已生成章节吗？`,
+    )
+  ) {
     return;
   }
   applying.value = true;
@@ -957,15 +1051,23 @@ async function applyCast(scope: "chapter" | "book"): Promise<void> {
     const task = await api.desktop.regenCast(props.bookHash, props.characterName, {
       voiceId,
       scope,
+      lockCast: lockOnApply.value,
       ...(scope === "chapter"
         ? {
             contentDigest: props.contentDigest,
-            lockCast: !character.value?.isNarrator && !character.value?.isEphemeral,
           }
         : {}),
     });
     if (disposed) {
       return;
+    }
+    if (lockOnApply.value && character.value) {
+      const appliedVoiceName = voiceName(voiceId);
+      character.value.lockedByUser = true;
+      character.value.isEphemeral = false;
+      character.value.voice_id = voiceId;
+      character.value.voiceName = appliedVoiceName;
+      emit("cast-updated");
     }
     taskStatus.value = (task.status as TaskStatus) || "queued";
     taskMessage.value = String(task.message ?? "");
@@ -1198,6 +1300,7 @@ watch(
     }
     releaseAllAuditionUrls();
     personaNotice.value = "";
+    lockOnApply.value = true;
     batchLoading.value = false;
     applyError.value = "";
     errorMessage.value = "";
@@ -1244,11 +1347,21 @@ onBeforeUnmount(() => {
       ></div>
 
       <aside
-        class="cast-drawer relative flex h-full max-w-full flex-col border-l border-ink-line bg-ink-surface text-ink-text shadow-studio-md"
+        class="cast-drawer relative flex h-full flex-col border-l border-ink-line bg-ink-surface text-ink-text shadow-studio-md"
+        :style="{ width: `${drawerPane.size.value}px`, maxWidth: '100vw' }"
         role="dialog"
         aria-modal="true"
         aria-labelledby="cast-voice-drawer-title"
       >
+        <ResizeHandle
+          axis="x"
+          :dragging="drawerPane.dragging.value"
+          class="absolute inset-y-0 left-0 z-20"
+          aria-label="调整换声抽屉宽度，双击恢复默认"
+          @pointerdown="drawerPane.onPointerDown"
+          @keydown="drawerPane.onKeyDown"
+          @dblclick="drawerPane.resetSize"
+        />
         <header
           class="flex shrink-0 items-start justify-between gap-3 border-b border-ink-line px-4 py-3"
         >
@@ -1358,15 +1471,79 @@ onBeforeUnmount(() => {
               {{ character.persona }}
             </p>
 
-            <div class="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
-              <span class="text-ink-tertiary">当前音色</span>
-              <strong class="font-medium">{{ currentVoiceName }}</strong>
-              <span
-                v-if="character?.lockedByUser"
-                class="cast-badge cast-badge--muted"
-              >
-                已锁定
-              </span>
+            <div
+              class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-studio-accent/40 bg-studio-accent-soft px-2.5 py-2 text-[11px]"
+            >
+              <div class="flex min-w-0 items-center gap-1.5">
+                <span class="shrink-0 text-ink-secondary">当前音色</span>
+                <strong
+                  class="min-w-0 truncate text-xs font-semibold text-ink-text"
+                  :title="currentVoiceDisplayName"
+                >
+                  {{ currentVoiceDisplayName || "未指定" }}
+                </strong>
+              </div>
+              <div class="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  class="ink-btn gap-1 rounded-lg px-2 py-1 text-[11px]"
+                  :disabled="
+                    !currentVoiceId ||
+                    (auditionLoading && auditionVoiceId === currentVoiceId)
+                  "
+                  title="试听当前音色"
+                  @click="auditionVoice(currentVoiceId)"
+                >
+                  <LoaderCircle
+                    v-if="auditionLoading && auditionVoiceId === currentVoiceId"
+                    class="animate-spin"
+                    :size="12"
+                    :stroke-width="1.75"
+                    aria-hidden="true"
+                  />
+                  <Pause
+                    v-else-if="auditionPlaying && auditionVoiceId === currentVoiceId"
+                    :size="12"
+                    :stroke-width="1.75"
+                    aria-hidden="true"
+                  />
+                  <Play v-else :size="12" :stroke-width="1.75" aria-hidden="true" />
+                  试听
+                </button>
+                <button
+                  type="button"
+                  class="ink-btn gap-1 rounded-lg px-2 py-1 text-[11px]"
+                  :class="{ 'text-studio-accent': character?.lockedByUser }"
+                  :disabled="lockToggling || !character"
+                  :title="
+                    character?.lockedByUser
+                      ? '解锁该角色的音色绑定'
+                      : '锁定当前音色，避免自动换声'
+                  "
+                  @click="toggleCastLock"
+                >
+                  <LoaderCircle
+                    v-if="lockToggling"
+                    class="animate-spin"
+                    :size="12"
+                    :stroke-width="1.75"
+                    aria-hidden="true"
+                  />
+                  <Lock
+                    v-else-if="character?.lockedByUser"
+                    :size="12"
+                    :stroke-width="1.75"
+                    aria-hidden="true"
+                  />
+                  <LockOpen
+                    v-else
+                    :size="12"
+                    :stroke-width="1.75"
+                    aria-hidden="true"
+                  />
+                  {{ character?.lockedByUser ? "已锁定" : "锁定音色" }}
+                </button>
+              </div>
             </div>
 
             <div
@@ -1551,7 +1728,7 @@ onBeforeUnmount(() => {
                         v-if="recommendation.packName"
                         class="cast-tag"
                       >
-                        {{ recommendation.packName }}
+                        {{ packLabel(recommendation.packName) }}
                       </span>
                       <span
                         v-for="reason in recommendationReasons(recommendation)"
@@ -1844,7 +2021,7 @@ onBeforeUnmount(() => {
                       class="mt-1 flex flex-wrap gap-1"
                     >
                       <span class="cast-tag">
-                        {{ voice.packName || voice.pack_name }}
+                        {{ packLabel(voice.packName || voice.pack_name) }}
                       </span>
                     </span>
                     <span
@@ -1911,6 +2088,19 @@ onBeforeUnmount(() => {
         </div>
 
         <footer class="shrink-0 border-t border-ink-line px-4 py-3">
+          <div class="mb-2 flex items-center justify-end">
+            <label
+              class="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-ink-secondary select-none"
+            >
+              <input
+                v-model="lockOnApply"
+                type="checkbox"
+                class="accent-[var(--studio-accent)]"
+              />
+              <span>应用并锁定音色</span>
+            </label>
+          </div>
+
           <div class="flex flex-wrap items-center gap-2 text-[11px]">
             <span class="cast-chip">{{ currentVoiceName }}</span>
             <ArrowRight
@@ -1920,6 +2110,12 @@ onBeforeUnmount(() => {
               aria-hidden="true"
             />
             <span class="cast-chip cast-chip--accent">{{ targetVoiceName }}</span>
+            <span
+              v-if="isSameAsCurrentVoice"
+              class="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400"
+            >
+              与当前音色相同
+            </span>
           </div>
 
           <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
@@ -2015,6 +2211,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .cast-drawer {
   width: 600px;
+  max-width: 100vw;
   animation: cast-drawer-in 160ms ease-out;
 }
 

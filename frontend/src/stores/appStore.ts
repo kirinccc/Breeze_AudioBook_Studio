@@ -40,6 +40,7 @@ export interface AppState {
   metrics: MetricsResponse | null;
   tasks: DesktopTask[];
   voices: VoiceProfile[];
+  voiceNameById: Record<string, string>;
   books: BookSummary[];
   backendOffline: boolean;
   consecutivePollFailures: number;
@@ -133,6 +134,7 @@ export const appStore = reactive<AppState>({
   metrics: null,
   tasks: [],
   voices: [],
+  voiceNameById: {},
   books: [],
   backendOffline: false,
   consecutivePollFailures: 0,
@@ -310,8 +312,34 @@ export async function refreshConfig(): Promise<DesktopConfigResponse | null> {
 }
 
 /**
+ * Resolve a human-readable voice name from the full catalogue (active and
+ * archived), falling back to a persisted display name, then to the raw id.
+ */
+export function resolveVoiceDisplayName(
+  voiceId: string | null | undefined,
+  fallbackName?: string | null,
+): string {
+  const id = (voiceId ?? "").trim();
+  if (id) {
+    const catalogName = appStore.voiceNameById[id];
+    if (catalogName && catalogName.trim()) {
+      return catalogName.trim();
+    }
+  }
+  const fallback = (fallbackName ?? "").trim();
+  if (fallback && fallback !== id) {
+    return fallback;
+  }
+  return id;
+}
+
+/**
  * Load the shared voice catalogue, deduplicating concurrent requests and
  * reusing the cached value unless `force` is set.
+ *
+ * The mapping keeps every voice (including archived ones) so cast rows bound
+ * to old voices still show a Chinese name, while `appStore.voices` only lists
+ * active voices so pickers stay unchanged.
  */
 export async function refreshVoices(force = false): Promise<VoiceProfile[]> {
   if (voicesInflight) {
@@ -322,8 +350,23 @@ export async function refreshVoices(force = false): Promise<VoiceProfile[]> {
   }
   const pending = (async (): Promise<VoiceProfile[]> => {
     try {
-      const response = await api.v1.listVoices({ page_size: 200 });
-      appStore.voices = response.voices;
+      const response = await api.v1.listVoices({
+        page_size: 500,
+        include_archived: true,
+      });
+      const nameById: Record<string, string> = {};
+      const active: VoiceProfile[] = [];
+      for (const voice of response.voices) {
+        const voiceId = String(voice.voice_id ?? "").trim();
+        if (voiceId) {
+          nameById[voiceId] = String(voice.name ?? "").trim() || voiceId;
+        }
+        if (!voice.archived) {
+          active.push(voice);
+        }
+      }
+      appStore.voiceNameById = nameById;
+      appStore.voices = active;
       voicesLoadedOnce = true;
     } catch {
       // Keep the previous catalogue when a refresh fails.

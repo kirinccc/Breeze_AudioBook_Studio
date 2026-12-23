@@ -195,11 +195,18 @@ export interface DesignByPersonaResponse {
   candidates: PersonaVoiceCandidate[];
 }
 
+export interface NarratorBinding {
+  voice_id: string;
+  voiceName: string;
+  lockedByUser: boolean;
+}
+
 export interface BookCastPayload {
   bookHash: string;
   bookUrl: string;
   cast: CastEntry[];
   pronunciationMap: Record<string, string>;
+  narrator?: NarratorBinding | null;
 }
 
 export interface VoiceProfile {
@@ -618,6 +625,25 @@ export interface CastRegenAllRequest {
   scope?: "chapter" | "book";
   contentDigest?: string;
   lockCast?: boolean;
+}
+
+export interface CastLockRequest {
+  locked: boolean;
+  voiceId?: string;
+  voiceName?: string;
+  contentDigest?: string;
+}
+
+export interface CastLockResponse {
+  status: string;
+  character: {
+    name: string;
+    voice_id: string;
+    voiceName: string;
+    lockedByUser: boolean;
+    isNarrator: boolean;
+    isEphemeral: boolean;
+  };
 }
 
 export interface BakeDefaultVoicesRequest {
@@ -1778,6 +1804,19 @@ export const api = {
           characterName,
         )}/regen-all`,
         { method: "POST", body: JSON.stringify(payload) },
+      );
+    },
+
+    setCastLock(
+      bookHash: string,
+      characterName: string,
+      body: CastLockRequest,
+    ): Promise<CastLockResponse> {
+      return apiJson<CastLockResponse>(
+        `/api/desktop/books/${encodeURIComponent(bookHash)}/cast/${encodeURIComponent(
+          characterName,
+        )}/lock`,
+        { method: "PATCH", body: JSON.stringify(body) },
       );
     },
 

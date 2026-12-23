@@ -21,7 +21,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import AbstractSet, Any
 
-from ..schemas import CastEntry
+from ..schemas import CastEntry, NarratorBinding
 from .pack_store import PackStore
 
 CASTS_DIRNAME = "casts"
@@ -74,6 +74,20 @@ def _entry_from(raw: CastEntry | Mapping[str, Any]) -> CastEntry:
         if target not in values:
             values[target] = value
     return CastEntry.model_validate(values)
+
+
+def _narrator_from(raw: NarratorBinding | Mapping[str, Any]) -> NarratorBinding:
+    """Coerce a model or legacy mapping into a fresh :class:`NarratorBinding`."""
+    if isinstance(raw, NarratorBinding):
+        return raw.model_copy(deep=True)
+    if not isinstance(raw, Mapping):
+        raise TypeError(f"Unsupported narrator binding: {type(raw)!r}")
+    values: dict[str, Any] = {}
+    for key, value in raw.items():
+        target = _LEGACY_KEYS.get(str(key), str(key))
+        if target not in values:
+            values[target] = value
+    return NarratorBinding.model_validate(values)
 
 
 def _entry_names(entry: CastEntry) -> set[str]:
@@ -377,6 +391,12 @@ class CastStore:
             / f"pronunciation_{self.validate_book_hash(book_hash)}.json"
         )
 
+    def narrator_path(self, book_hash: str) -> Path:
+        return (
+            self.casts_dir
+            / f"narrator_{self.validate_book_hash(book_hash)}.json"
+        )
+
     # -- JSON helpers ---------------------------------------------------
     @staticmethod
     def _atomic_write_json(path: Path, payload: Any) -> None:
@@ -645,6 +665,80 @@ class CastStore:
                 self.pronunciation_path(book_hash), normalized
             )
         return normalized
+
+    # -- narrator -------------------------------------------------------
+    def _load_narrator_unlocked(
+        self, book_hash: str
+    ) -> NarratorBinding | None:
+        """Read the narrator binding; the caller must hold ``self._lock``."""
+        path = self.narrator_path(book_hash)
+        payload = self._read_json(path)
+        if not isinstance(payload, Mapping) or not payload:
+            return None
+        try:
+            binding = _narrator_from(payload)
+        except (TypeError, ValueError):
+            return None
+        binding.voice_id = str(binding.voice_id or "").strip()
+        binding.voiceName = str(binding.voiceName or "").strip()
+        binding.lockedByUser = bool(binding.lockedByUser)
+        return binding
+
+    def _save_narrator_unlocked(
+        self,
+        book_hash: str,
+        binding: NarratorBinding | Mapping[str, Any] | None,
+        *,
+        valid_voice_ids: AbstractSet[str] | None = None,
+    ) -> NarratorBinding | None:
+        """Write/delete the narrator binding; caller must hold ``self._lock``."""
+        path = self.narrator_path(book_hash)
+        if binding is None:
+            with contextlib.suppress(OSError):
+                if path.is_file():
+                    path.unlink()
+            return None
+        entry = _narrator_from(binding)
+        entry.voice_id = str(entry.voice_id or "").strip()
+        entry.voiceName = str(entry.voiceName or "").strip()
+        entry.lockedByUser = bool(entry.lockedByUser)
+        if entry.lockedByUser and _voice_needs_reset(
+            entry.voice_id, valid_voice_ids
+        ):
+            entry.lockedByUser = False
+            entry.voice_id = ""
+            entry.voiceName = ""
+        if not entry.voice_id and not entry.lockedByUser:
+            with contextlib.suppress(OSError):
+                if path.is_file():
+                    path.unlink()
+            return None
+        self._atomic_write_json(path, entry.model_dump())
+        return entry
+
+    def load_narrator(self, book_hash: str) -> NarratorBinding | None:
+        with self._lock:
+            return self._load_narrator_unlocked(book_hash)
+
+    def save_narrator(
+        self,
+        book_hash: str,
+        binding: NarratorBinding | Mapping[str, Any] | None,
+        *,
+        valid_voice_ids: AbstractSet[str] | None = None,
+    ) -> NarratorBinding | None:
+        with self._lock:
+            return self._save_narrator_unlocked(
+                book_hash, binding, valid_voice_ids=valid_voice_ids
+            )
+
+    def reset_unlocked_narrator(self, book_hash: str) -> NarratorBinding | None:
+        book_hash = self.validate_book_hash(book_hash)
+        with self._lock:
+            current = self._load_narrator_unlocked(book_hash)
+            if current is not None and current.lockedByUser:
+                return current
+            return self._save_narrator_unlocked(book_hash, None)
 
 
 __all__ = ["CASTS_DIRNAME", "CastStore", "NARRATOR"]

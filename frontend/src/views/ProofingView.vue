@@ -7,6 +7,7 @@ import {
   History,
   Layers,
   LoaderCircle,
+  Lock,
   Pause,
   Play,
   RotateCcw,
@@ -46,6 +47,7 @@ import {
 } from "../api/client";
 import AudioBar, { type AudioPlayMode } from "../components/AudioBar.vue";
 import CastVoiceDrawer from "../components/studio/CastVoiceDrawer.vue";
+import ResizeHandle from "../components/studio/ResizeHandle.vue";
 import SpeakerBadge from "../components/studio/SpeakerBadge.vue";
 import StudioSelect from "../components/studio/StudioSelect.vue";
 import StudioSlider from "../components/studio/StudioSlider.vue";
@@ -56,9 +58,20 @@ import {
   refreshBooks,
   refreshTasks,
   refreshVoices,
+  resolveVoiceDisplayName,
 } from "../stores/appStore";
 import * as audioHub from "../utils/audioHub";
 import { hasActiveOverlay } from "../composables/useOverlayStack";
+import { useResizablePane } from "../composables/useResizablePane";
+
+const inspectorPane = useResizablePane({
+  storageKey: "proofing.inspector",
+  defaultSize: 360,
+  minSize: 280,
+  maxSize: () => Math.min(680, window.innerWidth * 0.55),
+  axis: "x",
+  edge: "left",
+});
 
 const PLAY_MODE_STORAGE_KEY = "inkpaper.proofing.playMode";
 const TAKE_PREVIEW_OWNER = "proofing-take-preview";
@@ -132,6 +145,7 @@ interface ChapterCastItem {
   name: string;
   voiceName: string;
   count: number;
+  locked: boolean;
 }
 
 const books = computed<BookSummary[]>(() => appStore.books);
@@ -223,6 +237,31 @@ const selectedSegmentId = computed(
   () => selectedSegment.value?.segmentId ?? "",
 );
 
+const selectedSegmentEffectiveVoice = computed(() => {
+  const segment = selectedSegment.value;
+  const speaker =
+    (draft.speaker || segment?.speaker || "").trim() ||
+    (segment?.isDialogue ? "" : "旁白");
+  const roleBinding =
+    speaker === "旁白" || !segment?.isDialogue
+      ? castPayload.value?.narrator
+      : castPayload.value?.cast.find((item) => item.name === speaker);
+  const isOverride = Boolean(draft.voiceId);
+  const voiceId = isOverride
+    ? draft.voiceId
+    : roleBinding?.voice_id || segment?.voiceId || "";
+  const voiceName = resolveVoiceDisplayName(
+    voiceId,
+    roleBinding?.voiceName || segment?.voiceName,
+  );
+  return {
+    voiceId,
+    voiceName,
+    isOverride,
+    isLocked: Boolean(roleBinding?.lockedByUser),
+  };
+});
+
 const hasDraftChanges = computed(
   () =>
     selectedSegment.value !== null &&
@@ -282,13 +321,27 @@ const chapterCastItems = computed<ChapterCastItem[]>(() => {
   }
   return [...counts.entries()]
     .map(([name, info]) => {
-      const entry = castPayload.value?.cast.find((item) => item.name === name);
-      const voiceId = entry?.voice_id || info.voiceId;
-      const voice = voices.value.find((item) => item.voice_id === voiceId);
+      const isNarrator = name === "旁白";
+      const narrator = castPayload.value?.narrator;
+      const entry = isNarrator
+        ? undefined
+        : castPayload.value?.cast.find((item) => item.name === name);
+      const voiceId = isNarrator
+        ? narrator?.voice_id || info.voiceId
+        : entry?.voice_id || info.voiceId;
+      const locked = Boolean(
+        isNarrator ? narrator?.lockedByUser : entry?.lockedByUser,
+      );
+      const voiceName =
+        resolveVoiceDisplayName(
+          voiceId,
+          isNarrator ? narrator?.voiceName : entry?.voiceName,
+        ) || "未指定";
       return {
         name,
         count: info.count,
-        voiceName: voice?.name || entry?.voiceName || voiceId || "沿用默认",
+        voiceName,
+        locked,
       };
     })
     .sort((left, right) => right.count - left.count);
@@ -1542,6 +1595,13 @@ onBeforeUnmount(() => {
       >
         <span class="cast-capsule-name">{{ item.name }}</span>
         <span class="cast-capsule-voice">{{ item.voiceName }}</span>
+        <Lock
+          v-if="item.locked"
+          :size="11"
+          class="shrink-0 text-ink-accent"
+          title="已锁定音色"
+          aria-label="已锁定音色"
+        />
         <span class="font-mono-num cast-capsule-count">{{ item.count }} 句</span>
       </button>
     </div>
@@ -1784,9 +1844,21 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
+      <ResizeHandle
+        v-if="selectedSegment"
+        axis="x"
+        :dragging="inspectorPane.dragging.value"
+        class="hidden lg:flex"
+        aria-label="调整单句精修面板宽度，双击恢复默认"
+        @pointerdown="inspectorPane.onPointerDown"
+        @keydown="inspectorPane.onKeyDown"
+        @dblclick="inspectorPane.resetSize"
+      />
+
       <aside
         v-if="selectedSegment"
-        class="flex w-[360px] shrink-0 flex-col overflow-y-auto border-l border-ink-line bg-ink-surface"
+        class="relative flex max-w-full shrink-0 flex-col overflow-y-auto border-l border-ink-line bg-ink-surface"
+        :style="{ width: `${inspectorPane.size.value}px` }"
       >
         <div
           class="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-2 border-b border-ink-line bg-ink-surface px-3 py-2"
@@ -1926,6 +1998,27 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
+          <div
+            class="flex items-center justify-between gap-2 rounded-lg border border-ink-line bg-ink-bg px-2.5 py-1.5 text-[11px]"
+          >
+            <span class="shrink-0 text-ink-tertiary">当前音色</span>
+            <span
+              class="min-w-0 flex-1 truncate font-medium text-ink-text"
+              :title="selectedSegmentEffectiveVoice.voiceName || '未指定'"
+            >
+              {{ selectedSegmentEffectiveVoice.voiceName || "未指定" }}
+            </span>
+            <span
+              class="shrink-0 rounded-full border border-ink-line px-1.5 py-0.5 text-[10px] text-ink-secondary"
+            >
+              {{
+                selectedSegmentEffectiveVoice.isOverride
+                  ? "单句覆写"
+                  : "沿用角色"
+              }}
+            </span>
+          </div>
+
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label class="field-label" for="proof-speaker">角色</label>
@@ -1942,7 +2035,12 @@ onBeforeUnmount(() => {
                 v-model="draft.voiceId"
                 :voices="voices"
                 allow-empty
-                empty-label="沿用默认"
+                :empty-label="
+                  selectedSegmentEffectiveVoice.voiceName
+                    ? `沿用默认（${selectedSegmentEffectiveVoice.voiceName}）`
+                    : '沿用默认'
+                "
+                :fallback-label="resolveVoiceDisplayName(draft.voiceId)"
                 placeholder="选择音色"
                 compact
               />
@@ -2222,6 +2320,7 @@ onBeforeUnmount(() => {
       :voices="voices"
       @close="closeCastDrawer"
       @applied="onCastApplied"
+      @cast-updated="loadCast"
     />
   </section>
 </template>

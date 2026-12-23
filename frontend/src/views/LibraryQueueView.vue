@@ -424,6 +424,10 @@ async function onCastApplied(payload: CastAppliedPayload): Promise<void> {
   await refreshTasks();
 }
 
+function onCastUpdated(): void {
+  // 音色锁定状态已在抽屉内即时更新；队列页无需额外拉取卡司数据。
+}
+
 async function refreshAll(): Promise<void> {
   if (refreshing.value) {
     return;
@@ -1801,6 +1805,7 @@ useOverlayLayer(() => Boolean(deleteTarget.value), {
       :voices="voices"
       @close="closeCastDrawer"
       @applied="onCastApplied"
+      @cast-updated="onCastUpdated"
     />
   </section>
 </template>

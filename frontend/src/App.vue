@@ -36,8 +36,10 @@ import FirstRunWizard from "./components/FirstRunWizard.vue";
 import LocalImportDrawer from "./components/LocalImportDrawer.vue";
 import LogDrawer from "./components/LogDrawer.vue";
 import PairModal from "./components/PairModal.vue";
+import ResizeHandle from "./components/studio/ResizeHandle.vue";
 import ShortcutsModal from "./components/studio/ShortcutsModal.vue";
 import TaskPopover from "./components/TaskPopover.vue";
+import { useResizablePane } from "./composables/useResizablePane";
 import { hasActiveOverlay } from "./composables/useOverlayStack";
 import {
   appStore,
@@ -120,6 +122,15 @@ const lastImportedBookHash = ref("");
 const libraryRefreshTick = ref(0);
 
 const sidebarCollapsed = computed(() => appStore.sidebarCollapsed);
+
+const sidebarPane = useResizablePane({
+  storageKey: "app.sidebar",
+  defaultSize: 216,
+  minSize: 168,
+  maxSize: 320,
+  axis: "x",
+  edge: "right",
+});
 
 const engineState = computed(() =>
   String(appStore.engineStatus?.state ?? "stopped").toLowerCase(),
@@ -586,8 +597,13 @@ onBeforeUnmount(() => {
     <div class="flex min-h-0 flex-1 overflow-hidden">
       <!-- Left sidebar -->
       <aside
-        class="flex shrink-0 flex-col justify-between overflow-hidden border-r border-ink-line bg-ink-surface transition-[width] duration-150"
-        :style="{ width: sidebarCollapsed ? '64px' : '216px' }"
+        class="flex shrink-0 flex-col justify-between overflow-hidden border-r border-ink-line bg-ink-surface"
+        :class="
+          sidebarPane.dragging.value ? '' : 'transition-[width] duration-150'
+        "
+        :style="{
+          width: sidebarCollapsed ? '64px' : `${sidebarPane.size.value}px`,
+        }"
       >
         <nav
           class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2 py-3"
@@ -715,6 +731,16 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </aside>
+
+      <ResizeHandle
+        v-if="!sidebarCollapsed"
+        axis="x"
+        :dragging="sidebarPane.dragging.value"
+        aria-label="调整左侧导航栏宽度，双击恢复默认"
+        @pointerdown="sidebarPane.onPointerDown"
+        @keydown="sidebarPane.onKeyDown"
+        @dblclick="sidebarPane.resetSize"
+      />
 
       <!-- Active workspace -->
       <main

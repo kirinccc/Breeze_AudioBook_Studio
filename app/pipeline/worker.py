@@ -1392,6 +1392,24 @@ class StudioWorker:
                         if str(paragraph).strip()
                     ][-3:]
 
+        effective_narrator_id = str(source.get("narratorVoiceId") or "")
+        effective_narrator_name = str(source.get("narratorVoiceName") or "")
+        if book_hash:
+            saved_narrator = self.cast_store.load_narrator(book_hash)
+            if (
+                saved_narrator is not None
+                and saved_narrator.lockedByUser
+                and saved_narrator.voice_id
+            ):
+                if (
+                    not valid_voice_ids
+                    or saved_narrator.voice_id in valid_voice_ids
+                ):
+                    effective_narrator_id = saved_narrator.voice_id
+                    effective_narrator_name = (
+                        saved_narrator.voiceName or effective_narrator_name
+                    )
+
         director = ChapterDirector(self.config)
         spans, cast = await director.direct_chapter(
             paragraphs=paragraphs,
@@ -1406,8 +1424,8 @@ class StudioWorker:
             book_hash=str(source.get("bookHash") or ""),
             style_preset=str(source.get("stylePreset") or "default"),
             drama_mode=str(source.get("dramaMode") or "ai_director"),
-            narrator_voice_id=str(source.get("narratorVoiceId") or ""),
-            narrator_voice_name=str(source.get("narratorVoiceName") or ""),
+            narrator_voice_id=effective_narrator_id,
+            narrator_voice_name=effective_narrator_name,
             includes_title=includes_title,
             prev_tail_paragraphs=prev_tail_paragraphs,
         )
@@ -1431,8 +1449,8 @@ class StudioWorker:
             chapter_title=title,
             announce_title=bool(self.config.chapter_title_announce),
             includes_title=includes_title,
-            narrator_voice_id=str(source.get("narratorVoiceId") or ""),
-            narrator_voice_name=str(source.get("narratorVoiceName") or ""),
+            narrator_voice_id=effective_narrator_id,
+            narrator_voice_name=effective_narrator_name,
             pause_scale=float(getattr(self.config, "pause_scale", 1.0) or 1.0),
         )
         return {
@@ -1882,6 +1900,331 @@ class StudioWorker:
                 f"/api/studio/packs/{book_hash}/{content_digest}"
                 f"/segments/{segment_id}.opus?v={pack_version}"
             ),
+        }
+
+    async def regenerate_segments_batch(
+        self,
+        book_hash: str,
+        content_digest: str,
+        segment_ids: Sequence[str],
+        *,
+        speaker: str | None = None,
+        voice_id: str | None = None,
+        emotion: str | None = None,
+        vocal_tag: str | None = None,
+        tts_text: str | None = None,
+        seed: int | None = None,
+        cfg_scale: float | None = None,
+        pause_after_ms: int | None = None,
+        check_cancelled: Callable[[], None] | None = None,
+        on_segment_done: Callable[[str, dict[str, Any]], None] | None = None,
+    ) -> dict[str, Any]:
+        """Re-synthesise several segments concurrently and flush in batches.
+
+        Unlike :meth:`regenerate_segment` this reuses the worker's slot budget
+        so a batch runs as wide as ``tts_parallel_slots`` allows, merges every
+        finished segment in memory and only rewrites the shared pack artefacts
+        periodically.  Callers already hold a system hold (exclusive inference),
+        so this method must never wait for the pause gate.
+        """
+        book_hash = self.pack_store.validate_book_hash(book_hash)
+        content_digest = self.pack_store.validate_content_digest(content_digest)
+        clean_ids: list[str] = []
+        seen_ids: set[str] = set()
+        for segment_id in segment_ids:
+            clean_id = self.pack_store.validate_segment_id(segment_id)
+            if clean_id not in seen_ids:
+                seen_ids.add(clean_id)
+                clean_ids.append(clean_id)
+        if cfg_scale is not None:
+            cfg_scale = float(cfg_scale)
+            if not 1.0 <= cfg_scale <= 3.5:
+                raise ValueError("cfg_scale must be between 1.0 and 3.5")
+        if pause_after_ms is not None:
+            pause_after_ms = int(pause_after_ms)
+            if not 0 <= pause_after_ms <= 3000:
+                raise ValueError("pause_after_ms must be between 0 and 3000")
+        if not clean_ids:
+            return {
+                "bookHash": book_hash,
+                "contentDigest": content_digest,
+                "packVersion": 0,
+                "warnCount": 0,
+                "regenerated": 0,
+            }
+
+        manifest = self.pack_store.load_manifest(book_hash, content_digest)
+        if not manifest:
+            raise FileNotFoundError(
+                f"Pack manifest not found for {book_hash}/{content_digest}"
+            )
+        results = self.pack_store.load_segment_results(book_hash, content_digest)
+        plan = self.pack_store.load_plan(book_hash, content_digest)
+        manifest_segments = manifest.get("segments")
+        if not isinstance(manifest_segments, list):
+            manifest_segments = []
+        plan_segments = (
+            plan.get("segments")
+            if isinstance(plan, dict) and isinstance(plan.get("segments"), list)
+            else None
+        )
+
+        clean_voice_id = str(voice_id).strip() if voice_id is not None else None
+        voice_name: str | None = None
+        if clean_voice_id is not None:
+            voice_entry = None
+            if clean_voice_id and self.voice_store is not None:
+                try:
+                    voice_entry = self.voice_store.get_voice(clean_voice_id)
+                except Exception:  # pragma: no cover - catalog is best effort
+                    voice_entry = None
+            voice_name = str((voice_entry or {}).get("name") or clean_voice_id)
+
+        states: list[dict[str, Any]] = []
+        for segment_id in clean_ids:
+            target_index = next(
+                (
+                    index
+                    for index, item in enumerate(manifest_segments)
+                    if self._segment_identifier(item) == segment_id
+                ),
+                -1,
+            )
+            if target_index < 0:
+                raise KeyError(segment_id)
+            segment = _coerce_segment(
+                dict(manifest_segments[target_index]), target_index
+            )
+            data = segment.model_dump()
+            data["segmentId"] = segment_id
+            if speaker is not None:
+                data["speaker"] = str(speaker)
+            if clean_voice_id is not None:
+                data["voiceId"] = clean_voice_id
+                data["voiceName"] = voice_name
+            if emotion is not None:
+                data["emotion"] = str(emotion)
+            if vocal_tag is not None:
+                clean_tag = sanitize_vocal_tag(vocal_tag)
+                data["vocalTag"] = clean_tag
+                if tts_text is None:
+                    data["ttsText"] = self._replace_leading_vocal_tag(
+                        str(data.get("ttsText") or ""), clean_tag
+                    )
+            if tts_text is not None:
+                data["ttsText"] = str(tts_text)
+            if cfg_scale is not None:
+                data["cfgScale"] = cfg_scale
+            if pause_after_ms is not None:
+                data["pauseAfterMs"] = pause_after_ms
+            segment = ManifestSegment(**data)
+            seed_base = (
+                int(seed) if seed is not None else int(segment.seed or 42) + 1
+            )
+            existing_meta = (
+                dict(manifest_segments[target_index])
+                if isinstance(manifest_segments[target_index], dict)
+                else {}
+            )
+            states.append(
+                {
+                    "segment": segment,
+                    "target_index": target_index,
+                    "existing_meta": existing_meta,
+                    "seed_base": seed_base,
+                }
+            )
+
+        state_by_id = {state["segment"].segmentId: state for state in states}
+        updated_segments: list[Any] = [
+            dict(item) if isinstance(item, dict) else item
+            for item in manifest_segments
+        ]
+
+        capacity = max(1, int(getattr(self.config, "tts_parallel_slots", 1) or 1))
+        slot_budget = _SlotBudget(capacity)
+        in_flight_sem = asyncio.Semaphore(capacity + 2)
+        state_lock = asyncio.Lock()
+        flush_lock = asyncio.Lock()
+        flush_interval = max(
+            1, int(getattr(self.config, "segment_flush_interval", 5) or 5)
+        )
+        row = self.pack_store.get_chapter_status(book_hash, content_digest) or {}
+        pack_version = max(
+            int(manifest.get("packVersion") or 0),
+            int(row.get("pack_version") or 0),
+        )
+        warn_count = 0
+        regenerated = 0
+        dirty_since_flush = 0
+        plan_dirty = False
+        last_flush_ts = time.monotonic()
+
+        async def _flush_progress() -> None:
+            nonlocal dirty_since_flush, last_flush_ts, pack_version
+            nonlocal warn_count, plan_dirty
+            async with flush_lock:
+                async with state_lock:
+                    if dirty_since_flush <= 0:
+                        return
+                    results_snapshot = dict(results)
+                    segments_snapshot = list(updated_segments)
+                    plan_snapshot: dict[str, Any] | None = None
+                    if plan_segments is not None and isinstance(plan, dict):
+                        plan_snapshot = dict(plan)
+                        plan_snapshot["segments"] = list(plan_segments)
+                    flush_plan = plan_dirty
+                    dirty_snapshot = dirty_since_flush
+                    warn_count = sum(
+                        1
+                        for item in segments_snapshot
+                        if isinstance(item, dict)
+                        and str(item.get("qualityFlag") or "ok") != "ok"
+                    )
+                    pack_version = max(int(time.time()), pack_version + 1)
+                    manifest_snapshot = dict(manifest)
+                    manifest_snapshot["packVersion"] = pack_version
+                    manifest_snapshot["warnCount"] = warn_count
+                    manifest_snapshot["segments"] = segments_snapshot
+                    dirty_since_flush = 0
+                    plan_dirty = False
+                    last_flush_ts = time.monotonic()
+                try:
+                    await asyncio.to_thread(
+                        self.pack_store.save_segment_results,
+                        book_hash,
+                        content_digest,
+                        results_snapshot,
+                    )
+                    if flush_plan and plan_snapshot is not None:
+                        await asyncio.to_thread(
+                            self.pack_store.save_plan,
+                            book_hash,
+                            content_digest,
+                            plan_snapshot,
+                        )
+                    await asyncio.to_thread(
+                        self.pack_store.save_manifest_atomic,
+                        book_hash,
+                        content_digest,
+                        manifest_snapshot,
+                    )
+                    await asyncio.to_thread(
+                        self.pack_store.mark_chapter_ready,
+                        book_hash,
+                        content_digest,
+                        pack_version,
+                        warn_count,
+                    )
+                except BaseException:
+                    # A cancelled/failed flush must not swallow the progress it
+                    # was meant to persist; the final flush will retry it.
+                    async with state_lock:
+                        dirty_since_flush += dirty_snapshot
+                        if flush_plan:
+                            plan_dirty = True
+                    raise
+
+        async def _run_flush() -> None:
+            # ``to_thread`` cannot be interrupted; wait for the worker thread to
+            # finish before a cancellation can start a competing atomic write.
+            flush_task = asyncio.create_task(_flush_progress())
+            try:
+                await asyncio.shield(flush_task)
+            except BaseException:
+                await asyncio.gather(flush_task, return_exceptions=True)
+                raise
+
+        async def _run_one(state: dict[str, Any]) -> None:
+            nonlocal regenerated, dirty_since_flush, plan_dirty
+            if check_cancelled is not None:
+                check_cancelled()
+            async with in_flight_sem:
+                if check_cancelled is not None:
+                    check_cancelled()
+                segment: ManifestSegment = state["segment"]
+                segment_id = segment.segmentId
+                result = await self._synthesize_segment(
+                    segment,
+                    forced_seed=state["seed_base"],
+                    slot_budget=slot_budget,
+                )
+                opus = result.pop("opus")
+                result["cfgScale"] = segment.cfgScale
+                result["pauseAfterMs"] = int(segment.pauseAfterMs or 0)
+                existing_meta = state["existing_meta"]
+                target_index = state["target_index"]
+
+                def _write() -> None:
+                    self.pack_store.archive_existing_take_if_needed(
+                        book_hash, content_digest, segment_id, existing_meta
+                    )
+                    self.pack_store.write_segment(
+                        book_hash, content_digest, segment_id, opus
+                    )
+                    self.pack_store.record_new_take(
+                        book_hash,
+                        content_digest,
+                        segment_id,
+                        opus,
+                        dict(result),
+                    )
+
+                await asyncio.to_thread(_write)
+            async with state_lock:
+                results[segment_id] = result
+                if plan_segments is not None:
+                    for index, item in enumerate(plan_segments):
+                        if self._segment_identifier(item) == segment_id:
+                            plan_segments[index] = self._merge_segment_item(
+                                item, segment, result
+                            )
+                            plan_dirty = True
+                merged = self._merge_segment_item(
+                    manifest_segments[target_index], segment, result
+                )
+                updated_segments[target_index] = merged
+                regenerated += 1
+                dirty_since_flush += 1
+                should_flush = (
+                    dirty_since_flush >= flush_interval
+                    or (time.monotonic() - last_flush_ts) >= 3.0
+                )
+            if on_segment_done is not None:
+                on_segment_done(segment_id, result)
+            if should_flush:
+                await _run_flush()
+
+        ordered = _order_pending_segments(
+            [state["segment"] for state in states],
+            self._segment_slot_cost,
+            capacity,
+        )
+        tasks = [
+            asyncio.create_task(
+                _run_one(state_by_id[segment.segmentId]),
+                name=f"segment-{segment.segmentId}",
+            )
+            for segment in ordered
+        ]
+        try:
+            await asyncio.gather(*tasks)
+        except BaseException:
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise
+        finally:
+            if dirty_since_flush > 0:
+                await _run_flush()
+
+        return {
+            "bookHash": book_hash,
+            "contentDigest": content_digest,
+            "packVersion": pack_version,
+            "warnCount": warn_count,
+            "regenerated": regenerated,
         }
 
     @staticmethod

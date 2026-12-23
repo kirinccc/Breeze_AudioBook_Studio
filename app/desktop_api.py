@@ -62,6 +62,8 @@ from .pipeline.splitter import compute_content_digest
 from .pipeline.worker import StudioWorker
 from .providers.base import TtsProvider
 from .schemas import (
+    CastEntry,
+    NarratorBinding,
     SegmentRegenResponse,
     SegmentTakesResponse,
     VoiceProfile,
@@ -227,6 +229,13 @@ def _optional_segment_cfg(value: Any, *, field: str = "cfgScale") -> float | Non
     if not 1.0 <= cfg <= 3.5:
         raise ValueError(f"{field} must be between 1.0 and 3.5")
     return cfg
+
+
+def _can_use_batch_regen(worker: Any) -> bool:
+    return (
+        callable(getattr(worker, "regenerate_segments_batch", None))
+        and "regenerate_segment" not in getattr(worker, "__dict__", {})
+    )
 
 
 def _parse_form_cfg(value: Any, *, field: str = "defaultCfg") -> float | None:
@@ -460,6 +469,83 @@ async def _encode_opus(
 
 
 _DEFAULT_AUDITION_LINE = "此事绝无转圜余地，你还是自己掂量清楚吧。"
+
+
+def _resolve_voice_name(
+    voice_store: VoiceStore, voice_id: str, fallback: str = ""
+) -> str:
+    """Resolve a human-friendly voice name from catalog (incl. archived) or preset."""
+    target = _text(voice_id)
+    if not target:
+        return ""
+    try:
+        catalog_entry = voice_store.get_voice(target)
+    except Exception:  # noqa: BLE001 - catalog access is advisory
+        catalog_entry = None
+    if isinstance(catalog_entry, dict):
+        name = _text(catalog_entry.get("name"))
+        if name:
+            return name
+    preset = _find_preset(target)
+    if preset is not None:
+        preset_name = _text(getattr(preset, "name", ""))
+        if preset_name:
+            return preset_name
+    return _text(fallback, target)
+
+
+def _infer_character_voice_from_manifests(
+    pack_store: PackStore,
+    book_hash: str,
+    match_names: set[str],
+    preferred_digest: str = "",
+    *,
+    is_narrator: bool = False,
+) -> tuple[str, str]:
+    """Scan ready manifests to infer the most recent voice_id/voiceName for a role."""
+    rows = [
+        row
+        for row in pack_store.get_book_chapters(book_hash)
+        if str(row.get("status") or "") == "ready"
+    ][:20]
+    ordered: list[str] = []
+    wanted = _text(preferred_digest).lower()
+    if wanted:
+        ordered.append(wanted)
+    for row in rows:
+        digest = _text(row.get("content_digest")).lower()
+        if digest and digest not in ordered:
+            ordered.append(digest)
+    for digest in ordered:
+        try:
+            manifest = pack_store.load_manifest(book_hash, digest)
+        except ValueError:
+            continue
+        if not isinstance(manifest, dict):
+            continue
+        for segment in manifest.get("segments") or []:
+            if not isinstance(segment, dict):
+                continue
+            speaker = str(segment.get("speaker") or "").strip()
+            if is_narrator:
+                is_dialogue = segment.get("isDialogue")
+                if is_dialogue and speaker not in {"", "旁白"}:
+                    continue
+                if speaker and speaker not in match_names and is_dialogue:
+                    continue
+            elif speaker not in match_names:
+                continue
+            voice_id = _text(
+                segment.get("voiceId") or segment.get("voice_id")
+            )
+            if not voice_id:
+                continue
+            voice_name = _text(
+                segment.get("voiceName") or segment.get("voice_name"),
+                voice_id,
+            )
+            return voice_id, voice_name
+    return "", ""
 
 
 def _cast_match_names(
@@ -1633,9 +1719,44 @@ def create_desktop_router() -> APIRouter:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         async def runner(ctx: TaskContext) -> dict[str, Any]:
+            total = len(segment_ids)
+            if _can_use_batch_regen(worker):
+                completed = 0
+
+                def on_segment_done(seg_id: str, _result: dict[str, Any]) -> None:
+                    nonlocal completed
+                    completed += 1
+                    ctx.update(
+                        current=completed,
+                        total=total,
+                        message=f"Regenerated segment {seg_id}",
+                    )
+
+                batch_result = await worker.regenerate_segments_batch(
+                    book_hash=book_hash,
+                    content_digest=content_digest,
+                    segment_ids=segment_ids,
+                    speaker=speaker,
+                    voice_id=voice_id,
+                    emotion=emotion,
+                    cfg_scale=cfg_scale,
+                    pause_after_ms=pause_after_ms,
+                    check_cancelled=ctx.check_cancelled,
+                    on_segment_done=on_segment_done,
+                )
+                return {
+                    "bookHash": book_hash,
+                    "contentDigest": content_digest,
+                    "regenerated": int(
+                        (batch_result or {}).get("regenerated") or 0
+                    ),
+                    "packVersion": int(
+                        (batch_result or {}).get("packVersion") or 0
+                    ),
+                }
+
             latest_pack_version = 0
             regenerated = 0
-            total = len(segment_ids)
             for index, segment_id in enumerate(segment_ids):
                 ctx.check_cancelled()
                 result = await worker.regenerate_segment(
@@ -1836,6 +1957,15 @@ def create_desktop_router() -> APIRouter:
                 )
         else:
             lock_cast = True
+        if "skipMatchingVoice" in body:
+            skip_matching_voice = body.get("skipMatchingVoice")
+            if not isinstance(skip_matching_voice, bool):
+                raise HTTPException(
+                    status_code=400,
+                    detail="skipMatchingVoice must be a boolean",
+                )
+        else:
+            skip_matching_voice = None
 
         match_names, cast_entries = _cast_match_names(
             cast_store, book_hash, character_name
@@ -1853,6 +1983,10 @@ def create_desktop_router() -> APIRouter:
         voice_id = _text(body.get("voiceId"))
         if not voice_id and cast_entry is not None:
             voice_id = _text(cast_entry.voice_id)
+        elif not voice_id and character_name == "旁白":
+            saved_narrator = cast_store.load_narrator(book_hash)
+            if saved_narrator is not None:
+                voice_id = _text(saved_narrator.voice_id)
         if not voice_id:
             raise HTTPException(
                 status_code=400,
@@ -1868,30 +2002,43 @@ def create_desktop_router() -> APIRouter:
         )
 
         def lock_cast_binding(*, fallback_name: str = "") -> bool:
-            """Persist the requested voice on the cast entry and invalidate plans."""
-            if not (
-                lock_cast
-                and character_name != "旁白"
-                and cast_entry is not None
-            ):
+            """Persist the requested voice on the cast/narrator binding and invalidate plans."""
+            if not lock_cast:
                 return False
-            voice_name = _text(cast_entry.voiceName)
-            try:
-                catalog_entry = voice_store.get_voice(voice_id)
-            except Exception:  # noqa: BLE001 - catalog access is advisory
-                catalog_entry = None
-            if catalog_entry is not None:
-                voice_name = _text(catalog_entry.get("name"), voice_id)
+            existing_name = (
+                _text(cast_entry.voiceName) if cast_entry is not None else ""
+            )
+            voice_name = _resolve_voice_name(
+                voice_store,
+                voice_id,
+                fallback=existing_name or fallback_name,
+            )
+            if character_name == "旁白":
+                cast_store.save_narrator(
+                    book_hash,
+                    NarratorBinding(
+                        voice_id=voice_id,
+                        voiceName=voice_name,
+                        lockedByUser=True,
+                    ),
+                )
+                pack_store.invalidate_pending_plans(book_hash)
+                return True
+            if cast_entry is not None:
+                cast_entry.voice_id = voice_id
+                cast_entry.voiceName = voice_name
+                cast_entry.lockedByUser = True
+                cast_store.save_cast(book_hash, cast_entries)
             else:
-                preset = _find_preset(voice_id)
-                if preset is not None:
-                    voice_name = _text(getattr(preset, "name", ""), voice_id)
-            if not voice_name:
-                voice_name = fallback_name or voice_id
-            cast_entry.voice_id = voice_id
-            cast_entry.voiceName = voice_name
-            cast_entry.lockedByUser = True
-            cast_store.save_cast(book_hash, cast_entries)
+                cast_entries.append(
+                    CastEntry(
+                        name=character_name,
+                        voice_id=voice_id,
+                        voiceName=voice_name,
+                        lockedByUser=True,
+                    )
+                )
+                cast_store.save_cast(book_hash, cast_entries)
             pack_store.invalidate_pending_plans(book_hash)
             return True
 
@@ -1905,7 +2052,7 @@ def create_desktop_router() -> APIRouter:
             if isinstance(raw_digests, list) and raw_digests
             else None
         )
-        targets: list[tuple[str, str]] = []
+        targets: list[tuple[str, str, str]] = []
         if scope == "chapter":
             manifests = [
                 (content_digest, pack_store.load_manifest(book_hash, content_digest))
@@ -1933,11 +2080,35 @@ def create_desktop_router() -> APIRouter:
                     segment.get("segmentId") or segment.get("segment_id")
                 )
                 if segment_id:
-                    targets.append((digest, segment_id))
+                    targets.append(
+                        (
+                            digest,
+                            segment_id,
+                            _text(segment.get("voiceId")),
+                        )
+                    )
+
+        matching_voice = [
+            target for target in targets if target[2] == voice_id
+        ]
+        other_voice = [
+            target for target in targets if target[2] != voice_id
+        ]
+        matched_total = len(targets)
+        if skip_matching_voice is True:
+            targets = other_voice
+        elif skip_matching_voice is False:
+            targets = list(targets)
+        elif matching_voice and other_voice:
+            # Auto-resume: a half-finished swap shows both old and new voices.
+            targets = other_voice
+        else:
+            targets = list(targets)
+        skipped = matched_total - len(targets)
 
         affected_segments: list[str] = []
         affected_digests: list[str] = []
-        for digest, segment_id in targets:
+        for digest, segment_id, _current_voice_id in targets:
             if segment_id not in affected_segments:
                 affected_segments.append(segment_id)
             if digest not in affected_digests:
@@ -1995,25 +2166,71 @@ def create_desktop_router() -> APIRouter:
             total = len(targets)
             if total:
                 ctx.update(message=f"正在重算 {character_name} ...")
-            for index, (digest, segment_id) in enumerate(targets):
-                ctx.check_cancelled()
-                result = await worker.regenerate_segment(
-                    book_hash=book_hash,
-                    content_digest=digest,
-                    segment_id=segment_id,
-                    speaker=character_name,
-                    voice_id=voice_id,
-                    emotion=None,
-                )
-                latest_pack_version = int(
-                    (result or {}).get("packVersion") or latest_pack_version
-                )
-                regenerated += 1
-                ctx.update(
-                    current=index + 1,
-                    total=total,
-                    message=f"Regenerated {character_name} segment {segment_id}",
-                )
+            grouped_targets: dict[str, list[str]] = {}
+            for digest, segment_id, _current_voice_id in targets:
+                grouped_targets.setdefault(digest, []).append(segment_id)
+            if _can_use_batch_regen(worker):
+                completed = 0
+
+                for digest, seg_ids in grouped_targets.items():
+                    def make_on_done() -> Any:
+                        def on_segment_done(
+                            seg_id: str, _result: dict[str, Any]
+                        ) -> None:
+                            nonlocal completed
+                            completed += 1
+                            ctx.update(
+                                current=completed,
+                                total=total,
+                                message=(
+                                    f"Regenerated {character_name} "
+                                    f"segment {seg_id}"
+                                ),
+                            )
+
+                        return on_segment_done
+
+                    batch_result = await worker.regenerate_segments_batch(
+                        book_hash=book_hash,
+                        content_digest=digest,
+                        segment_ids=seg_ids,
+                        speaker=character_name,
+                        voice_id=voice_id,
+                        emotion=None,
+                        check_cancelled=ctx.check_cancelled,
+                        on_segment_done=make_on_done(),
+                    )
+                    latest_pack_version = int(
+                        (batch_result or {}).get("packVersion")
+                        or latest_pack_version
+                    )
+                    regenerated += int(
+                        (batch_result or {}).get("regenerated") or 0
+                    )
+            else:
+                for index, (digest, segment_id, _current_voice_id) in enumerate(
+                    targets
+                ):
+                    ctx.check_cancelled()
+                    result = await worker.regenerate_segment(
+                        book_hash=book_hash,
+                        content_digest=digest,
+                        segment_id=segment_id,
+                        speaker=character_name,
+                        voice_id=voice_id,
+                        emotion=None,
+                    )
+                    latest_pack_version = int(
+                        (result or {}).get("packVersion") or latest_pack_version
+                    )
+                    regenerated += 1
+                    ctx.update(
+                        current=index + 1,
+                        total=total,
+                        message=(
+                            f"Regenerated {character_name} segment {segment_id}"
+                        ),
+                    )
             return {
                 "bookHash": book_hash,
                 "character": character_name,
@@ -2022,6 +2239,7 @@ def create_desktop_router() -> APIRouter:
                 "packVersion": latest_pack_version,
                 "affectedSegments": affected_segments,
                 "affectedDigests": affected_digests,
+                "skipped": skipped,
             }
 
         return manager.submit(
@@ -2068,6 +2286,209 @@ def create_desktop_router() -> APIRouter:
             return {"line": line["text"], "contentDigest": digest}
 
         return await asyncio.to_thread(scan)
+
+    # ------------------------------------------------------------------
+    # 12d. Instant cast / narrator lock toggle
+    # ------------------------------------------------------------------
+    @router.patch("/books/{book_hash}/cast/{character_name}/lock")
+    async def set_cast_lock(
+        request: Request,
+        book_hash: str,
+        character_name: str,
+        payload: dict[str, Any] = Body(...),
+    ) -> dict[str, Any]:
+        state = request.app.state
+        pack_store: PackStore = state.pack_store
+        cast_store: CastStore = state.cast_store
+        voice_store: VoiceStore = state.voice_store
+        try:
+            book_hash = pack_store.validate_book_hash(book_hash)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        char_name = _text(character_name)
+        if not char_name:
+            raise HTTPException(status_code=400, detail="character_name is required")
+        if not isinstance(payload, dict) or "locked" not in payload:
+            raise HTTPException(status_code=400, detail="locked is required")
+        locked = payload.get("locked")
+        if not isinstance(locked, bool):
+            raise HTTPException(status_code=400, detail="locked must be a boolean")
+
+        req_voice_id = _text(payload.get("voiceId") or payload.get("voice_id"))
+        req_voice_name = _text(payload.get("voiceName") or payload.get("voice_name"))
+        preferred_digest = _text(payload.get("contentDigest")).lower()
+        if preferred_digest:
+            try:
+                preferred_digest = pack_store.validate_content_digest(
+                    preferred_digest
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        if char_name == "旁白":
+            saved_narrator = cast_store.load_narrator(book_hash)
+            saved_id = _text(saved_narrator.voice_id) if saved_narrator else ""
+            saved_name = (
+                _text(saved_narrator.voiceName) if saved_narrator else ""
+            )
+            inferred_id = ""
+            inferred_name = ""
+            if not req_voice_id and not saved_id:
+                inferred_id, inferred_name = (
+                    _infer_character_voice_from_manifests(
+                        pack_store,
+                        book_hash,
+                        {"旁白"},
+                        preferred_digest,
+                        is_narrator=True,
+                    )
+                )
+            voice_id = req_voice_id or saved_id or inferred_id
+            if locked and not voice_id:
+                raise HTTPException(
+                    status_code=400, detail="请先为旁白选择音色"
+                )
+            voice_name = (
+                _resolve_voice_name(
+                    voice_store,
+                    voice_id,
+                    fallback=req_voice_name or saved_name or inferred_name,
+                )
+                if voice_id
+                else ""
+            )
+            cast_store.save_narrator(
+                book_hash,
+                NarratorBinding(
+                    voice_id=voice_id,
+                    voiceName=voice_name,
+                    lockedByUser=locked,
+                ),
+            )
+            pack_store.invalidate_pending_plans(book_hash)
+            return {
+                "status": "ok",
+                "character": {
+                    "name": "旁白",
+                    "voice_id": voice_id,
+                    "voiceName": voice_name,
+                    "lockedByUser": locked,
+                    "isNarrator": True,
+                    "isEphemeral": False,
+                },
+            }
+
+        match_names, cast_entries = _cast_match_names(
+            cast_store, book_hash, char_name
+        )
+        cast_entry = next(
+            (
+                entry
+                for entry in cast_entries
+                if entry.name == char_name
+                or char_name in (entry.aliases or [])
+            ),
+            None,
+        )
+        if cast_entry is not None:
+            inferred_id = ""
+            inferred_name = ""
+            if not req_voice_id and not _text(cast_entry.voice_id) and locked:
+                inferred_id, inferred_name = (
+                    _infer_character_voice_from_manifests(
+                        pack_store,
+                        book_hash,
+                        match_names,
+                        preferred_digest,
+                        is_narrator=False,
+                    )
+                )
+            voice_id = req_voice_id or _text(cast_entry.voice_id) or inferred_id
+            if locked and not voice_id:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"No voice bound to character: {char_name}",
+                )
+            if voice_id:
+                cast_entry.voice_id = voice_id
+                cast_entry.voiceName = _resolve_voice_name(
+                    voice_store,
+                    voice_id,
+                    fallback=req_voice_name
+                    or _text(cast_entry.voiceName)
+                    or inferred_name,
+                )
+            cast_entry.lockedByUser = locked
+            cast_store.save_cast(book_hash, cast_entries)
+            pack_store.invalidate_pending_plans(book_hash)
+            return {
+                "status": "ok",
+                "character": {
+                    "name": cast_entry.name,
+                    "voice_id": _text(cast_entry.voice_id),
+                    "voiceName": _text(cast_entry.voiceName),
+                    "lockedByUser": locked,
+                    "isNarrator": False,
+                    "isEphemeral": False,
+                },
+            }
+
+        # Ephemeral character not yet in cast_entries.
+        inferred_id, inferred_name = _infer_character_voice_from_manifests(
+            pack_store,
+            book_hash,
+            match_names,
+            preferred_digest,
+            is_narrator=False,
+        )
+        voice_id = req_voice_id or inferred_id
+        voice_name = (
+            _resolve_voice_name(
+                voice_store,
+                voice_id,
+                fallback=req_voice_name or inferred_name,
+            )
+            if voice_id
+            else ""
+        )
+        if not locked:
+            return {
+                "status": "ok",
+                "character": {
+                    "name": char_name,
+                    "voice_id": voice_id,
+                    "voiceName": voice_name,
+                    "lockedByUser": False,
+                    "isNarrator": False,
+                    "isEphemeral": True,
+                },
+            }
+        if not voice_id:
+            raise HTTPException(
+                status_code=400,
+                detail=f"No voice bound to character: {char_name}",
+            )
+        cast_entries.append(
+            CastEntry(
+                name=char_name,
+                voice_id=voice_id,
+                voiceName=voice_name,
+                lockedByUser=True,
+            )
+        )
+        cast_store.save_cast(book_hash, cast_entries)
+        pack_store.invalidate_pending_plans(book_hash)
+        return {
+            "status": "ok",
+            "character": {
+                "name": char_name,
+                "voice_id": voice_id,
+                "voiceName": voice_name,
+                "lockedByUser": True,
+                "isNarrator": False,
+                "isEphemeral": False,
+            },
+        }
 
     # ------------------------------------------------------------------
     # 12c. Cast voice recommendations
@@ -2238,7 +2659,54 @@ def create_desktop_router() -> APIRouter:
             )
         ranking_voices: list[Any] = [*voices, *online_voices]
 
-        if cast_entry is not None:
+        if is_narrator:
+            narrator_binding = cast_store.load_narrator(book_hash)
+            resolved_narr_id = (
+                _text(narrator_binding.voice_id)
+                if narrator_binding is not None
+                else ""
+            ) or inferred_voice_id
+            resolved_narr_name = (
+                _resolve_voice_name(
+                    voice_store,
+                    resolved_narr_id,
+                    fallback=(
+                        _text(narrator_binding.voiceName)
+                        if narrator_binding is not None
+                        else ""
+                    )
+                    or inferred_voice_name,
+                )
+                if resolved_narr_id
+                else ""
+            )
+            character = {
+                "name": "旁白",
+                "gender": "U",
+                "ageGroup": "adult",
+                "persona": "",
+                "personaTags": [],
+                "timbreTags": [],
+                "voice_id": resolved_narr_id,
+                "voiceName": resolved_narr_name,
+                "lockedByUser": bool(
+                    narrator_binding is not None
+                    and narrator_binding.lockedByUser
+                ),
+                "isEphemeral": False,
+                "isNarrator": True,
+            }
+        elif cast_entry is not None:
+            entry_voice_id = _text(cast_entry.voice_id)
+            entry_voice_name = (
+                _resolve_voice_name(
+                    voice_store,
+                    entry_voice_id,
+                    fallback=_text(cast_entry.voiceName),
+                )
+                if entry_voice_id
+                else _text(cast_entry.voiceName)
+            )
             character = {
                 "name": cast_entry.name,
                 "gender": cast_entry.gender,
@@ -2246,13 +2714,22 @@ def create_desktop_router() -> APIRouter:
                 "persona": cast_entry.persona,
                 "personaTags": list(cast_entry.personaTags),
                 "timbreTags": list(cast_entry.timbreTags),
-                "voice_id": _text(cast_entry.voice_id),
-                "voiceName": _text(cast_entry.voiceName),
+                "voice_id": entry_voice_id,
+                "voiceName": entry_voice_name,
                 "lockedByUser": bool(cast_entry.lockedByUser),
                 "isEphemeral": False,
-                "isNarrator": is_narrator,
+                "isNarrator": False,
             }
         else:
+            ephem_voice_name = (
+                _resolve_voice_name(
+                    voice_store,
+                    inferred_voice_id,
+                    fallback=inferred_voice_name,
+                )
+                if inferred_voice_id
+                else ""
+            )
             character = {
                 "name": char_name,
                 "gender": "U",
@@ -2261,10 +2738,10 @@ def create_desktop_router() -> APIRouter:
                 "personaTags": [],
                 "timbreTags": [],
                 "voice_id": inferred_voice_id,
-                "voiceName": inferred_voice_name,
+                "voiceName": ephem_voice_name,
                 "lockedByUser": False,
                 "isEphemeral": is_ephemeral,
-                "isNarrator": is_narrator,
+                "isNarrator": False,
             }
 
         if is_narrator:

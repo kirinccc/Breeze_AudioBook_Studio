@@ -21,6 +21,7 @@ import {
   type BookCastPayload,
   type CastAuditResult,
   type CastEntry,
+  type NarratorBinding,
 } from "../api/client";
 import ConfirmModal from "../components/ConfirmModal.vue";
 import InkSwitch from "../components/InkSwitch.vue";
@@ -34,6 +35,7 @@ import {
   refreshBooks,
   refreshTasks,
   refreshVoices,
+  resolveVoiceDisplayName,
 } from "../stores/appStore";
 import { pauseOwner, playExclusive } from "../utils/audioHub";
 
@@ -43,6 +45,10 @@ interface PronunciationRow {
 }
 
 const AUDITION_OWNER = "cast-dict-audition";
+const NARRATOR_NAME = "旁白";
+const NARRATOR_AUDITION_KEY = "cast:旁白";
+const NARRATOR_SAMPLE_TEXT =
+  "夜色落下时，风从很远的地方赶来，把旧日的回音送进了窗内。";
 
 const GENDER_LABELS: Record<string, string> = {
   M: "男",
@@ -61,6 +67,11 @@ const voices = computed(() => appStore.voices);
 const bookHash = ref(appStore.selectedBookHash);
 const castPayload = ref<BookCastPayload | null>(null);
 const pronunciation = ref<PronunciationRow[]>([]);
+const narratorEntry = ref<NarratorBinding>({
+  voice_id: "",
+  voiceName: "",
+  lockedByUser: false,
+});
 const newTerm = ref("");
 const newReplacement = ref("");
 
@@ -80,6 +91,27 @@ const auditResult = ref<CastAuditResult | null>(null);
 const auditOpen = ref(false);
 
 const cast = computed<CastEntry[]>(() => castPayload.value?.cast ?? []);
+const dirtyBaseline = ref("");
+
+function dirtySnapshot(): string {
+  return JSON.stringify({
+    cast: castPayload.value?.cast ?? [],
+    pronunciation: pronunciation.value,
+    narrator: narratorEntry.value,
+  });
+}
+
+function resetDirtyBaseline(): void {
+  dirtyBaseline.value = dirtySnapshot();
+}
+
+const hasUnsavedChanges = computed(() => {
+  if (!castPayload.value) {
+    return false;
+  }
+  return dirtySnapshot() !== dirtyBaseline.value;
+});
+
 const bookOptions = computed(() =>
   books.value.map((book) => ({
     value: book.bookHash,
@@ -129,7 +161,15 @@ function applyPayload(next: BookCastPayload): void {
   pronunciation.value = Object.entries(next.pronunciationMap ?? {}).map(
     ([term, replacement]) => ({ term, replacement }),
   );
+  narratorEntry.value = next.narrator
+    ? {
+        voice_id: next.narrator.voice_id ?? "",
+        voiceName: next.narrator.voiceName ?? "",
+        lockedByUser: Boolean(next.narrator.lockedByUser),
+      }
+    : { voice_id: "", voiceName: "", lockedByUser: false };
   appStore.selectedBookHash = next.bookHash || bookHash.value;
+  resetDirtyBaseline();
 }
 
 async function loadVoices(force = false): Promise<void> {
@@ -247,10 +287,16 @@ function isAuditionPlaying(key: string): boolean {
 
 function narratorVoiceId(): string {
   return (
-    voices.value.find((voice) => voice.is_narrator)?.voice_id ??
-    voices.value[0]?.voice_id ??
+    narratorEntry.value.voice_id ||
+    voices.value.find((voice) => voice.is_narrator)?.voice_id ||
+    voices.value[0]?.voice_id ||
     ""
   );
+}
+
+function onNarratorVoiceChange(voiceId: string): void {
+  narratorEntry.value.voice_id = voiceId;
+  narratorEntry.value.voiceName = resolveVoiceDisplayName(voiceId);
 }
 
 function defaultCastLine(entry: CastEntry): string {
@@ -390,6 +436,25 @@ async function auditionCast(entry: CastEntry): Promise<void> {
   );
 }
 
+async function auditionNarrator(): Promise<void> {
+  const key = NARRATOR_AUDITION_KEY;
+  if (isAuditionBusy(key)) {
+    return;
+  }
+  if (isAuditionPlaying(key)) {
+    pauseOwner(AUDITION_OWNER);
+    auditionPlaying.value = false;
+    return;
+  }
+  const voiceId = narratorVoiceId();
+  if (!voiceId) {
+    pushToast("「旁白」尚未绑定音色", "warn");
+    return;
+  }
+  const token = prepareAudition(key);
+  await synthesizeAndPlay(token, voiceId, NARRATOR_SAMPLE_TEXT);
+}
+
 async function auditionPronunciation(
   row: PronunciationRow,
   index: number,
@@ -458,6 +523,7 @@ async function saveCast(): Promise<void> {
       bookUrl: current.bookUrl,
       cast: current.cast,
       pronunciationMap,
+      narrator: { ...narratorEntry.value },
     });
     applyPayload(next);
     pushToast("卡司与词典已保存", "ok");
@@ -542,6 +608,30 @@ async function regenCast(entry: CastEntry): Promise<void> {
     await refreshTasks();
   } catch (error) {
     pushToast(`重生成对白失败：${failureText(error)}`, "err");
+  } finally {
+    regenName.value = "";
+  }
+}
+
+async function regenNarratorCast(): Promise<void> {
+  if (!bookHash.value || regenName.value) {
+    return;
+  }
+  if (!narratorEntry.value.voice_id) {
+    pushToast("「旁白」尚未绑定音色", "warn");
+    return;
+  }
+  regenName.value = NARRATOR_NAME;
+  try {
+    const task = await api.desktop.regenCast(bookHash.value, NARRATOR_NAME, {
+      voiceId: narratorEntry.value.voice_id,
+      scope: "book",
+      lockCast: narratorEntry.value.lockedByUser,
+    });
+    pushToast(`「旁白」重生成任务已创建（${task.task_id}）`, "ok");
+    await refreshTasks();
+  } catch (error) {
+    pushToast(`重生成旁白失败：${failureText(error)}`, "err");
   } finally {
     regenName.value = "";
   }
@@ -673,6 +763,16 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="ml-auto flex flex-wrap items-center gap-1.5">
+          <span
+            v-if="hasUnsavedChanges && !saving"
+            class="inline-flex items-center gap-1.5 rounded-full border border-ink-line bg-ink-subtle px-2 py-0.5 text-[11px] text-ink-warn"
+          >
+            <span
+              class="h-1.5 w-1.5 rounded-full bg-ink-warn"
+              aria-hidden="true"
+            ></span>
+            有未保存更改
+          </span>
           <button
             type="button"
             class="ink-btn px-2.5 py-1 text-xs"
@@ -748,6 +848,116 @@ onBeforeUnmount(() => {
                 </tr>
               </thead>
               <tbody>
+                <tr
+                  class="narrator-row border-b border-ink-line align-top"
+                >
+                  <td
+                    class="max-w-[180px] border-l-2 border-[var(--studio-accent)] py-2.5 pl-4 pr-3"
+                  >
+                    <SpeakerBadge speaker="旁白" />
+                    <span
+                      class="mt-1 inline-flex items-center rounded-full border border-[var(--studio-accent)]/30 bg-ink-surface px-1.5 py-0.5 text-[10px] leading-none text-[var(--studio-accent)]"
+                    >
+                      旁白声线
+                    </span>
+                  </td>
+
+                  <td class="max-w-[220px] py-2.5 pr-3">
+                    <span class="text-xs text-ink-tertiary">—</span>
+                  </td>
+
+                  <td colspan="2" class="py-2.5 pr-3">
+                    <span class="text-xs leading-relaxed text-ink-secondary">
+                      全书叙事与非对白旁白
+                    </span>
+                  </td>
+
+                  <td class="py-2.5 pr-3">
+                    <VoicePicker
+                      style="width: 190px"
+                      compact
+                      allow-empty
+                      empty-label="未绑定"
+                      :model-value="narratorEntry.voice_id"
+                      :voices="voices"
+                      :fallback-label="
+                        resolveVoiceDisplayName(
+                          narratorEntry.voice_id,
+                          narratorEntry.voiceName,
+                        )
+                      "
+                      @update:model-value="onNarratorVoiceChange"
+                    />
+                  </td>
+
+                  <td class="py-2.5 pr-3">
+                    <span class="font-mono-num text-xs text-ink-tertiary">
+                      —
+                    </span>
+                  </td>
+
+                  <td class="py-2.5 pr-3">
+                    <InkSwitch
+                      v-model="narratorEntry.lockedByUser"
+                      aria-label="锁定旁白音色"
+                    />
+                  </td>
+
+                  <td class="py-2.5 pr-4">
+                    <div class="flex justify-end gap-1.5">
+                      <button
+                        type="button"
+                        class="ink-btn px-2 py-1 text-xs"
+                        :disabled="
+                          isAuditionBusy(NARRATOR_AUDITION_KEY) ||
+                          !narratorVoiceId()
+                        "
+                        title="试听旁白样例句"
+                        @click="auditionNarrator"
+                      >
+                        <LoaderCircle
+                          v-if="isAuditionBusy(NARRATOR_AUDITION_KEY)"
+                          class="icon-spin"
+                          :size="13"
+                          :stroke-width="1.75"
+                          aria-hidden="true"
+                        />
+                        <Square
+                          v-else-if="isAuditionPlaying(NARRATOR_AUDITION_KEY)"
+                          :size="13"
+                          :stroke-width="1.75"
+                          aria-hidden="true"
+                        />
+                        <Clapperboard
+                          v-else
+                          :size="13"
+                          :stroke-width="1.75"
+                          aria-hidden="true"
+                        />
+                        {{
+                          isAuditionBusy(NARRATOR_AUDITION_KEY)
+                            ? "合成中…"
+                            : isAuditionPlaying(NARRATOR_AUDITION_KEY)
+                              ? "停止"
+                              : "试一句"
+                        }}
+                      </button>
+                      <button
+                        type="button"
+                        class="ink-btn px-2 py-1 text-xs"
+                        :disabled="
+                          Boolean(regenName) || !narratorEntry.voice_id
+                        "
+                        @click="regenNarratorCast"
+                      >
+                        {{
+                          regenName === NARRATOR_NAME ? "提交中…" : "整书重算"
+                        }}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+
                 <tr
                   v-for="entry in cast"
                   :key="entry.name"
@@ -865,6 +1075,9 @@ onBeforeUnmount(() => {
                       empty-label="未绑定"
                       :model-value="entry.voice_id"
                       :voices="voices"
+                      :fallback-label="
+                        resolveVoiceDisplayName(entry.voice_id, entry.voiceName)
+                      "
                       @update:model-value="(value) => onVoiceChange(entry, value)"
                     />
                   </td>
@@ -1180,6 +1393,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.narrator-row {
+  background: var(--studio-accent-soft);
+}
+
 .ink-modal-backdrop {
   background: color-mix(in srgb, var(--ink-text) 35%, transparent);
 }

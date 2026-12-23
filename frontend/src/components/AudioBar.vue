@@ -541,6 +541,7 @@ defineExpose({
 
 <template>
   <div
+    data-studio-audiobar
     class="flex h-[56px] w-full items-center gap-3 border-t border-ink-line bg-ink-subtle px-4 text-ink-text"
   >
     <div class="flex shrink-0 items-center gap-1">

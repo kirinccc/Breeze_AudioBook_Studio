@@ -10,6 +10,8 @@ import {
 } from "lucide-vue-next";
 
 import { api, type LogEntry } from "../api/client";
+import ResizeHandle from "./studio/ResizeHandle.vue";
+import { useResizablePane } from "../composables/useResizablePane";
 import { pushToast } from "../stores/appStore";
 
 type LogChannel = "studio" | "engine";
@@ -40,6 +42,15 @@ const keyword = ref("");
 const autoScroll = ref(true);
 const refreshing = ref(false);
 const logBody = ref<HTMLElement | null>(null);
+
+const logPane = useResizablePane({
+  storageKey: "app.logDrawer",
+  defaultSize: 200,
+  minSize: 120,
+  maxSize: () => Math.min(560, window.innerHeight * 0.65),
+  axis: "y",
+  edge: "top",
+});
 
 const channels = reactive<Record<LogChannel, ChannelState>>({
   studio: { entries: [], nextSeq: 0 },
@@ -230,9 +241,19 @@ onBeforeUnmount(() => {
 <template>
   <section
     v-if="open"
-    class="flex h-[200px] shrink-0 flex-col border-t border-ink-line bg-ink-surface"
+    class="relative flex shrink-0 flex-col border-t border-ink-line bg-ink-surface"
+    :style="{ height: `${logPane.size.value}px` }"
     aria-label="运行日志"
   >
+    <ResizeHandle
+      axis="y"
+      :dragging="logPane.dragging.value"
+      class="absolute inset-x-0 -top-1 z-20"
+      aria-label="调整日志抽屉高度，双击恢复默认"
+      @pointerdown="logPane.onPointerDown"
+      @keydown="logPane.onKeyDown"
+      @dblclick="logPane.resetSize"
+    />
     <div
       class="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-ink-line px-3"
     >

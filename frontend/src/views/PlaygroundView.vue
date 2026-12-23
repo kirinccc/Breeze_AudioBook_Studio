@@ -35,15 +35,26 @@ import {
   type VoiceProfile,
 } from "../api/client";
 import SpeakerBadge from "../components/studio/SpeakerBadge.vue";
+import ResizeHandle from "../components/studio/ResizeHandle.vue";
 import StudioSlider from "../components/studio/StudioSlider.vue";
 import VoicePicker from "../components/studio/VoicePicker.vue";
 import WaveformCanvas from "../components/studio/WaveformCanvas.vue";
+import { useResizablePane } from "../composables/useResizablePane";
 import {
   appStore,
   pushToast,
   refreshVoices,
 } from "../stores/appStore";
 import * as audioHub from "../utils/audioHub";
+
+const paramsPane = useResizablePane({
+  storageKey: "playground.params",
+  defaultSize: 320,
+  minSize: 260,
+  maxSize: () => Math.min(540, window.innerWidth * 0.45),
+  axis: "x",
+  edge: "left",
+});
 
 type PlaygroundMode = "solo" | "dialogue";
 type AudioFormat = "opus" | "mp3" | "wav";
@@ -921,8 +932,8 @@ onBeforeUnmount(() => {
     <div class="min-h-0 flex-1 overflow-y-auto p-4">
       <!-- 单人演播 -->
       <div v-if="mode === 'solo'" class="flex flex-col gap-4">
-        <div class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
-          <section class="ink-card flex flex-col gap-3 p-4">
+        <div class="flex flex-col gap-4 xl:flex-row">
+          <section class="ink-card flex min-w-0 flex-1 flex-col gap-3 p-4">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2">
                 <Mic
@@ -1010,7 +1021,20 @@ onBeforeUnmount(() => {
             </div>
           </section>
 
-          <aside class="ink-card flex flex-col gap-4 p-4">
+          <ResizeHandle
+            axis="x"
+            :dragging="paramsPane.dragging.value"
+            class="hidden xl:flex"
+            aria-label="调整演播参数面板宽度，双击恢复默认"
+            @pointerdown="paramsPane.onPointerDown"
+            @keydown="paramsPane.onKeyDown"
+            @dblclick="paramsPane.resetSize"
+          />
+
+          <aside
+            class="ink-card flex w-full flex-col gap-4 p-4 xl:w-[var(--playground-pane-w)] xl:shrink-0"
+            :style="{ '--playground-pane-w': `${paramsPane.size.value}px` }"
+          >
             <div class="flex flex-col gap-1.5">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-[11px] text-ink-secondary">音色</span>

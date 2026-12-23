@@ -2,7 +2,7 @@
   {
     "voice_id": "reg_bc_narr_m_adult_7rt4p3juqf",
     "cloud_voice_id": "voc_7rt4p3juqfh8",
-    "name": "博学守望者",
+    "name": "旁白·温厚男声",
     "description": "语速适中，音色温暖且充满诚挚感，能将严谨的知识转化为亲切的故事。适用于少儿科普读物、睡前故事旁白以及人文类纪录片解说。",
     "gender": "M",
     "age": "adult",
@@ -37,7 +37,7 @@
   {
     "voice_id": "reg_bc_narr_m_adult_apskph6nyr",
     "cloud_voice_id": "voc_apskph6nyrxs",
-    "name": "古物守望者",
+    "name": "旁白·低沉男声",
     "description": "声音低沉沙哑，节奏沉稳，透露出一种对手工艺极度专注的宁静感。适合用于工艺美术纪录片、博物馆导览以及沉浸式叙事作品。",
     "gender": "M",
     "age": "adult",
@@ -73,7 +73,7 @@
   {
     "voice_id": "reg_bc_narr_m_adult_e8mm4wcstb",
     "cloud_voice_id": "voc_e8mm4wcstb7t",
-    "name": "提灯译者",
+    "name": "旁白·译制男声",
     "description": "语速慢条斯理，带有经典译制片的韵味，咬字讲究且富有节奏感。适用于外国文学朗读、学术纪录片解说及艺术类播客。",
     "gender": "M",
     "age": "adult",
@@ -109,7 +109,7 @@
   {
     "voice_id": "reg_bc_narr_m_adult_ex57jykx5h",
     "cloud_voice_id": "voc_ex57jykx5hhv",
-    "name": "长跑修行者",
+    "name": "旁白·醇厚男声",
     "description": "中低音域平稳有力，呼吸匀称，展现出长跑者特有的坚韧与淡定。适合用于励志传记朗读、冥想引导或具有哲思深度的有声书旁白。",
     "gender": "M",
     "age": "adult",
@@ -141,7 +141,7 @@
   {
     "voice_id": "reg_bc_narr_m_youth_gc4nc5up6w",
     "cloud_voice_id": "voc_gc4nc5up6w95",
-    "name": "青衿书生",
+    "name": "旁白·书卷青年",
     "description": "声线清脆舒朗，带有浓郁的书卷气与细腻的停顿感。适合文学作品朗读、深夜电台感悟以及青春题材的有声书旁白。",
     "gender": "M",
     "age": "youth",
@@ -177,10 +177,10 @@
   {
     "voice_id": "reg_bc_narr_m_youth_jx52yugbfs",
     "cloud_voice_id": "voc_jx52yugbfsf3",
-    "name": "月下吟诵者",
+    "name": "旁白·抒情女声",
     "description": "声音饱满且富有节奏感，句间留白恰到好处，尾音带有悠长的余韵。适用于诗歌朗诵、情感类有声书旁白以及需要艺术感染力的纪录片叙事。",
-    "gender": "M",
-    "age": "youth",
+    "gender": "F",
+    "age": "adult",
     "category": "narrator",
     "language": "zh",
     "is_narrator": true,
@@ -211,7 +211,7 @@
   {
     "voice_id": "reg_bc_narr_m_elder_k4nugra4uw",
     "cloud_voice_id": "voc_k4nugra4uwte",
-    "name": "荒原守望者",
+    "name": "旁白·沧桑老者",
     "description": "这位年迈男性的声音带有沙哑且饱经风霜的质感，其沉稳且略显疲惫的语调非常适合严肃文学旁白或游戏角色配音。",
     "gender": "M",
     "age": "elder",
@@ -248,7 +248,7 @@
   {
     "voice_id": "reg_bc_narr_m_adult_k7tz43q2yx",
     "cloud_voice_id": "voc_k7tz43q2yxc2",
-    "name": "幕后独白者",
+    "name": "旁白·磁性男声",
     "description": "嗓音磁性且富有共鸣，语速沉稳，带有深厚的话剧舞台功底与戏剧张力。适用于文学名著朗读、电影旁白以及情感浓郁的叙事短片。",
     "gender": "M",
     "age": "adult",
@@ -286,7 +286,7 @@
   {
     "voice_id": "reg_bc_narr_f_elder_26baw8pafp",
     "cloud_voice_id": "voc_26baw8pafpfq",
-    "name": "吴韵雅集",
+    "name": "方言·吴语女旁白",
     "description": "这是一款带有深厚苏州评弹韵味的成熟女声，语速从容，吐字软糯。其独特的吴语调式让普通话朗读如同丝竹乐器般婉转，适合文学作品的叙事与艺术解说。",
     "gender": "F",
     "age": "elder",
@@ -320,7 +320,7 @@
   {
     "voice_id": "reg_bc_narr_f_adult_3n4rhszjst",
     "cloud_voice_id": "voc_3n4rhszjst3f",
-    "name": "青衿师语",
+    "name": "旁白·舒缓女声",
     "description": "咬字讲究且慢条斯理，尾音收束柔和，在关键处带有自然的停顿，能瞬间平复听者情绪。适用于有声书朗读、教育类纪录片旁白以及儿童文学讲述。",
     "gender": "F",
     "age": "adult",
@@ -358,7 +358,7 @@
   {
     "voice_id": "reg_bc_narr_f_adult_4qg5a5sega",
     "cloud_voice_id": "voc_4qg5a5segamf",
-    "name": "岁月回响",
+    "name": "旁白·沙哑女声",
     "description": "嗓音沙哑沧桑，带有微妙的地域质感，叙述往事时语气平淡而真实。适用于纪录片旁白、怀旧题材故事或文学朗读。",
     "gender": "F",
     "age": "adult",
@@ -396,7 +396,7 @@
   {
     "voice_id": "reg_bc_narr_f_adult_5ut64y8vyh",
     "cloud_voice_id": "voc_5ut64y8vyhzw",
-    "name": "素心雅韵",
+    "name": "旁白·清透女声",
     "description": "音色清透如水，咬字极具韵致，能在耳边轻语与生动对白间自由切换。适用于高品质有声书、散文朗诵及情感类影视旁白。",
     "gender": "F",
     "age": "adult",
@@ -433,7 +433,7 @@
   {
     "voice_id": "reg_bc_char_m_youth_mmbkawdhpk",
     "cloud_voice_id": "voc_mmbkawdhpk29",
-    "name": "晨光记录员",
+    "name": "青年·清亮活力",
     "description": "音色清亮且富有活力，语速轻快，带有初入职场的兴奋感与真实感。适用于纪录片旁白、Vlog 叙事以及充满能量的视频配音场景。",
     "gender": "M",
     "age": "youth",
@@ -468,7 +468,7 @@
   {
     "voice_id": "reg_bc_char_m_youth_s82r6hy73j",
     "cloud_voice_id": "voc_s82r6hy73jkt",
-    "name": "守木匠心",
+    "name": "青年·低沉温和",
     "description": "音色低沉温和，咬字圆润且节奏舒缓，流露出一种对工艺的虔诚与敬畏。适合用于艺术纪录片、传统文化解说或治愈系有声书。",
     "gender": "M",
     "age": "youth",
@@ -504,7 +504,7 @@
   {
     "voice_id": "reg_bc_char_m_youth_534z3zu7d5",
     "cloud_voice_id": "voc_534z3zu7d53k",
-    "name": "暖阳叙事者",
+    "name": "青年·温暖平缓",
     "description": "音质纯净且充满温度，语速平缓，介绍内容时娓娓道来，句尾轻落。适合公益活动主持、人文播客以及情感类故事旁白。",
     "gender": "M",
     "age": "youth",
@@ -539,7 +539,7 @@
   {
     "voice_id": "reg_bc_char_m_youth_esu8pgwqpj",
     "cloud_voice_id": "voc_esu8pgwqpj9x",
-    "name": "实证记录者",
+    "name": "青年·严谨克制",
     "description": "声音带有调查记者特有的疲惫感与严谨性，语速适中且吐字审慎。适合用于深度纪实播客、严肃新闻评论或具有写实感的影视旁白。",
     "gender": "M",
     "age": "youth",
@@ -573,7 +573,7 @@
   {
     "voice_id": "reg_bc_char_m_youth_ff5cwuc33n",
     "cloud_voice_id": "voc_ff5cwuc33n95",
-    "name": "山野领路人",
+    "name": "青年·浑厚稳重",
     "description": "中音浑厚且发音清晰，具备极强的指令感与稳重感，在严谨的叙述中偶尔穿插轻松的幽默。适用于户外运动指南、专业技能教学或纪录片解说。",
     "gender": "M",
     "age": "youth",
@@ -606,7 +606,7 @@
   {
     "voice_id": "reg_bc_char_m_youth_rgr8satyqp",
     "cloud_voice_id": "voc_rgr8satyqpwh",
-    "name": "青葱电台",
+    "name": "少年·青涩校园",
     "description": "音色清脆悦耳，带着少年特有的青涩与活力，语调自然且充满亲和力。适合校园题材广播、青春励志播客以及面向年轻群体的品牌解说。",
     "gender": "M",
     "age": "youth",
@@ -643,7 +643,7 @@
   {
     "voice_id": "reg_bc_char_m_youth_su9dvcmknq",
     "cloud_voice_id": "voc_su9dvcmknq8y",
-    "name": "破阵科普官",
+    "name": "青年·轻快元气",
     "description": "声音清亮且富有节奏感，语速轻快，擅长以互动闯关的方式讲述科普知识。适用于少儿科普视频、互动教育课件以及充满趣味性的儿童故事。",
     "gender": "M",
     "age": "youth",
@@ -677,7 +677,7 @@
   {
     "voice_id": "reg_bc_char_m_youth_vpvj6b47cv",
     "cloud_voice_id": "voc_vpvj6b47cvys",
-    "name": "灵动行者",
+    "name": "青年·俏皮灵动",
     "description": "声音清亮且语速轻快，带有强烈的好奇心与模仿韵味，能够自然融入地方方言的尾音。适用于旅游博主视频、文化科普解说以及生活方式类播客。",
     "gender": "M",
     "age": "youth",
@@ -712,7 +712,7 @@
   {
     "voice_id": "reg_bc_char_m_youth_wk37myhn43",
     "cloud_voice_id": "voc_wk37myhn43qy",
-    "name": "深夜读诗人",
+    "name": "青年·温柔书卷",
     "description": "这是一段极具书卷气的男声，语速平缓，带有温柔的气声，仿佛在灯下与老友交谈。它适合深夜电台、文学播客以及情感类节目的叙事配音。",
     "gender": "M",
     "age": "youth",
@@ -749,7 +749,7 @@
   {
     "voice_id": "reg_bc_char_m_youth_bxqk7g459n",
     "cloud_voice_id": "voc_bxqk7g459nbz",
-    "name": "理科译者",
+    "name": "青年·冷静精准",
     "description": "声音干净平稳，吐字如校对般精准，在严谨的叙述中带有微妙的冷幽默感。适合用于硬核科普视频、科技产品介绍以及需要逻辑感的旁白录制。",
     "gender": "M",
     "age": "youth",
@@ -781,7 +781,7 @@
   {
     "voice_id": "reg_bc_char_m_youth_mac5ybd5xp",
     "cloud_voice_id": "voc_mac5ybd5xpn8",
-    "name": "星海引航者",
+    "name": "青年·冷冽疏离",
     "description": "这是一款极具科幻感的中性声线，音色干净冷冽，带有独特的疏离感与隐约的善意。它精准捕捉了失忆导航员的逻辑感与情感迟疑，是科幻游戏和广播剧的可用于。",
     "gender": "M",
     "age": "youth",
@@ -818,7 +818,7 @@
   {
     "voice_id": "reg_bc_char_m_youth_rzuy48n64v",
     "cloud_voice_id": "voc_rzuy48n64v8b",
-    "name": "落拓剑客",
+    "name": "青年·慵懒剑客",
     "description": "低沉且带有磁性的男中音，胸腔共鸣丰富，语气中透着一种玩世不恭的慵懒与历经风霜的沉稳。适用于武侠游戏NPC、广播剧主角以及硬派叙事作品。",
     "gender": "M",
     "age": "youth",
@@ -856,9 +856,9 @@
   {
     "voice_id": "reg_bc_char_m_youth_s5zwk2xqja",
     "cloud_voice_id": "voc_s5zwk2xqja8j",
-    "name": "热血辩才",
+    "name": "女青年·热血干练",
     "description": "声音清亮且语速较快，充满了理想主义的激情与力量。适合用于时事评论、青年文化播客或富有感染力的演讲对白。",
-    "gender": "M",
+    "gender": "F",
     "age": "youth",
     "category": "character",
     "language": "zh",
@@ -891,7 +891,7 @@
   {
     "voice_id": "reg_bc_char_m_youth_hnwm7q3fkt",
     "cloud_voice_id": "voc_hnwm7q3fktna",
-    "name": "晨光讲解员",
+    "name": "青年·真诚明快",
     "description": "这是一款充满活力与好奇心的年轻男声，音色清亮且语速较快，听起来非常真诚且富有感染力。它是科普短视频、博物馆导览或教育类内容的可用于。",
     "gender": "M",
     "age": "youth",
@@ -926,7 +926,7 @@
   {
     "voice_id": "reg_bc_char_m_youth_tju85c6ur7",
     "cloud_voice_id": "voc_tju85c6ur73e",
-    "name": "睿智观察者",
+    "name": "青年·干练利落",
     "description": "声音中音干净且充满效率感，语速较快，逻辑条理分明。适合科技产品分析、商业评论以及专业领域的知识解说。",
     "gender": "M",
     "age": "youth",
@@ -961,7 +961,7 @@
   {
     "voice_id": "reg_bc_char_m_youth_wuwu3ckdfe",
     "cloud_voice_id": "voc_wuwu3ckdfe4q",
-    "name": "云端播报员",
+    "name": "青年·磁性播报",
     "description": "字正腔圆，中音磁性且从容，自带一种权威感与安心感。适用于公共空间广播模拟、专业解说、企业宣传片以及高端服务类引导音。",
     "gender": "M",
     "age": "youth",
@@ -995,7 +995,7 @@
   {
     "voice_id": "reg_bc_char_m_youth_2z7zu82z2e",
     "cloud_voice_id": "voc_2z7zu82z2eu3",
-    "name": "林间漫语者",
+    "name": "青年·松弛闲适",
     "description": "这款音色呈现出一种在篝火旁闲聊的松弛感，语速缓慢且句尾悠长。它适合用于露营短视频、户外生活纪录片或治愈系电台的旁白录制。",
     "gender": "M",
     "age": "youth",
@@ -1028,7 +1028,7 @@
   {
     "voice_id": "reg_bc_char_m_youth_k68t5ru8td",
     "cloud_voice_id": "voc_k68t5ru8tdv9",
-    "name": "元气小助手",
+    "name": "青年·机灵亲和",
     "description": "音色清亮，语速敏捷，擅长运用网络用语，自带亲和力与幽默感。适合游戏NPC对白、智能助理语音以及现代风格的商业短视频。",
     "gender": "M",
     "age": "youth",
@@ -1064,7 +1064,7 @@
   {
     "voice_id": "reg_bc_char_m_adult_rn32xwye9b",
     "cloud_voice_id": "voc_rn32xwye9bsm",
-    "name": "闽南儒雅书生",
+    "name": "方言·闽南男声",
     "description": "嗓音沉稳且富有书卷气，在标准普通话中自然流露出一抹闽南韵味。这种从容不迫的语速适合人文纪录片、方言文化讲解以及深度文学作品的录制。",
     "gender": "M",
     "age": "adult",
@@ -1101,7 +1101,7 @@
   {
     "voice_id": "reg_bc_char_m_adult_vt8smccjku",
     "cloud_voice_id": "voc_vt8smccjkuuq",
-    "name": "旷野牧歌",
+    "name": "男声·宽厚沙哑",
     "description": "嗓音宽厚并带有独特的风沙质感，语速平淡而从容，仿佛在广袤草原上低声诉说往事。适用于人文纪录片旁白、文学作品朗读及自然纪实类短片。",
     "gender": "M",
     "age": "adult",
@@ -1136,7 +1136,7 @@
   {
     "voice_id": "reg_bc_char_m_middle_xhfrasjwjg",
     "cloud_voice_id": "voc_xhfrasjwjgad",
-    "name": "麦田",
+    "name": "大叔·温柔深沉",
     "description": "温柔而深沉的中年男声，语速舒缓且富有节奏感，非常适合文学朗诵与抒情散文旁白。",
     "gender": "M",
     "age": "middle",
@@ -1173,7 +1173,7 @@
   {
     "voice_id": "reg_bc_char_m_adult_y74wqren57",
     "cloud_voice_id": "voc_y74wqren57gx",
-    "name": "儒雅老夫子",
+    "name": "男声·温厚儒雅",
     "description": "声音温厚且吐字清晰，带有退休教师特有的耐心与慈爱感，读句节奏分明且富有韵味。适用于儿童文学朗读、国学经典诵读及各类具有教育意义的故事旁白。",
     "gender": "M",
     "age": "adult",
@@ -1206,7 +1206,7 @@
   {
     "voice_id": "reg_bc_char_m_adult_zbggdxky3y",
     "cloud_voice_id": "voc_zbggdxky3yu3",
-    "name": "深夜观察者",
+    "name": "男声·低哑冷静",
     "description": "中低音色中带着一丝疲惫的气声，吐字清晰且信息密度高，呈现出一种冷静观察的职业感。适用于深度报道解说、纪实文学旁白或都市题材的内心独白。",
     "gender": "M",
     "age": "adult",
@@ -1243,7 +1243,7 @@
   {
     "voice_id": "reg_bc_char_m_adult_zhsqg74m59",
     "cloud_voice_id": "voc_zhsqg74m596e",
-    "name": "暗夜低语者",
+    "name": "男声·低沉悬疑",
     "description": "嗓音低沉且带有微弱的气声，节奏压得很慢，句尾下沉，营造出极强的悬疑与压抑感。专为推理小说、惊悚广播剧和悬疑类视频解说而设计。",
     "gender": "M",
     "age": "adult",
@@ -1278,7 +1278,7 @@
   {
     "voice_id": "reg_bc_char_m_adult_mtb2gb2f56",
     "cloud_voice_id": "voc_mtb2gb2f565z",
-    "name": "深海低语者",
+    "name": "男声·深沉压迫",
     "description": "气息深沉且质地柔韧，语速缓慢，句间留白充满悬疑感。适用于惊悚片预告、悬疑剧集对白及具有压迫感的叙事声音创作。",
     "gender": "M",
     "age": "adult",
@@ -1316,7 +1316,7 @@
   {
     "voice_id": "reg_bc_char_m_middle_q8d8a99gxa",
     "cloud_voice_id": "voc_q8d8a99gxa7f",
-    "name": "星舰指挥官",
+    "name": "大叔·威严有力",
     "description": "沉稳有力的中年男性音色，吐字清晰且富有威严感。适用于科幻电影预告片、军事题材游戏对白以及高压环境下的叙事旁白。",
     "gender": "M",
     "age": "middle",
@@ -1353,7 +1353,7 @@
   {
     "voice_id": "reg_bc_char_m_adult_uy3szb25fr",
     "cloud_voice_id": "voc_uy3szb25frwy",
-    "name": "深渊观察者",
+    "name": "男声·厚重权威",
     "description": "共鸣深沉且语速平稳，声音中蕴含着不容置疑的权威感与隐约的危机信号。适用于犯罪悬疑剧预告片、硬核纪录片解说以及沉浸式剧本杀的旁白引导。",
     "gender": "M",
     "age": "adult",
@@ -1390,7 +1390,7 @@
   {
     "voice_id": "reg_bc_char_m_adult_em9myuauhc",
     "cloud_voice_id": "voc_em9myuauhc6m",
-    "name": "暖心讲书人",
+    "name": "男声·温和亲切",
     "description": "中音温和且常带笑意，语气中透着对听众的关爱，擅长通过生动的互动感吸引注意力。适合用于儿童绘本、睡前故事以及家庭教育类音频内容。",
     "gender": "M",
     "age": "adult",
@@ -1426,7 +1426,7 @@
   {
     "voice_id": "reg_bc_char_m_adult_jyaht7vcv5",
     "cloud_voice_id": "voc_jyaht7vcv5z3",
-    "name": "京城百事通",
+    "name": "方言·京味男声",
     "description": "嗓音浑厚且充满活力，语速轻快，自带相声般的节奏感与幽默感。适用于旅游导览、民俗文化视频以及富有趣味性的历史科普解说。",
     "gender": "M",
     "age": "adult",
@@ -1461,7 +1461,7 @@
   {
     "voice_id": "reg_bc_char_m_adult_q3ujeuupz8",
     "cloud_voice_id": "voc_q3ujeuupz8eg",
-    "name": "晨间活力主播",
+    "name": "男声·洪亮主播",
     "description": "音量洪亮、节奏紧凑，充满了清晨的活力与幽默感。是早间新闻播报、交通广播以及脱口秀播客主持的自然选择。",
     "gender": "M",
     "age": "adult",
@@ -1493,7 +1493,7 @@
   {
     "voice_id": "reg_bc_char_m_adult_tyg794yfwv",
     "cloud_voice_id": "voc_tyg794yfwv4r",
-    "name": "岁月教头",
+    "name": "大叔·沙哑磁性",
     "description": "声音沙哑且富有磁性，语速缓慢，每一个停顿都充满了情感的重量。适合用于纪录片、回忆录以及充满人文关怀的故事叙述。",
     "gender": "M",
     "age": "adult",
@@ -1529,7 +1529,7 @@
   {
     "voice_id": "reg_bc_char_m_adult_u8xu2qqqts",
     "cloud_voice_id": "voc_u8xu2qqqts8f",
-    "name": "砚边沉思者",
+    "name": "男声·低沉权威",
     "description": "声音低沉缓慢且富有分量，咬字如落纸般有力，展现出一种深思熟虑的权威感。适用于深度时事评论、人文纪录片旁白以及高端商业播客的主持与解说。",
     "gender": "M",
     "age": "adult",
@@ -1568,7 +1568,7 @@
   {
     "voice_id": "reg_bc_char_m_adult_2gz8zfn5tf",
     "cloud_voice_id": "voc_2gz8zfn5tft8",
-    "name": "睿智职场先锋",
+    "name": "男声·干练职场",
     "description": "声音沉稳且极具逻辑感，吐字清晰有力，展现出资深顾问般的专业气场。适用于商业报告解说、知识付费课程以及企业宣传片的旁白录制。",
     "gender": "M",
     "age": "adult",
@@ -1601,7 +1601,7 @@
   {
     "voice_id": "reg_bc_char_m_adult_jme6p63e3c",
     "cloud_voice_id": "voc_jme6p63e3c4a",
-    "name": "丹田古韵",
+    "name": "男声·沉稳浑厚",
     "description": "声音低缓且富有底气，字里行间透着一种由内而外的定力与智慧。适合传统文化教学、冥想引导或历史题材的故事旁白。",
     "gender": "M",
     "age": "adult",
@@ -1636,7 +1636,7 @@
   {
     "voice_id": "reg_bc_char_f_youth_a9qfvny3tu",
     "cloud_voice_id": "voc_a9qfvny3tuky",
-    "name": "韧性逐风者",
+    "name": "女青年·清爽坚韧",
     "description": "音色清爽利落，呼吸平稳有力，在平静的叙述中蕴含着坚韧的意志感。适合运动品牌宣传、个人成长纪录片旁白以及励志类故事叙述。",
     "gender": "F",
     "age": "youth",
@@ -1671,7 +1671,7 @@
   {
     "voice_id": "reg_bc_char_f_youth_dzumjsqzf9",
     "cloud_voice_id": "voc_dzumjsqzf948",
-    "name": "素言叙事",
+    "name": "女青年·干净平实",
     "description": "去除了传统播音腔的矫饰，声音干净利落且情绪内敛，在平实的叙述中蕴含着动人的力量。适用于现代文学有声书、纪实文学旁白及情感类播客。",
     "gender": "F",
     "age": "youth",
@@ -1707,7 +1707,7 @@
   {
     "voice_id": "reg_bc_char_f_youth_ej2duvwkwd",
     "cloud_voice_id": "voc_ej2duvwkwdj7",
-    "name": "锐意播报员",
+    "name": "女青年·明亮干练",
     "description": "声音明亮且充满活力，语速快而节奏分明，展现出职场女性的干练与自信。适合用于体育赛事解说、现场新闻报道以及节奏感强的视频旁白。",
     "gender": "F",
     "age": "youth",
@@ -1744,7 +1744,7 @@
   {
     "voice_id": "reg_bc_char_f_youth_hk85vz6x4j",
     "cloud_voice_id": "voc_hk85vz6x4j73",
-    "name": "砺行者旁白",
+    "name": "女青年·稳健有力",
     "description": "声音稳健且富有推进感，节奏如同鼓点般有力，句尾带有轻微的上扬，充满对生命的敬意。适合用于体育纪录片解说、励志人物传记或品牌宣传片的叙事。",
     "gender": "F",
     "age": "youth",
@@ -1776,7 +1776,7 @@
   {
     "voice_id": "reg_bc_char_f_youth_nzxhjaxm6h",
     "cloud_voice_id": "voc_nzxhjaxm6h59",
-    "name": "街头追风少女",
+    "name": "少女·明快飒爽",
     "description": "声音清亮且语速明快，语气随意自然，充满街头时尚感。适用于极限运动视频、潮流生活Vlog以及针对年轻受众的叙事配音。",
     "gender": "F",
     "age": "youth",
@@ -1811,7 +1811,7 @@
   {
     "voice_id": "reg_bc_char_f_youth_pczdutjax3",
     "cloud_voice_id": "voc_pczdutjax3bc",
-    "name": "实录观察者",
+    "name": "女青年·微哑客观",
     "description": "中低音色略带沙哑，语速平稳且不带主观煽情，展现出一种客观、真实的力量感。适用于纪录片旁白、深度新闻报道、纪实短视频以及人文类解说。",
     "gender": "F",
     "age": "youth",
@@ -1846,7 +1846,7 @@
   {
     "voice_id": "reg_bc_char_f_youth_vgqhwwajjj",
     "cloud_voice_id": "voc_vgqhwwajjjht",
-    "name": "月下织梦人",
+    "name": "少女·轻柔细语",
     "description": "音色圆润轻盈，语速缓慢且富有韵律感，仿佛在耳畔轻声细语。适合绘本朗读、冥想引导以及儿童睡前故事的叙述。",
     "gender": "F",
     "age": "youth",
@@ -1882,7 +1882,7 @@
   {
     "voice_id": "reg_bc_char_f_youth_w2bhss9s5t",
     "cloud_voice_id": "voc_w2bhss9s5tve",
-    "name": "稚心小老师",
+    "name": "女青年·亲和轻快",
     "description": "语速轻快且尾音略微上扬，充满朝气与亲和力。适用于儿童绘本朗读、幼儿教育课件以及带有生活气息的故事旁白。",
     "gender": "F",
     "age": "youth",
@@ -1914,7 +1914,7 @@
   {
     "voice_id": "reg_bc_char_f_youth_6m5afwkrtt",
     "cloud_voice_id": "voc_6m5afwkrttwr",
-    "name": "海边寄信人",
+    "name": "少女·清亮文艺",
     "description": "音色清亮偏薄，带有自然的语调起伏，能够精准捕捉青春回忆中的轻快与感伤。适合用于电影预告片独白、情感类短视频以及青春题材的叙事旁白。",
     "gender": "F",
     "age": "youth",
@@ -1952,7 +1952,7 @@
   {
     "voice_id": "reg_bc_char_f_youth_e7c696x3zt",
     "cloud_voice_id": "voc_e7c696x3ztvr",
-    "name": "迷雾恋人",
+    "name": "女青年·低柔冷感",
     "description": "嗓音低柔细腻，带有独特的喉音共鸣，在温柔的呢喃中巧妙地隐藏着冷峻的警告感。适用于悬疑剧广播剧、情感类短视频及电影预告片。",
     "gender": "F",
     "age": "youth",
@@ -1989,7 +1989,7 @@
   {
     "voice_id": "reg_bc_char_f_youth_q3z2pba44s",
     "cloud_voice_id": "voc_q3z2pba44sf2",
-    "name": "幽微叙述者",
+    "name": "女青年·气声悬疑",
     "description": "声音贴近且带有细腻的气声，平静中隐藏着敏锐的情绪波动，极具张力。适用于悬疑小说旁白、心理惊悚片预告或沉浸式广播剧。",
     "gender": "F",
     "age": "youth",
@@ -2026,7 +2026,7 @@
   {
     "voice_id": "reg_bc_char_f_youth_aa7uskxy3q",
     "cloud_voice_id": "voc_aa7uskxy3qjb",
-    "name": "清晨诵诗人",
+    "name": "少女·纯净朝气",
     "description": "音色纯净且充满朝气，语调中带着文学社成员特有的认真与细腻。适合用于青春题材的短片配音、抒情诗歌朗诵以及文学类音频节目的录制。",
     "gender": "F",
     "age": "youth",
@@ -2061,7 +2061,7 @@
   {
     "voice_id": "reg_bc_char_f_youth_kgj4fsfnqm",
     "cloud_voice_id": "voc_kgj4fsfnqmf4",
-    "name": "灵动旅人",
+    "name": "少女·明亮灵动",
     "description": "声音明亮且语速轻快，字里行间透着掩饰不住的兴奋感。适合旅游Vlog视频配音、生活方式分享以及充满好奇心的角色独白。",
     "gender": "F",
     "age": "youth",
@@ -2095,7 +2095,7 @@
   {
     "voice_id": "reg_bc_char_f_youth_xb3zjqcmwp",
     "cloud_voice_id": "voc_xb3zjqcmwp44",
-    "name": "晨曦讲解员",
+    "name": "女青年·活力亲切",
     "description": "充满活力且语速明快的女性声音，带有真诚的亲和力与自然的语尾上扬。适用于博物馆导览、教育科普视频以及充满朝气的品牌介绍。",
     "gender": "F",
     "age": "youth",
@@ -2129,7 +2129,7 @@
   {
     "voice_id": "reg_bc_char_f_youth_4fcdc882gy",
     "cloud_voice_id": "voc_4fcdc882gyps",
-    "name": "冷面铁捕",
+    "name": "女侠·冷面利落",
     "description": "中低音区扎实有力，语速利落且带有不容置疑的权威感，在严厉中偶尔流露出一丝隐秘的柔情。专为古风互动剧情、游戏对白及武侠广播剧设计。",
     "gender": "F",
     "age": "youth",
@@ -2167,7 +2167,7 @@
   {
     "voice_id": "reg_bc_char_f_adult_hvywk9x6hg",
     "cloud_voice_id": "voc_hvywk9x6hgd8",
-    "name": "墨香守卷人",
+    "name": "女声·轻柔气声",
     "description": "音色极轻且带有丰富的气声，如同在古籍库房中轻声细语，充满呵护感。适用于博物馆导览、历史纪录片或高品质有声书的静谧片段。",
     "gender": "F",
     "age": "adult",
@@ -2203,7 +2203,7 @@
   {
     "voice_id": "reg_bc_char_f_middle_uau56gn9f8",
     "cloud_voice_id": "voc_uau56gn9f894",
-    "name": "书香守望者",
+    "name": "中年女·温润雅致",
     "description": "温润如玉的中年女声，咬字清晰且语速适中，语气中透着耐心与高雅的品味。适合儿童文学朗读、绘本故事旁白以及温情类的纪录片解说。",
     "gender": "F",
     "age": "middle",
@@ -2238,7 +2238,7 @@
   {
     "voice_id": "reg_bc_char_f_adult_ynfyjw6yrv",
     "cloud_voice_id": "voc_ynfyjw6yrv7p",
-    "name": "雅致述评人",
+    "name": "女声·温润儒雅",
     "description": "音色温润如玉，语速平缓且用词考究，在冷静的叙述中偶尔穿插灵动的俏皮感。是文化类节目、深度有声书旁白及艺术解说的可用于。",
     "gender": "F",
     "age": "adult",
@@ -2276,7 +2276,7 @@
   {
     "voice_id": "reg_bc_char_f_adult_3nw7zw44cx",
     "cloud_voice_id": "voc_3nw7zw44cxek",
-    "name": "青史执笔人",
+    "name": "御姐·清冷锋利",
     "description": "声音清冷且极具穿透力，咬字锋利利落，透出一种洞悉宫廷暗流的审视感。适合古装影视预告、历史纪录片旁白或悬疑剧情解说。",
     "gender": "F",
     "age": "adult",
@@ -2315,7 +2315,7 @@
   {
     "voice_id": "reg_bc_char_f_adult_4sbruew3tg",
     "cloud_voice_id": "voc_4sbruew3tg84",
-    "name": "律政辩护者",
+    "name": "御姐·理智干练",
     "description": "这款音色展现了中高音域的清亮与坚韧，语速适中且吐字清晰，带有职业律师的理智感。适合用于影视剧法庭独白、职场剧对白以及需要传达复杂情感的叙事类作品。",
     "gender": "F",
     "age": "adult",
@@ -2352,7 +2352,7 @@
   {
     "voice_id": "reg_bc_char_f_adult_bep9kqd3en",
     "cloud_voice_id": "voc_bep9kqd3enwb",
-    "name": "旷野守望者",
+    "name": "御姐·厚实大气",
     "description": "声线厚实且富有磁性，具备极佳的气息控制力与开阔的共鸣感。适合用于自然纪录片、史诗感电影预告片以及具有宏大叙事背景的品牌宣传片。",
     "gender": "F",
     "age": "adult",
@@ -2389,7 +2389,7 @@
   {
     "voice_id": "reg_bc_char_f_adult_fhmw5hyjme",
     "cloud_voice_id": "voc_fhmw5hyjme3p",
-    "name": "寒蝉密语者",
+    "name": "御姐·清冷谍战",
     "description": "清冷的中音质感，字头锋利且收尾干净，在平静的叙述中压抑着紧迫感与历史厚重感。适合用于谍战剧预告片、悬疑小说旁白或历史纪录片。",
     "gender": "F",
     "age": "adult",
@@ -2426,7 +2426,7 @@
   {
     "voice_id": "reg_bc_char_f_adult_hgdphrtghc",
     "cloud_voice_id": "voc_hgdphrtghcq2",
-    "name": "寒霜医者",
+    "name": "御姐·清冷克制",
     "description": "这款音色展现出极高的专业度与克制的情绪，语速利落且咬字极其精准。它适合用于医疗题材的影视预告、严谨的职场剧对白或具有压迫感的悬疑剧本叙事。",
     "gender": "F",
     "age": "adult",
@@ -2464,7 +2464,7 @@
   {
     "voice_id": "reg_bc_char_f_middle_v3gem9vgcu",
     "cloud_voice_id": "voc_v3gem9vgcu27",
-    "name": "岁月留声机",
+    "name": "中年女·沧桑轻柔",
     "description": "声音细碎轻柔且略带颤音，充满了历经岁月的清醒与克制，每一个停顿都仿佛在诉说往事。适合年代剧旁白、怀旧主题纪录片以及情感类有声书的录制。",
     "gender": "F",
     "age": "middle",
@@ -2502,7 +2502,7 @@
   {
     "voice_id": "reg_bc_char_f_adult_xdvh2v9r26",
     "cloud_voice_id": "voc_xdvh2v9r26t9",
-    "name": "星际指挥官",
+    "name": "御姐·果断飒爽",
     "description": "清亮且坚韧的中高音女性声线，具备极佳的呼吸控制与专业指令感。适用于科幻游戏对白、灾难片预告以及高强度的剧情叙事。",
     "gender": "F",
     "age": "adult",
@@ -2537,7 +2537,7 @@
   {
     "voice_id": "reg_bc_char_f_adult_4mzhb6xw8a",
     "cloud_voice_id": "voc_4mzhb6xw8asd",
-    "name": "邻里和声",
+    "name": "女声·温厚亲切",
     "description": "音色温厚平实，语速缓慢且充满共情力，能将复杂的政策转化为亲切的家常话。适合民生类播客、社区广播或公益宣传。",
     "gender": "F",
     "age": "adult",
@@ -2572,7 +2572,7 @@
   {
     "voice_id": "reg_bc_char_f_middle_dd6kh5ey8f",
     "cloud_voice_id": "voc_dd6kh5ey8f6n",
-    "name": "京城老友",
+    "name": "方言·京味大姐",
     "description": "沙哑且富有磁性的成熟女性声线，带有浓郁的北京方言韵味，听起来亲切自然。适合播客主持、城市故事讲述以及充满生活气息的叙事配音。",
     "gender": "F",
     "age": "middle",
@@ -2606,8 +2606,8 @@
   {
     "voice_id": "reg_bc_char_f_adult_nkxrz3mj9h",
     "cloud_voice_id": "voc_nkxrz3mj9hym",
-    "name": "悦食旅人",
-    "description": "悦食旅人拥有甜美且富有感染力的中青年女声，语速轻快，在描述美食时带有明显的食欲感和上扬的尾音。它是旅游Vlog、探店视频及生活方式类解说的可用于，能瞬间调动听众的感官。",
+    "name": "女声·甜美轻快",
+    "description": "甜美且富有感染力的中青年女声，语速轻快，在描述美食时带有明显的食欲感和上扬的尾音。它是旅游Vlog、探店视频及生活方式类解说的可用于，能瞬间调动听众的感官。",
     "gender": "F",
     "age": "adult",
     "category": "character",
@@ -2639,7 +2639,7 @@
   {
     "voice_id": "reg_bc_char_m_elder_kqeh2fqp67",
     "cloud_voice_id": "voc_kqeh2fqp67ch",
-    "name": "暖炉老爷爷",
+    "name": "老爷爷·慈祥温和",
     "description": "这是一款充满岁月感的慈祥男声，语速缓慢且带有独特的胸腔共鸣笑声。适合用于儿童绘本朗读、怀旧题材的故事讲述以及具有亲和力的长辈角色配音。",
     "gender": "M",
     "age": "elder",
@@ -2674,7 +2674,7 @@
   {
     "voice_id": "reg_bc_char_m_elder_m898ywpxde",
     "cloud_voice_id": "voc_m898ywpxde6e",
-    "name": "老看台守望者",
+    "name": "老爷爷·沙哑苍老",
     "description": "这是一款充满岁月痕迹的男性嗓音，音质苍老且带有真实的情感起伏。它适合用于体育纪录片旁白、怀旧题材的影视剧对白或具有叙事深度的角色配音。",
     "gender": "M",
     "age": "elder",
@@ -2706,7 +2706,7 @@
   {
     "voice_id": "reg_bc_char_m_elder_wbdfxu829k",
     "cloud_voice_id": "voc_wbdfxu829ksv",
-    "name": "港口老船工",
+    "name": "老爷爷·粗粝低沉",
     "description": "声音低沉且带有粗粝的质感，语速缓慢，透着岁月积淀的沧桑。这种极具叙事感的音色是历史回顾、回忆录朗读或硬核纪实片旁白的可用于。",
     "gender": "M",
     "age": "elder",
@@ -2742,7 +2742,7 @@
   {
     "voice_id": "reg_bc_char_m_elder_ytteeuvt48",
     "cloud_voice_id": "voc_ytteeuvt48pm",
-    "name": "岁月回声",
+    "name": "老爷爷·低沉儒雅",
     "description": "嗓音低沉且带有独特的颗粒感，语速缓慢而克制，仿佛旧收音机中流淌出的时光记忆。适用于历史纪录片、怀旧题材叙事及深度的情感独白。",
     "gender": "M",
     "age": "elder",
@@ -2779,7 +2779,7 @@
   {
     "voice_id": "reg_bc_char_m_elder_z6ync9etjm",
     "cloud_voice_id": "voc_z6ync9etjma2",
-    "name": "莫高守望者",
+    "name": "老爷爷·低缓沧桑",
     "description": "声音低沉缓慢，带有大漠黄沙般的荒凉感与敬畏心，咬字沉稳且句尾轻落。它是文化纪录片、博物馆导览、历史题材有声书以及沉浸式叙事作品的自然选择。",
     "gender": "M",
     "age": "elder",
@@ -2816,7 +2816,7 @@
   {
     "voice_id": "reg_bc_char_m_elder_79njubutcp",
     "cloud_voice_id": "voc_79njubutcpcc",
-    "name": "烽火老将",
+    "name": "老爷爷·威严深沉",
     "description": "音色深沉且富有磁性，胸腔共鸣强烈，自带一种历经沧桑的笃定感与威严。适用于史诗级游戏预告、战争纪录片旁白以及宏大叙事背景下的长者角色。",
     "gender": "M",
     "age": "elder",
@@ -2854,7 +2854,7 @@
   {
     "voice_id": "reg_bc_char_f_elder_b4gj7camn6",
     "cloud_voice_id": "voc_b4gj7camn6xd",
-    "name": "铁骨慈心教练",
+    "name": "老奶奶·洪亮干脆",
     "description": "声音洪亮有力，带有明显的口令感，在严厉与疼惜之间切换自如。适合体育题材叙事、励志故事旁白以及具有生活阅历的长辈角色。",
     "gender": "F",
     "age": "elder",
@@ -2892,7 +2892,7 @@
   {
     "voice_id": "reg_bc_char_f_elder_c46fx42zra",
     "cloud_voice_id": "voc_c46fx42zra47",
-    "name": "摇椅上的外婆",
+    "name": "老奶奶·慈祥温和",
     "description": "嗓音苍润而温柔，语速缓慢，尾音带着长辈特有的慈爱与悠长。适合童话故事、有声绘本以及怀旧风格的叙事作品。",
     "gender": "F",
     "age": "elder",
@@ -2928,7 +2928,7 @@
   {
     "voice_id": "reg_bc_char_f_elder_hv6nf6g3hf",
     "cloud_voice_id": "voc_hv6nf6g3hfaj",
-    "name": "古巷茶语",
+    "name": "方言·闽南奶奶",
     "description": "声音温润如玉，带有柔和的闽南口音，语速舒缓且尾音含笑。适合用于民俗文化纪录片、传统工艺介绍或温馨的生活短片旁白。",
     "gender": "F",
     "age": "elder",
@@ -2965,7 +2965,7 @@
   {
     "voice_id": "reg_bc_char_f_elder_z88ejzdmep",
     "cloud_voice_id": "voc_z88ejzdmepus",
-    "name": "古巷说书人",
+    "name": "老奶奶·沙哑说书",
     "description": "嗓音略带沙哑却极具韵律感，语速舒缓且带有独特的拖腔，透着一股江湖阅历感。适合用于传统文化纪录片、民间故事旁白或具有年代感的影视剧解说。",
     "gender": "F",
     "age": "elder",
@@ -3002,7 +3002,7 @@
   {
     "voice_id": "reg_bc_char_m_child_n2vtj4gd4z",
     "cloud_voice_id": "voc_n2vtj4gd4zkm",
-    "name": "破晓少年",
+    "name": "男童·清亮勇敢",
     "description": "嗓音清亮通透，充满孩子气的惊喜与硬撑出来的勇敢。适合用于史诗感动画预告、游戏主角童年对白以及富有感染力的叙事旁白。",
     "gender": "M",
     "age": "child",
@@ -3040,7 +3040,7 @@
   {
     "voice_id": "reg_bc_char_m_child_nbvjkwrm63",
     "cloud_voice_id": "voc_nbvjkwrm633w",
-    "name": "灵动小满",
+    "name": "男童·灵动活泼",
     "description": "声音清亮且带有明显的换气细节，语速灵动多变，透着天真与行动力。适合用于游戏向导、互动绘本以及充满活力的儿童角色配音。",
     "gender": "M",
     "age": "child",
@@ -3076,7 +3076,7 @@
   {
     "voice_id": "reg_bc_char_m_child_tgnhawaqww",
     "cloud_voice_id": "voc_tgnhawaqww7x",
-    "name": "灵山小神君",
+    "name": "男童·清亮端庄",
     "description": "清亮通透的童声中透着克制的威严，自然平衡了神仙的矜持与孩童的纯真。适合动画角色配音、国风游戏NPC以及儿童文学的叙述。",
     "gender": "M",
     "age": "child",
@@ -3114,7 +3114,7 @@
   {
     "voice_id": "reg_bc_char_f_child_uqwsjkjwyd",
     "cloud_voice_id": "voc_uqwsjkjwydsr",
-    "name": "灵动小侦探",
+    "name": "女童·清脆机灵",
     "description": "声音质地清脆且富有跳跃感，语速极快却吐字分明，自然捕捉了少年侦探的聪慧与自信。适合用于动画剧集、儿童探险游戏以及充满活力的广播剧对白。",
     "gender": "F",
     "age": "child",
@@ -3152,7 +3152,7 @@
   {
     "voice_id": "reg_bc_char_f_child_uejhdugavc",
     "cloud_voice_id": "voc_uejhdugavcdu",
-    "name": "灵动雨珠",
+    "name": "女童·清脆好奇",
     "description": "声线如玻璃般清脆剔透，语速轻快且富有跳跃感，句尾自带好奇的升调。适用于动画短片、儿童绘本或奇幻题材的角色配音。",
     "gender": "F",
     "age": "child",
@@ -3189,7 +3189,7 @@
   {
     "voice_id": "reg_bc_char_m_youth_w45se56jp6",
     "cloud_voice_id": "voc_w45se56jp6xm",
-    "name": "虚空执事",
+    "name": "系统·AI男声",
     "description": "声音明亮且质地纯净，带有如数字助理般的规整感与精确停顿。适用于科幻题材、AI系统对白以及具有仪式感的未来主义角色音色。",
     "gender": "M",
     "age": "youth",

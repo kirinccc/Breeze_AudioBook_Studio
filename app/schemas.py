@@ -171,6 +171,18 @@ class CastEntry(BaseModel):
         return False if value is None else value
 
 
+class NarratorBinding(BaseModel):
+    """Per-book persisted narrator voice binding and lock state."""
+
+    model_config = ConfigDict(extra="allow")
+
+    voice_id: str = Field(
+        default="", validation_alias=AliasChoices("voice_id", "voiceId")
+    )
+    voiceName: str = ""
+    lockedByUser: bool = False
+
+
 class ChapterSubmission(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -366,6 +378,7 @@ class BookCastPayload(BaseModel):
     bookUrl: str = ""
     cast: list[CastEntry] = Field(default_factory=list)
     pronunciationMap: dict[str, str] = Field(default_factory=dict)
+    narrator: NarratorBinding | None = None
 
 
 class CastAliasMergeRequest(BaseModel):
@@ -396,6 +409,7 @@ __all__ = [
     "ChapterSubmission",
     "JobSubmitResponse",
     "ManifestSegment",
+    "NarratorBinding",
     "SegmentRegenRequest",
     "SegmentRegenResponse",
     "SegmentTakeItem",

@@ -59,12 +59,14 @@ import {
 } from "../api/client";
 import ConfirmModal from "../components/ConfirmModal.vue";
 import InkSwitch from "../components/InkSwitch.vue";
+import ResizeHandle from "../components/studio/ResizeHandle.vue";
 import StudioSelect from "../components/studio/StudioSelect.vue";
 import StudioSlider from "../components/studio/StudioSlider.vue";
 import VoiceClonePanel from "../components/studio/VoiceClonePanel.vue";
 import VoiceDesignPanel from "../components/studio/VoiceDesignPanel.vue";
 import WaveformCanvas from "../components/studio/WaveformCanvas.vue";
 import { useOverlayLayer } from "../composables/useOverlayStack";
+import { useResizablePane } from "../composables/useResizablePane";
 import {
   appStore,
   pushToast,
@@ -73,6 +75,20 @@ import {
   refreshVoices,
 } from "../stores/appStore";
 import * as audioHub from "../utils/audioHub";
+import {
+  originTypeLabel,
+  packLabel,
+  voiceCategoryLabel,
+} from "../utils/voiceLabels";
+
+const editDrawerPane = useResizablePane({
+  storageKey: "voiceWorkshop.editDrawer",
+  defaultSize: 448,
+  minSize: 360,
+  maxSize: () => Math.min(760, window.innerWidth - 32),
+  axis: "x",
+  edge: "left",
+});
 
 type WorkshopTab =
   | "all"
@@ -151,33 +167,33 @@ const PRESET_GROUPS: ReadonlyArray<PresetGroup> = [
 
 const GENDER_OPTIONS: FilterOption[] = [
   { value: "all", label: "全部性别" },
-  { value: "M", label: "男 M" },
-  { value: "F", label: "女 F" },
-  { value: "U", label: "中性 U" },
+  { value: "M", label: "男声" },
+  { value: "F", label: "女声" },
+  { value: "U", label: "中性" },
 ];
 
 const AGE_OPTIONS: FilterOption[] = [
   { value: "all", label: "全部年龄" },
-  { value: "child", label: "童声 child" },
-  { value: "youth", label: "青年 youth" },
-  { value: "adult", label: "成年 adult" },
-  { value: "middle", label: "中年 middle" },
-  { value: "elder", label: "老年 elder" },
+  { value: "child", label: "童声" },
+  { value: "youth", label: "青年" },
+  { value: "adult", label: "成年" },
+  { value: "middle", label: "中年" },
+  { value: "elder", label: "老年" },
 ];
 
 const LANGUAGE_OPTIONS: FilterOption[] = [
   { value: "all", label: "全部语种" },
-  { value: "zh", label: "中文 zh" },
-  { value: "zh-en", label: "双语 zh-en" },
-  { value: "en", label: "英文 en" },
+  { value: "zh", label: "中文" },
+  { value: "zh-en", label: "中英双语" },
+  { value: "en", label: "英文" },
 ];
 
 const CATEGORY_OPTIONS: FilterOption[] = [
   { value: "all", label: "全部分类" },
-  { value: "narrator", label: "旁白 narrator" },
-  { value: "character", label: "角色 character" },
-  { value: "podcast", label: "播客 podcast" },
-  { value: "system", label: "系统 system" },
+  { value: "narrator", label: "旁白" },
+  { value: "character", label: "角色" },
+  { value: "podcast", label: "播客" },
+  { value: "system", label: "系统" },
 ];
 
 const REGISTRY_STATUS_OPTIONS: FilterOption[] = [
@@ -436,6 +452,7 @@ const filteredVoices = computed(() => {
       languageLabel(voice.language),
       categoryLabel(voiceCategory(voice)),
       voice.pack_name ?? "",
+      packLabel(voice.pack_name),
       ...voiceTags(voice),
       ...facetValues(voice.genres),
       ...facetValues(voice.timbre_tags),
@@ -495,6 +512,7 @@ const filteredRegistryVoices = computed(() => {
       voice.description,
       voice.voice_id,
       voice.pack_name ?? "",
+      packLabel(voice.pack_name),
       ...facetValues(voice.tags),
       ...facetValues(voice.genres),
       ...facetValues(voice.timbre_tags),
@@ -584,9 +602,7 @@ const registryPackPills = computed<RegistryPackPill[]>(() => {
     const declared = Number(pack.count);
     pills.push({
       packId,
-      name:
-        pack.name ||
-        (packId === "core_starter" ? "核心基础包（推荐）" : packId),
+      name: pack.name || packLabel(packId) || packId,
       description: pack.description || "",
       installed: matched.filter((voice) => isRegistryInstalled(voice)).length,
       total: Number.isFinite(declared) && declared > 0 ? declared : matched.length,
@@ -791,6 +807,10 @@ function facetOptions(key: FacetKey) {
   return facets.value[key] ?? [];
 }
 
+function facetValueLabel(key: FacetKey, value: string): string {
+  return key === "pack_name" ? packLabel(value) : value;
+}
+
 function isFacetActive(key: FacetKey, value: string): boolean {
   return facetFilters[key].includes(value);
 }
@@ -975,13 +995,7 @@ function voiceCategory(voice: VoiceProfile): string {
 }
 
 function categoryLabel(category: string | undefined): string {
-  const labels: Record<string, string> = {
-    narrator: "旁白",
-    character: "角色",
-    podcast: "播客",
-    system: "系统",
-  };
-  return labels[normalizeKey(category)] ?? (category || "角色");
+  return voiceCategoryLabel(category) || "角色";
 }
 
 function languageLabel(language: string | undefined): string {
@@ -1021,6 +1035,9 @@ function matchesLanguage(voice: VoiceProfile, filter: string): boolean {
 function sourceLabel(voice: VoiceProfile): string {
   if (voice.source === "preset" || presetIdSet.value.has(voice.voice_id)) {
     return "标准预设";
+  }
+  if (voice.source === "registry") {
+    return "精选音色库";
   }
   if (voice.source === "designed") {
     return "音色设计";
@@ -2678,7 +2695,7 @@ onBeforeUnmount(() => {
                 :aria-pressed="isFacetActive(group.key, item.value)"
                 @click="toggleFacet(group.key, item.value)"
               >
-                {{ item.value }}
+                {{ facetValueLabel(group.key, item.value) }}
                 <span class="font-mono-num ml-1 text-[10px] opacity-60">
                   {{ item.count }}
                 </span>
@@ -3402,7 +3419,7 @@ onBeforeUnmount(() => {
                 v-if="voice.origin_type"
                 class="rounded-full border border-ink-line px-1.5 py-0.5 text-[10px] leading-none text-ink-tertiary"
               >
-                {{ voice.origin_type }}
+                {{ originTypeLabel(voice.origin_type) }}
               </span>
             </div>
 
@@ -3487,9 +3504,9 @@ onBeforeUnmount(() => {
             <div class="mt-auto flex flex-wrap items-center gap-1.5 pt-0.5">
               <span
                 class="font-mono-num truncate rounded-full border border-ink-line px-2 py-0.5 text-[10px] text-ink-tertiary"
-                :title="registryVoicePacks(voice).join(', ')"
+                :title="registryVoicePacks(voice).map((id) => packLabel(id)).join('、')"
               >
-                {{ voice.pack_name || "精选音色" }}
+                {{ packLabel(voice.pack_name) || "精选音色" }}
               </span>
               <span
                 v-if="voice.registry_version || voice.version"
@@ -4102,11 +4119,21 @@ onBeforeUnmount(() => {
         @click.self="closeEdit"
       >
         <aside
-          class="flex h-full w-full max-w-md flex-col border-l border-ink-line bg-ink-surface shadow-studio-md select-text"
+          class="relative flex h-full flex-col border-l border-ink-line bg-ink-surface shadow-studio-md select-text"
+          :style="{ width: `${editDrawerPane.size.value}px`, maxWidth: '100vw' }"
           role="dialog"
           aria-modal="true"
           aria-label="编辑音色信息"
         >
+          <ResizeHandle
+            axis="x"
+            :dragging="editDrawerPane.dragging.value"
+            class="absolute inset-y-0 left-0 z-20"
+            aria-label="调整音色编辑抽屉宽度，双击恢复默认"
+            @pointerdown="editDrawerPane.onPointerDown"
+            @keydown="editDrawerPane.onKeyDown"
+            @dblclick="editDrawerPane.resetSize"
+          />
           <div
             class="flex shrink-0 items-center gap-2 border-b border-ink-line px-4 py-3"
           >
@@ -4211,7 +4238,7 @@ onBeforeUnmount(() => {
               <div class="grid grid-cols-1 gap-3">
                 <label class="block">
                   <span class="mb-1 block text-[11px] text-ink-secondary">
-                    题材 genres（逗号/顿号分隔）
+                    题材分类（逗号/顿号分隔）
                   </span>
                   <input
                     v-model="editDrawer.genres"
@@ -4222,7 +4249,7 @@ onBeforeUnmount(() => {
                 </label>
                 <label class="block">
                   <span class="mb-1 block text-[11px] text-ink-secondary">
-                    声学质感 timbre_tags（逗号/顿号分隔）
+                    声学质感（逗号/顿号分隔）
                   </span>
                   <input
                     v-model="editDrawer.timbreTags"
@@ -4233,7 +4260,7 @@ onBeforeUnmount(() => {
                 </label>
                 <label class="block">
                   <span class="mb-1 block text-[11px] text-ink-secondary">
-                    人设气质 persona_tags（逗号/顿号分隔）
+                    人设气质（逗号/顿号分隔）
                   </span>
                   <input
                     v-model="editDrawer.personaTags"
@@ -4244,7 +4271,7 @@ onBeforeUnmount(() => {
                 </label>
                 <label class="block">
                   <span class="mb-1 block text-[11px] text-ink-secondary">
-                    音色包来源 pack_name
+                    音色包来源
                   </span>
                   <input
                     v-model="editDrawer.packName"
@@ -4270,7 +4297,7 @@ onBeforeUnmount(() => {
                     aria-label="启用默认 cfg"
                   />
                   <span class="text-xs text-ink-secondary">
-                    自定义默认 cfgScale
+                    自定义表现力（CFG）
                   </span>
                   <span class="ml-auto text-[10px] text-ink-tertiary">
                     {{ editDrawer.cfgEnabled ? "" : "沿用引擎默认" }}
@@ -4290,7 +4317,7 @@ onBeforeUnmount(() => {
               <div class="rounded-[10px] border border-ink-line p-3">
                 <div class="flex items-center gap-2">
                   <span class="text-[11px] text-ink-secondary">
-                    base_cps（只读）
+                    基准语速（只读）
                   </span>
                   <span
                     class="font-mono-num ml-auto text-[11px] text-ink-tertiary"
